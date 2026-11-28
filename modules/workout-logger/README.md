@@ -62,7 +62,7 @@ WorkoutLogger.mount(document.getElementById('lbHost'), {
   targets: AppTargets.resolve(prefs.main.profile, PLAN) // new, optional
 });
 ```
-Data shape is unchanged apart from the optional `rir` on sets and the optional `step`/`stepUnit` on exercise overrides, so no migration is needed. Pure helpers are exposed for tests as `WorkoutLogger.gym` (`gymOrder`, `nextPending`, `resumePoint`, `restAfter`, `compareSets`, `weightStep`, `bumpVal`, `snapStep`, `stepWeight`, `warmSets`, `loadableUp`).
+Data shape is unchanged apart from the optional `rir` on sets and the optional `step`/`stepUnit` on exercise overrides, so no migration is needed. Pure helpers are exposed for tests as `WorkoutLogger.gym` (`setProgress`, `gymOrder`, `nextPending`, `resumePoint`, `restAfter`, `compareSets`, `weightStep`, `bumpVal`, `snapStep`, `stepWeight`, `warmSets`, `loadableUp`).
 
 ## Host settings (v45)
 
