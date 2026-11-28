@@ -71,3 +71,12 @@ test('reviewed recipe demos: app ids only, held exercises left out, files in pla
   for (const f of ['body.glb', 'body_meta.json', 'gripcache.json']) assert.ok(fs.existsSync(R + 'app/3d/rx/' + f), f);
   window.EXERCISE_3D = DATA; assert.ok(window.Exercise3D.has('bench-press-barbell')); for (const id of DATA.recipesSource.held) assert.ok(!window.Exercise3D.has(id), id + ' keeps the old view');
 });
+
+test('raised straight views: only demos in the app, only Front / Side, small lifts', () => {
+  const v = DATA.views || {};
+  assert.ok(v['bench-press-barbell'] && v['bench-press-barbell'].side > 0, 'the pilot side view looks over the plate');
+  for (const [id, e] of Object.entries(v)) {
+    assert.ok(DATA.recipes[id], id + ' has a demo');
+    for (const [k, lift] of Object.entries(e)) { assert.ok(['front', 'side'].includes(k), id + ' view ' + k); assert.ok(lift > 0 && lift <= 0.6, id + ' lift ' + lift); }
+  }
+});
