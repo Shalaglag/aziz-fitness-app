@@ -517,9 +517,30 @@
     gl.gearBox = new gl.THREE.Box3(); for (const p of gl.gear) if (p.group) gl.gearBox.expandByObject(p.group);   // static frame; moving parts stay inside it
     // cable machines: sample the rep once so each weight stack knows the cable's shortest length (stack at rest)
     for (const p of gl.gear) if (p.calib) { let mn = Infinity; for (let i = 0; i < 36; i++) { p.update(gl.poser.solve(i / 36 * gl.poser.period)); mn = Math.min(mn, p.calib.last); } p.calib.Lmin = mn; }
+    // framing points (polish, Nov 28): every bone at 8 phases of the rep plus the held bar, so the card can keep the whole
+    // person in frame from any view (the camera used to cut off feet, legs or the bar when the recipe target sat off-centre)
+    gl.fitPts = []; const bw = new gl.THREE.Vector3();
+    for (let i = 0; i < 8; i++) { const o = gl.poser.solve(i / 8 * gl.poser.period); gl.rig.mesh.skeleton.bones.forEach(bn => gl.fitPts.push(bn.getWorldPosition(bw).clone())); if (o.bar) [-0.2, 0, 0.2].forEach(dy => gl.fitPts.push(o.bar.clone().setY(o.bar.y + dy))); }   // bar + plate height
     const toM = l => [...new Set((l || []).map(m => gl.masks[m] ? m : (VOCAB_TO_MASK[m] || m)))], pm = toM(r.muscles.primary);
     gl.E.paintMuscles(gl.rig, gl.masks, pm, toM(r.muscles.secondary).filter(m => !pm.includes(m)));
     return r;
+  }
+  // Keep the person (all framing points + a skin margin) inside the card: when part of them falls outside, centre the
+  // camera on them and back it out until they fit. Never zooms in, so framing that already fits stays as reviewed.
+  function fit(camera, tgt, dir, dist, aspect) {
+    const pts = gl.fitPts; if (!pts || !pts.length) return;
+    const THREE = gl.THREE, v = new THREE.Vector3(), M = 0.86;   // margin: 7% each side for skin, hands and the floor shadow
+    for (let it = 0; it < 4; it++) {
+      camera.updateMatrixWorld(); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const p of pts) { v.copy(p).project(camera); if (v.z > 1) continue; x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+      if (x0 >= -M && x1 <= M && y0 >= -M && y1 <= M) return;
+      const th = Math.tan(camera.fov * Math.PI / 360), hh = dist * th, hw = hh * aspect;
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      tgt.addScaledVector(right, (x0 + x1) / 2 * hw).addScaledVector(up, (y0 + y1) / 2 * hh);
+      dist *= Math.max(1, (x1 - x0) / (2 * M), (y1 - y0) / (2 * M));
+      camera.far = dist + 20; camera.updateProjectionMatrix();
+      camera.position.copy(tgt).addScaledVector(dir, dist); camera.lookAt(tgt);
+    }
   }
   // Draw one frame of exercise id into a 2D canvas context. Returns false while loading or when unavailable.
   // st.t is the loop phase (0..1); st.yaw / st.pitch (card drag, default 0.7 / 0.15) turn the recipe's own camera.
@@ -536,9 +557,10 @@
     // from whichever view was showing, so the card's yaw / pitch are kept as offsets from that view
     const c = r.camera, tgt = new THREE.Vector3(...c.target), sy = st.yaw == null ? 0.7 : st.yaw, sp = st.pitch == null ? 0.15 : st.pitch;
     const pre = { '3d': c.dir, front: [0.12, 0.25, 1], side: [1, 0.25, 0.05] }[st.view || '3d'];
+    const lift = (pre && ((DATA().views || {})[id] || {})[st.view || '3d']) || 0;   // straight views raised over equipment that hid the body (tools/exercise-3d/view_fix.js)
     const off = viewOff[id] || (viewOff[id] = {});
     if (pre || off.y == null) { const d = new THREE.Vector3(...(pre || c.dir)).normalize(); off.y = Math.atan2(d.x, d.z) - sy; off.p = Math.asin(d.y) - sp; }
-    const yaw = sy + off.y, el = Math.max(-0.1, Math.min(1.35, sp + off.p));
+    const yaw = sy + off.y, el = Math.max(-0.1, Math.min(1.35, sp + off.p + lift));
     const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
     // keep the camera outside the equipment (turning used to fly it through frames and stacks): back it out of the
     // gear's box and narrow the lens by the same ratio, so the person stays the same size on screen
@@ -548,6 +570,7 @@
     const fov0 = 32 / Math.min(1, w / h) / (st.zoom || 1);
     camera.aspect = w / h; camera.fov = 2 * Math.atan(Math.tan(fov0 * Math.PI / 360) * c.dist / dist) * 180 / Math.PI; camera.far = dist + 20; camera.updateProjectionMatrix();
     camera.position.copy(tgt).addScaledVector(dir, dist); camera.lookAt(tgt);
+    fit(camera, tgt, dir, dist, w / h);
     renderer.render(scene, camera);
     ctx.clearRect(0, 0, w, h);   // the 3D frame is transparent around the person: wipe the last frame first or turning leaves copies behind
     ctx.drawImage(canvas, 0, 0, w, h);
