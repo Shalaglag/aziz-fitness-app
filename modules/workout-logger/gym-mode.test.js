@@ -6,6 +6,12 @@ let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('ok -', name); };
 const sets = (k, done = 0) => Array.from({ length: k }, (_, i) => ({ t: 'n', w: '', r: '', done: i < done }));
 
+t('progress line counts ticked sets across the whole workout', () => {
+  const { setProgress } = globalThis.WorkoutLogger.gym;
+  assert.deepStrictEqual(setProgress([{ sets: sets(4, 2) }, { sets: sets(3, 1) }, { sets: [] }]), { done: 3, total: 7 });
+  assert.deepStrictEqual(setProgress([]), { done: 0, total: 0 });
+});
+
 t('straight sets run top to bottom', () => {
   const exs = [{ sets: sets(2) }, { sets: sets(3) }];
   assert.deepStrictEqual(gymOrder(exs), [[0, 0], [0, 1], [1, 0], [1, 1], [1, 2]]);

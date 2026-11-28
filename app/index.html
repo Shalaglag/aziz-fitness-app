@@ -4849,10 +4849,6 @@ Power Clean (Barbell)|Other|Barbell|`;
   on('demoShow', t => { demoOpen.add(t.dataset.id); demoRerender(); });
   on('demoHide', t => { demoOpen.delete(t.dataset.id); demoRerender(); });
   // Demo button: opens the built-in animation (opts.anim). No external video or search links.
-  function demoBtn(id) {
-    const an = S.opts && S.opts.anim;
-    return an && an.has(id) ? '<button type="button" class="lb-btn small ghost" data-ea-open="' + esc(id) + '">Demo</button>' : '';
-  }
   on('exOpen', t => {
     const id = t.dataset.id; exTab = 'about';
     openSheet({
@@ -5477,7 +5473,13 @@ Power Clean (Barbell)|Other|Barbell|`;
     liveEl.querySelector('.lb-live-head').innerHTML = headHtml();
     if (global.MusicControl && global.MusicControl.mountWorkout) try { global.MusicControl.mountWorkout(liveEl); } catch (e) { }
     liveEl.classList.toggle('gym', E.view === 'gym');
-    if (E.view === 'gym') { const body = liveEl.querySelector('.lb-live-body'); body.innerHTML = gymHtml(); return; }
+    if (E.view === 'gym') {
+      const body = liveEl.querySelector('.lb-live-body'); body.innerHTML = gymHtml();
+      // Long set rows scroll sideways: keep the current set in view.
+      const dots = body.querySelector('.lb-gym-dots'), cur = dots && dots.querySelector('.cur');
+      if (cur && cur.offsetLeft + cur.offsetWidth > dots.clientWidth) dots.scrollLeft = cur.offsetLeft + cur.offsetWidth - dots.clientWidth + 8;
+      return;
+    }
     const ssColors = {};
     let html = '<div class="lb-live-meta"><input class="lb-title-in" value="' + esc(d.name) + '" data-in="wName" aria-label="Name">' +
       (E.mode === 'template' ? '<label class="lb-field inline">Folder<input class="lb-input" value="' + esc(d.folder || '') + '" data-in="tFolder"></label>' : '<p class="lb-muted small">' + fmtDate(d.start, { weekday: 'long', month: 'short', day: 'numeric' }) + ' · started ' + fmtTime(d.start) + '</p>') +
@@ -5574,15 +5576,17 @@ Power Clean (Barbell)|Other|Barbell|`;
     const hint = s.t !== 'w' ? progressionHint(e.exId, e.unit, prev.e) : '';
     const fLabel = k => ({ w: e.unit, r: 'Reps', km: 'Km', min: 'Minutes', sec: 'Seconds' }[k]);
     const stepTxt = k => fmtN(stepFor(ex, e.unit, k), 2);
+    const prog = setProgress(d.exercises);
     let n = 0;
     let html = '<div class="lb-gym">' +
       (E.flash ? (typeof E.flash === 'object' && PRC ? PRC.bannerHtml(E.flash, esc) : '<div class="lb-gym-pr" role="status">New record · ' + esc(E.flash) + '</div>') : '') +
-      '<div class="lb-gym-top"><span>Exercise ' + (ei + 1) + ' of ' + d.exercises.length + '</span>' +
+      '<div class="lb-gym-top"><span>Exercise ' + (ei + 1) + ' of ' + d.exercises.length + ' · ' + prog.done + '/' + prog.total + ' sets</span>' +
       (e.ss ? '<span class="lb-gym-ss ss' + (ssIds.indexOf(e.ss) % 4) + '">Superset ' + String.fromCharCode(65 + ssIds.indexOf(e.ss)) + ' · ' + (partners.findIndex(o => o.k === ei) + 1) + '/' + partners.length + '</span>' : '') + '</div>' +
-      '<div class="lb-gym-headrow"><button class="lb-gym-name" data-a="exOpen" data-id="' + e.exId + '">' + esc(ex.name) + '</button><button class="lb-icon" data-a="exMenu" data-ei="' + ei + '" aria-label="Exercise options">•••</button></div>' +
-      demoSlot(e.exId) +
+      '<div class="lb-gym-prog" role="progressbar" aria-label="Sets done" aria-valuemin="0" aria-valuemax="' + prog.total + '" aria-valuenow="' + prog.done + '"><i style="--p:' + (prog.total ? (prog.done / prog.total).toFixed(4) : 0) + '"></i></div>' +
+      '<div class="lb-gym-headrow"><button class="lb-gym-name" data-a="exOpen" data-id="' + e.exId + '">' + esc(ex.name) + '</button><span class="lb-gym-headend">' + demoSlot(e.exId, 'toggle') + '<button class="lb-icon" data-a="exMenu" data-ei="' + ei + '" aria-label="Exercise options">•••</button></span></div>' +
+      demoSlot(e.exId, 'card') +
       (e.ss ? '<p class="lb-muted small">Alternate with ' + esc(partners.filter(o => o.k !== ei).map(o => getEx(o.x.exId).name).join(', ')) + ', rest after the round.</p>' : '') +
-      '<div class="lb-gym-tools">' + demoBtn(e.exId, entry) +
+      '<div class="lb-gym-tools">' +
       '<button class="lb-btn small ghost" data-a="exOpen" data-id="' + e.exId + '">How to</button><button class="lb-btn small ghost" data-a="restEdit" data-ei="' + ei + '">Rest ' + restLabel(restOf(e)) + '</button>' +
       (isWeighted(ex) ? '<button class="lb-btn small ghost" data-a="exPlates" data-ei="' + ei + '">Plates</button>' : '') + '</div>' +
       (fc && entry ? fc.inlineHtml(entry, e.exId) : '') +
@@ -5606,6 +5610,8 @@ Power Clean (Barbell)|Other|Barbell|`;
     html += '<button class="lb-btn wide ghost danger" data-a="askDiscard">Cancel workout</button>';
     return html + '</div>';
   }
+  // Sets ticked so far out of every set in the workout (the Gym view's progress line).
+  function setProgress(exs) { let done = 0, total = 0; (exs || []).forEach(x => (x.sets || []).forEach(s => { total++; if (s.done) done++; })); return { done, total }; }
   function gymRefresh() { const el = liveEl && liveEl.querySelector('#lb-gym-cmp'); if (el && E && E.cur) el.innerHTML = gymCmpHtml(gymCtx()); }
   // Shown under the big rest countdown: what's due next and what to aim for.
   function upNextHtml() {
@@ -6469,11 +6475,11 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-setwrap .lb-setrow.done{background:color-mix(in srgb,var(--lb-good) 16%,var(--lb-surface))}
 .lb-prev{font-size:.88rem;color:var(--lb-muted);opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;font-variant-numeric:tabular-nums;text-align:left}
 .lb-prev.base{font-style:italic}
-.lb-cell{width:100%;min-width:0;height:2.15rem;font-size:1.05rem;text-align:center;border-radius:8px;border:1px solid transparent;background:var(--lb-sunk);color:var(--lb-ink);font-weight:600;font-variant-numeric:tabular-nums;padding:0 4px}
+.lb-cell{width:100%;min-width:0;height:2.5rem;font-size:1.05rem;text-align:center;border-radius:8px;border:1px solid transparent;background:var(--lb-sunk);color:var(--lb-ink);font-weight:600;font-variant-numeric:tabular-nums;padding:0 4px}
 .lb-cell::placeholder{color:var(--lb-muted);opacity:.75;font-weight:500}
 .lb-cell:focus{border-color:var(--lb-accent);outline:none;background:var(--lb-surface)}
 .lb-setrow.done .lb-cell{background:transparent}
-.lb-chk{height:2.15rem;border-radius:8px;background:var(--lb-sunk);color:var(--lb-muted);font-weight:800;font-size:1rem;display:flex;align-items:center;justify-content:center}
+.lb-chk{height:2.5rem;border-radius:8px;background:var(--lb-sunk);color:var(--lb-muted);font-weight:800;font-size:1rem;display:flex;align-items:center;justify-content:center}
 .lb-setrow.done .lb-chk{background:var(--lb-good);color:#fff}
 .lb-prrow{grid-column:2/-1;font-size:.72rem;font-weight:700;color:var(--lb-good);letter-spacing:.03em}
 .lb-restline{display:flex;align-items:center;gap:10px;width:100%;min-height:24px;padding:0 2px;background:none;border:0;color:var(--lb-accent);font-weight:600;font-size:.85rem;font-variant-numeric:tabular-nums;cursor:pointer}
@@ -6528,15 +6534,23 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-headrest.on{background:var(--lb-accent);border-color:var(--lb-accent);color:var(--lb-accent-ink)}
 .lb-mic{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;border:1px solid var(--lb-line);background:var(--lb-sunk);color:var(--lb-accent);cursor:pointer;padding:0}
 .lb-live.gym .lb-live-body{padding-bottom:200px}
+.lb-gym-prog{height:4px;border-radius:2px;background:var(--lb-sunk);overflow:hidden;margin-top:-6px}
+.lb-gym-prog i{display:block;height:100%;width:calc(var(--p,0) * 100%);background:var(--lb-good);border-radius:inherit;transition:width .3s ease}
+.lb-gym-headend{display:flex;align-items:center;gap:4px;flex:none;padding-top:4px}
+.lb-gym-headend .lb-demo-toggle{margin:0}
+/* Small controls keep their look but get a ~44 px touch area (Android asks for 48 dp). */
+.lb-live-head .lb-link,.lb-headrest,.lb-live .lb-icon,.lb-live .lb-demo-toggle{position:relative}
+.lb-live-head .lb-link::after,.lb-headrest::after,.lb-live .lb-icon::after,.lb-live .lb-demo-toggle::after{content:"";position:absolute;inset:-10px -4px}
+.lb-live .lb-exfoot .lb-link::after{content:"";position:absolute;inset:-12px -6px}
 .lb-gym{display:flex;flex-direction:column;gap:12px}
-.lb-gym-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;color:var(--lb-muted);font-weight:700}
+.lb-gym-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;color:var(--lb-muted);font-weight:700}
 .lb-gym-ss{padding:3px 8px;border-radius:999px;color:#fff;background:var(--lb-accent)}
 .lb-gym-ss.ss1{background:#2f6fd6} .lb-gym-ss.ss2{background:#7a4cc9} .lb-gym-ss.ss3{background:#0f8a7e}
 .lb-gym-headrow{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 .lb-gym-name{font-family:var(--lb-display);font-size:2.1rem;font-weight:700;line-height:1.02;letter-spacing:.005em;text-wrap:balance;min-width:0}
 .lb-gym-tools{display:flex;gap:6px;flex-wrap:wrap} .lb-gym-tools a.lb-btn{text-decoration:none;color:inherit}
-.lb-gym-dots{display:flex;gap:6px;flex-wrap:wrap}
-.lb-gym-dot{min-width:46px;height:40px;padding:0 10px;border-radius:999px;background:var(--lb-sunk);font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.lb-gym-dots{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;padding:4px;margin:-4px;scrollbar-width:none}.lb-gym-dots::-webkit-scrollbar{display:none}
+.lb-gym-dot{flex:none;min-width:46px;height:44px;padding:0 10px;border-radius:999px;background:var(--lb-sunk);font-weight:800;display:inline-flex;align-items:center;justify-content:center}
 .lb-gym-dot.w{color:var(--lb-warn)} .lb-gym-dot.d,.lb-gym-dot.f{color:var(--lb-bad)}
 .lb-gym-dot.done{background:var(--lb-good);color:#fff}
 .lb-gym-dot.cur{box-shadow:0 0 0 2px var(--lb-bg),0 0 0 4px var(--lb-accent)}
@@ -6547,7 +6561,7 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-gym-setlabel{font-family:var(--lb-display);font-size:1.5rem;font-weight:700;display:flex;align-items:center;gap:10px}
 .lb-gym-ok{font-family:var(--lb-body);font-size:.85rem;color:var(--lb-good);font-weight:700}
 .lb-gym-last{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--lb-sunk)}
-.lb-gym-last span{font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;color:var(--lb-muted);font-weight:700;white-space:nowrap}
+.lb-gym-last span{font-size:.8rem;letter-spacing:.1em;text-transform:uppercase;color:var(--lb-muted);font-weight:700;white-space:nowrap}
 .lb-gym-last b{text-align:right;font-variant-numeric:tabular-nums}
 .lb-gym-deltas{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .lb-delta{padding:4px 10px;border-radius:999px;background:var(--lb-sunk);font-weight:700;font-size:.85rem;font-variant-numeric:tabular-nums}
@@ -6555,10 +6569,10 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-delta.down{background:color-mix(in srgb,var(--lb-warn) 16%,transparent);color:var(--lb-warn)}
 .lb-gym-prpace{margin:8px 0 0;font-weight:700;color:var(--lb-good);font-size:.9rem}
 .lb-gym-field{display:grid;grid-template-columns:72px minmax(0,1fr) 72px;gap:10px;align-items:center;margin-top:14px}
-.lb-gym-flabel{grid-column:1/-1;text-align:center;font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;color:var(--lb-muted);font-weight:700;margin-bottom:-6px}
+.lb-gym-flabel{grid-column:1/-1;text-align:center;font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;color:var(--lb-muted);font-weight:700;margin-bottom:-6px}
 .lb-gym-flabel.rir{margin:16px 0 6px}
 .lb-gym-step{height:72px;border-radius:16px;background:var(--lb-sunk);font-size:1.8rem;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;touch-action:manipulation;user-select:none}
-.lb-gym-step small{font-size:.78rem;font-weight:700;color:var(--lb-muted);margin-top:3px}
+.lb-gym-step small{font-size:.85rem;font-weight:700;color:var(--lb-muted);margin-top:3px}
 .lb-gym-step:active{transform:scale(.96);background:var(--lb-line)}
 .lb-gym-num{width:100%;height:76px;text-align:center;font-family:var(--lb-display);font-size:3rem;font-weight:700;border-radius:16px;border:2px solid transparent;background:transparent;color:var(--lb-ink);font-variant-numeric:tabular-nums;padding:0}
 .lb-gym-num::placeholder{color:var(--lb-muted);opacity:.55}
@@ -6627,7 +6641,7 @@ html.lb-noscroll,html.lb-noscroll body{overflow:hidden}
   function setSettings(patch) { Object.keys(patch || {}).forEach(k => noteSetting(k, patch[k])); if (!E && !sheets.length) renderMain(); return clone(S.settings); }
   const api = { mount, refresh, importStrong, parseStrong, buildProgram, toShellRecord, applyVoice, settings, setSettings, previewRest, restStyles: REST_STYLES, restNotifyLooks: REST_NOTIFY, workoutInfo, library: LIB, rotation: ROTATION, mainLifts: MAIN_LIFTS, show(k) { tab = k; renderMain(); },
     parseRest, setRestOf, fillRemaining, pickPrev, planNext, freshStart, journalStore, sortTpls,
-    mergeSettings, gym: { gymOrder, nextPending, resumePoint, restAfter, compareSets, weightStep, bumpVal, snapStep, stepWeight, warmSets, loadableUp, adjustRest },
+    mergeSettings, gym: { setProgress, gymOrder, nextPending, resumePoint, restAfter, compareSets, weightStep, bumpVal, snapStep, stepWeight, warmSets, loadableUp, adjustRest },
     swipe: { swipeDecision }, reorder: { dropIndex, moveItem } };
   global.WorkoutLogger = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -6805,7 +6819,7 @@ window.MusicControl = (function (global) {
 .mc-strip .mc-btn{width:32px;height:32px;border:0;background:transparent}
 .mc-strip .mc-btn.mc-pp{background:var(--lb-accent,var(--accent))}
 .mc-handle{display:flex;justify-content:center;padding:0;line-height:1}
-.mc-handle button{display:inline-flex;align-items:center;gap:6px;background:var(--lb-sunk,var(--sunk));border:1px solid var(--lb-line,var(--line));border-top:0;color:var(--lb-muted,var(--muted));border-radius:0 0 10px 10px;padding:3px 14px;font:inherit;font-size:.72rem;font-weight:600;cursor:pointer;min-height:24px}
+.mc-handle button{display:inline-flex;align-items:center;gap:6px;background:var(--lb-sunk,var(--sunk));border:1px solid var(--lb-line,var(--line));border-top:0;color:var(--lb-muted,var(--muted));border-radius:0 0 10px 10px;padding:6px 16px;font:inherit;font-size:.8rem;font-weight:600;cursor:pointer;min-height:24px}
 .mc-handle button svg{width:12px;height:12px}
 .mc-c{position:absolute;left:0;right:0;bottom:0;z-index:5;background:var(--lb-surface,var(--surface));border-top:1px solid var(--lb-line,var(--line));padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));color:var(--lb-ink,var(--ink))}
 .mc-c.mc-edge{padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
