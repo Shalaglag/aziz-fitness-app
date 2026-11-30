@@ -318,10 +318,12 @@ const RecoveryFatigue = (() => {
       scaleRow("quality", r.quality, date) + scaleRow("soreness", r.soreness, date) + scaleRow("energy", r.energy, date) + joints + why + `</div>`;
   }
 
-  function warningsHtml(res) {
+  // opts.after(warning) -> extra HTML inside each warning (the host's "Why this?" row and Ignore button).
+  function warningsHtml(res, opts) {
+    const after = opts && typeof opts.after === "function" ? opts.after : () => "";
     if (!res || res.level === "low" || !res.warnings.length) return "";
     return `<div class="card rf-warn rf-${res.level}"><div class="rf-head"><b>${res.level === "high" ? "Recovery warning" : "Recovery: keep an eye on"}</b></div>` +
-      res.warnings.map(w => `<div class="rf-w ${w.level}"><b>${esc(w.title)}</b><p>${esc(w.text)}</p>${w.evidence.length ? `<ul>${w.evidence.map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}</div>`).join("") + `</div>`;
+      res.warnings.map(w => `<div class="rf-w ${w.level}"><b>${esc(w.title)}</b><p>${esc(w.text)}</p>${w.evidence.length ? `<ul>${w.evidence.map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}${after(w) || ""}</div>`).join("") + `</div>`;
   }
 
   function spark(vals, max, cls) {
