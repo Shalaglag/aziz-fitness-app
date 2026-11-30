@@ -3,13 +3,15 @@
 One-tap swap when a machine is taken, plus a "This hurt" flag that suggests a swap the next time that lift comes up. Plain JS, no imports, no network. Exposes `window.ExerciseSwap`.
 
 ## Files
+- `substitutions.js` — `window.ExerciseSubs`: the curated "Suggested by Mizan" table for all 319 logger library exercises (movement pattern + variant + equipment per lift, related patterns with closeness scores, pinned reference swaps, reasons). `suggest(name, {exclude, known, hurt, available, limit})` → `{items:[{name, eq, score, why, relation, known, hurt}], gap}`; `coverage()`. Method, references and the full table: `docs/exercise-substitutions.md` (regenerate with `node modules/exercise-swap/coverage-report.js`). Tests: `substitutions.test.js` (every library exercise curated, no hinges/self/skill lifts, reasons name the equipment, gap list is exact).
 - `exercise-swap.js` — the module (catalog, swap table, avoid list, history linking, hurt flags, bottom-sheet UI). Inline it as-is.
 - `preview.html` — standalone preview of the Train tab flow.
 - `test.js` — `node modules/exercise-swap/test.js` (11 checks).
 
 ## Rules it follows
 - Never suggests deadlifts, RDLs, hip thrusts, back extensions or their lookalikes (stiff-leg, rack pulls, good mornings, glute bridges, hyperextensions, glute-ham raises, reverse hypers, pull-throughs, KB swings, Nordics). Enforced by `isAvoided()` on every output, not just by leaving them out of the table.
-- Swap order is the "Exercise swaps for avoided lifts" reference: first choice when free, then backups, then lifts used before for that slot, then same-muscle lifts.
+- Swap order: curated "Suggested by Mizan" picks from `ExerciseSubs` first (the "Exercise swaps for avoided lifts" reference order is pinned inside them), then the old backups, lifts used before for that slot, then same-muscle lifts. Options from `ExerciseSubs` carry `reason` (one line, names the equipment change).
+- Weights never carry over to a replacement; the sheet says so.
 - A swap is logged under its own name (so a new number isn't read as a strength drop), and linked to the plan slot it replaced so history stays together.
 
 ## Data the shell stores
