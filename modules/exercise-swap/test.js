@@ -81,10 +81,18 @@ t('state helpers do not mutate input', () => {
 });
 t('a stand-in used before ranks among options', () => {
   let s = X.recordSwap(X.empty(), { date: '2026-10-25', from: 'Smith Squat', to: 'Hack Squat', reason: 'taken' });
-  assert(X.options('Smith Squat', { state: s }).some(x => x.name === 'Hack Squat' && x.why === 'Used before'));
+  // Hack Squat is also a curated pick for Smith Squat, so it shows under "Suggested by Mizan".
+  assert(X.options('Smith Squat', { state: s }).some(x => x.name === 'Hack Squat' && /Used before|Suggested by Mizan/.test(x.why)));
+  s = X.recordSwap(X.empty(), { date: '2026-10-25', from: 'Hack Squat', to: 'Smith Squat', reason: 'taken' });
+  assert(X.options('Hack Squat', { state: s, limit: 10 }).some(x => x.name === 'Smith Squat'));
 });
 t('exclude drops lifts already in the session', () => {
   const o = X.options('Hack Squat', { exclude: ['Smith Squat', 'Leg Extension'] }).map(x => x.name);
   assert(!o.includes('Smith Squat') && !o.includes('Leg Extension') && o[0] === 'Pendulum Squat (Machine)');
+});
+t('curated picks come first, with a reason that names the equipment', () => {
+  const o = X.options('Bench Press (Barbell)');
+  assert.deepStrictEqual(o.slice(0, 3).map(x => x.name), ['Bench Press (Smith Machine)', 'Chest Press (Machine)', 'Bench Press (Dumbbell)']);
+  o.slice(0, 3).forEach(x => { assert.strictEqual(x.why, 'Suggested by Mizan'); assert(/Smith|Machine|Dumbbell/.test(x.reason), x.reason); });
 });
 console.log(n + ' tests passed');

@@ -1119,6 +1119,48 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
         }
       });
     }
+
+    await t.test("Replace exercise: a chooser with 'Suggested by Mizan' first, nothing changes until Replace, Close keeps the lift", async () => {
+      // Aziz, Nov 30: "when i press replace exercise i can choose now"; top picks suggested by Mizan, then everything else.
+      const { page, errors } = await openApp(browser, PHONES[0], seed);
+      await openTrain(page);
+      const openChooser = () => page.evaluate(async () => {
+        const b = document.createElement("button"); b.dataset.a = "startTpl"; b.dataset.id = "push-a";
+        if (!document.querySelector(".lb-live-body")) { document.getElementById("lbHost").appendChild(b); b.click(); b.remove(); await new Promise(r => setTimeout(r, 300)); }
+        const m = document.querySelector('.lb-live-body [data-a="exMenu"][data-ei="0"]'); m.click(); await new Promise(r => setTimeout(r, 120));
+        [...document.querySelectorAll('[data-a="exReplace"]')].pop().click(); await new Promise(r => setTimeout(r, 200));
+        const sh = [...document.querySelectorAll(".lb-sheet")].pop();
+        return { title: sh.querySelector("h2").textContent, scope: (sh.querySelector(".lb-scope") || {}).textContent || "", sugg: [...sh.querySelectorAll(".lb-sugg .lb-sugrow")].map(r => ({ id: r.dataset.id, why: r.querySelector(".lb-why").textContent })),
+          all: sh.querySelectorAll("#lb-picklist .lb-exrow").length, wide: document.documentElement.scrollWidth - innerWidth, first: document.querySelector('.lb-live-body [data-a="exMenu"][data-ei="0"]').closest(".lb-ex, section, .lb-card").textContent.slice(0, 80) };
+      });
+      const a = await openChooser();
+      assert.strictEqual(a.title, "Replace exercise");
+      assert.ok(/Bench Press \(Barbell\)/.test(a.scope) && /This workout only/.test(a.scope) && /Weights start empty/.test(a.scope), a.scope);
+      assert.deepStrictEqual(a.sugg.map(x => x.id), ["bench-press-smith-machine", "chest-press-machine", "bench-press-dumbbell"]);
+      a.sugg.forEach(x => assert.ok(x.why.length > 20, x.why));
+      assert.ok(a.all > 300, "the full list stays below the suggestions: " + a.all);
+      assert.ok(a.wide <= 1, "no sideways scroll");
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+      // Close = no change.
+      await page.evaluate(() => [...document.querySelectorAll('.lb-sheet [data-a="closeSheet"]')].pop().click()); await page.waitForTimeout(150);
+      const before = await page.evaluate(() => JSON.parse(localStorage.getItem("lb_active") || "null"));
+      assert.strictEqual(before && before.exercises[0].exId, "bench-press-barbell", "closing the chooser leaves the lift alone");
+      // Pick the dumbbell press, then Replace.
+      await openChooser();
+      const after = await page.evaluate(async () => {
+        const sh = [...document.querySelectorAll(".lb-sheet")].pop();
+        sh.querySelector('.lb-sugrow[data-id="bench-press-dumbbell"]').click(); await new Promise(r => setTimeout(r, 60));
+        const picked = sh.querySelectorAll(".lb-exrow.picked").length;
+        sh.querySelector('[data-a="pickDone"]').click(); await new Promise(r => setTimeout(r, 250));
+        const act = JSON.parse(localStorage.getItem("lb_active") || "null");
+        return { picked, ex0: act.exercises[0].exId, w: act.exercises[0].sets.map(s => s.w), tpl: (await new Promise(r => r(document.querySelector('[data-a="exMenu"]') && 1))) };
+      });
+      assert.ok(after.picked >= 1, "the pick is highlighted before it is applied");
+      assert.strictEqual(after.ex0, "bench-press-dumbbell");
+      assert.ok(after.w.every(w => w === ""), "weights do not carry over: " + JSON.stringify(after.w));
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
   } finally {
     await browser.close();
   }
