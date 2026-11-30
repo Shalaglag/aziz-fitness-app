@@ -380,7 +380,7 @@ nav.drawer button[data-tab][aria-current="page"] .ico{color:var(--accent)}
 nav.drawer button[aria-current="page"]{background:var(--ink);color:var(--bg)}
 nav.drawer .drawer-sep{height:1px;background:var(--line);margin:8px 12px}
 nav.drawer .drawer-foot{margin-top:auto;padding:12px;font-size:.8rem;color:var(--muted)}
-.sync{font-size:.75rem;color:var(--muted)}
+.sync{font-size:.75rem;color:var(--muted)}#sync{cursor:pointer}
 .unsaved{margin-left:8px;border:1px solid var(--warn,#c77d00);color:var(--warn,#c77d00);background:transparent;border-radius:999px;padding:1px 8px;font:inherit;font-size:.72rem;font-weight:600;cursor:pointer}
 @media (max-width:720px){
   main{padding-bottom:calc(40px + var(--bottom-nav) + env(safe-area-inset-bottom,0px))}
@@ -765,7 +765,7 @@ body:has(#timer:not([hidden])) .co-fab{display:none}
         <button class="iconbtn menubtn" id="menuBtn" aria-label="Menu" aria-haspopup="dialog">☰</button>
         <div>
         <div class="brand">Mi<span>zan</span></div>
-        <div class="sync"><span id="sync">Loading your data…</span><button class="unsaved" id="unsaved" hidden></button></div>
+        <div class="sync"><span id="sync" role="button" tabindex="0" aria-label="Sync and backup details">Loading your data…</span><button class="unsaved" id="unsaved" hidden></button></div>
         </div>
       </div>
       <div class="datepick">
@@ -950,7 +950,8 @@ const outbox = PendingWrites.create({
     if(!S.db.batch){ for(const w of ws) await execWrite(w); return; }
     const b=S.db.batch(); ws.forEach(w=>{ if(w.op==="delete") b.delete(w.col,w.id); else b.set(w.col,w.id,w.data); }); await b.commit();
   },
-  onChange: n => { const b=document.getElementById("unsaved"); if(!b) return; b.hidden=!n; b.textContent = n+(n===1?" change":" changes")+" not saved yet · tap to retry"; },
+  onChange: n => { const b=document.getElementById("unsaved"); if(b){ b.hidden=!n; b.textContent = n+(n===1?" change":" changes")+" not saved yet · tap for details"; } refreshSyncSheet(); },
+  onSuccess: () => { if(syncTrack) syncTrack.confirmed(); },
   onFail: () => toast("Couldn't reach the server. Kept on this device, will retry.")
 });
 async function put(col,id,data,{quiet}={}){
@@ -1034,6 +1035,7 @@ async function initStore(){
   S.db = db; S.mode="sync"; COLS.forEach(c=>S.docs[c]={});
   COLS.forEach(c=>{
     db.collection(c).onSnapshot(qs=>{
+      if(syncTrack && qs.metadata && qs.metadata.fromCache===false && !qs.metadata.hasPendingWrites) syncTrack.confirmed();
       const o={}; qs.docs.forEach(d=>{ o[d.id]=d.data(); }); S.docs[c]=outbox.overlay(c,o); S.synced.add(c); if(localOnly && COLS.every(k=>S.synced.has(k))){ const l=localOnly; localOnly=null; uploadLocalOnly(l); } scheduleRender();
     }, err=>{ toast("Sync problem: "+err.message); });
   });
@@ -1041,14 +1043,59 @@ async function initStore(){
   window.addEventListener("online", ()=>outbox.retryAll());
   document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") outbox.retryAll(); });
   setInterval(()=>{ if(outbox.size()) outbox.retryAll(); }, 30000);
-  document.getElementById("unsaved").addEventListener("click", ()=>{ toast("Retrying…"); outbox.retryAll().then(()=>{ const e=outbox.firstError(); toast(outbox.size()?"Still can't save"+(e?" ("+e+")":"")+". Your changes are kept on this device.":"All changes saved"); }); });
   LB_READ.forEach(c=>{ try{ db.collection(c).onSnapshot(qs=>{ const o={}; qs.docs.forEach(d=>{ o[d.id]=d.data(); }); S.docs[c]=o; if(view.tab!=="train") scheduleRender(); }, ()=>{}); }catch(e){} });
   setSync(); render();
   try{ mountFriends(); }catch(e){ console.warn("Friends", e); }
 }
+/* Sync & backup sheet (modules/sync-status, Nov 30 polish F1): what is saved on this phone, what the cloud has
+ * confirmed, what failed, the last backup file, and Retry (outbox + workout logger journal). Opened from the header
+ * sync line / badge and Settings › Account and sync. Read-only apart from Retry and the existing backup download. */
+// var, not let: the outbox's onChange/onSuccess can call in before this line has run.
+var syncTrack = window.SyncStatus ? SyncStatus.tracker({storage:window.localStorage}) : null;
+var syncSheet=null, syncBusy=false, syncResult="";
+function syncSummary(){
+  let lg={}; try{ lg = window.WorkoutLogger && WorkoutLogger.saveStatus ? WorkoutLogger.saveStatus() : {}; }catch(e){}
+  return SyncStatus.summarize({ mode:S.mode, email:(window.CloudStore && CloudStore.currentEmail && CloudStore.currentEmail())||"", online:navigator.onLine!==false,
+    outbox:S.db?outbox.list():[], logger:lg, lastConfirmed:syncTrack.lastConfirmed(), backup:window.DataIO?DataIO.backupStatus(S.docs.prefs.main||{}):null });
+}
+function refreshSyncSheet(){
+  if(!syncSheet || !window.SyncStatus) return;
+  const canSignIn = !window.claude && !!(window.CloudStore && CloudStore.configured && CloudStore.configured());
+  syncSheet.querySelector(".sheet-body").innerHTML = SyncStatus.sheetHTML(syncSummary(), {busy:syncBusy, result:syncResult, canSignIn});
+}
+function closeSyncSheet(){ if(syncSheet){ syncSheet.remove(); syncSheet=null; syncResult=""; } }
+function openSyncSheet(){
+  if(!window.SyncStatus || S.mode==="loading") return;
+  if(!document.getElementById("ssCss")){ const st=document.createElement("style"); st.id="ssCss"; st.textContent=SyncStatus.css; document.head.appendChild(st); }
+  closeSyncSheet();
+  const w=document.createElement("div"); w.className="sheet-wrap"; w.id="syncSheet"; w.setAttribute("role","dialog"); w.setAttribute("aria-modal","true"); w.setAttribute("aria-label","Sync and backup");
+  w.innerHTML=`<div class="fsheet"><div class="sheet-head"><button class="iconbtn" data-close aria-label="Close">✕</button><h2>Sync &amp; backup</h2><span></span></div><div class="sheet-body" style="padding:12px 16px 20px"></div></div>`;
+  w.addEventListener("click", e=>{
+    if(e.target===w || e.target.closest("[data-close]")){ closeSyncSheet(); return; }
+    const b=e.target.closest("[data-act]"); if(!b) return;
+    if(b.dataset.act==="syncretry") syncRetry();
+    else if(b.dataset.act==="backup"){ b.disabled=true; backupNow().finally(refreshSyncSheet); }
+    else if(b.dataset.act==="cloudsignin"){ closeSyncSheet(); CloudStore.connect({mount:document.body,prompt:true}).then(db=>{ if(db) location.reload(); }).catch(()=>toast("Couldn't reach the server. Try again when online.")); }
+  });
+  document.body.appendChild(w); syncSheet=w; refreshSyncSheet();
+}
+async function syncRetry(){
+  if(syncBusy) return;
+  const before=syncSummary(); syncBusy=true; syncResult=""; refreshSyncSheet();
+  let timedOut=false;
+  const work=Promise.all([ S.db?outbox.retryAll():null, (window.WorkoutLogger && WorkoutLogger.retrySaves)?WorkoutLogger.retrySaves().catch(()=>false):null ]);
+  // Offline, the cloud store keeps a write pending instead of failing: stop waiting after 10 s and say so.
+  await Promise.race([work, new Promise(r=>setTimeout(()=>{ timedOut=true; r(); },10000))]);
+  syncBusy=false; syncResult=SyncStatus.retryMessage(before, syncSummary(), {timedOut}); refreshSyncSheet();
+}
+window.addEventListener("lb:saved", ()=>{ if(syncTrack && S.mode==="sync") syncTrack.confirmed(); refreshSyncSheet(); });
+window.addEventListener("lb:savefail", ()=>refreshSyncSheet());
+document.getElementById("unsaved").addEventListener("click", ()=>openSyncSheet());
+{ const sl=document.getElementById("sync"); sl.addEventListener("click", ()=>openSyncSheet()); sl.addEventListener("keydown", e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); openSyncSheet(); } }); }
+window.addEventListener("online", ()=>refreshSyncSheet()); window.addEventListener("offline", ()=>refreshSyncSheet());
 function setSync(){
   const who = window.CloudStore && CloudStore.currentEmail();
-  document.getElementById("sync").textContent = S.mode==="sync" ? "Synced across your phone and computer"+(who?" · "+who:"") : "Saved in this browser only";
+  document.getElementById("sync").textContent = S.mode==="sync" ? "Synced across your phone and computer"+(who?" · "+who:"") : "Saved on this device only";
 }
 // Offline mode on its own website: cache the app so it opens with no signal (app/sw.js).
 if(!window.claude && !(window.AndroidShell && AndroidShell.isNative()) && "serviceWorker" in navigator && location.protocol==="https:"){
@@ -2240,6 +2287,7 @@ function vSettings(){
     <p class="muted" style="font-size:.9rem">${who?`Signed in as <b>${esc(who)}</b>. Everything syncs to your account; this phone keeps a copy for offline use.`:`Not signed in. Everything is saved on this phone${cloudReady?". Sign in or create a free account to keep it safe and sync across devices":""}.`}</p>
     ${!who&&cloudReady?`<div class="row"><button class="btn small" data-act="cloudsignin">Sign in or create account</button></div>`:""}
     <p class="muted" style="font-size:.85rem">Status: <span id="syncCopy">${esc(document.getElementById("sync").textContent)}</span>. Changing any setting never deletes your history.</p>
+    ${window.SyncStatus?`<div class="row"><button class="btn ghost small" data-act="syncsheet">Sync &amp; backup status</button></div>`:""}
   </div>
   ${fold("hcset","Health Connect","Steps and water from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML()))}
   <div class="card"><h3>Friends and sharing</h3><p class="muted" style="font-size:.9rem">Invite family and friends, compare steps and pick exactly what they may see. Everything is private until you switch it on.</p><div class="row"><button class="btn small" data-act="gotab" data-tab="friends">Open Friends</button></div></div>
@@ -2343,6 +2391,7 @@ main.addEventListener("click",e=>{
   if(a==="calmonth"){ view.calYm=el.dataset.ym; render(); return; }
   if(a==="dd-focus"){ const t=document.getElementById(el.dataset.target); if(t){ const f=t.closest("details"); if(f) f.open=true; t.scrollIntoView({behavior:"smooth",block:t.matches("input,button")?"center":"start"}); t.focus({preventScroll:true}); if(t.classList.contains("card")){ t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash"); } } return; }
   if(a==="backup"){ el.disabled=true; backupNow(); return; }
+  if(a==="syncsheet"){ openSyncSheet(); return; }
   // "Use without an account" was picked at first start: sign in now (each account holds only its own data), then reload so the phone's entries go up once.
   if(a==="cloudsignin"){ el.disabled=true; CloudStore.connect({mount:document.body,prompt:true}).then(db=>{ if(db) location.reload(); else el.disabled=false; }).catch(()=>{ toast("Couldn't reach the server. Try again when online."); el.disabled=false; }); return; }
   if(a==="backupsnooze"){ put("prefs","main",{...clone(S.docs.prefs.main), backupSnoozeUntil:addDays(TODAY,7)}); toast("Okay, I'll ask again in a week."); return; }

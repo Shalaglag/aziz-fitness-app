@@ -824,6 +824,38 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       await page.close();
     });
 
+    await t.test("Sync & backup sheet: phone-only, then a failed cloud write, Retry and close (fake db, no real data)", async () => {
+      const { page, errors } = await openApp(browser, PHONES[0], seed);
+      await go(page, "settings");
+      await page.evaluate(() => document.querySelector('#main [data-act="syncsheet"]').click());
+      let st = await page.evaluate(() => ({ text: document.querySelector("#syncSheet").textContent, dialog: document.querySelector("#syncSheet").getAttribute("role"), close: !!document.querySelector('#syncSheet [data-close][aria-label="Close"]'), retry: !!document.querySelector('#syncSheet [data-act="syncretry"]') }));
+      assert.match(st.text, /Saved on this phone only/); assert.equal(st.dialog, "dialog"); assert.ok(st.close); assert.equal(st.retry, false);
+      await page.evaluate(() => document.querySelector('#syncSheet [data-close]').click());
+      assert.equal(await page.evaluate(() => !!document.getElementById("syncSheet")), false);
+      // A throwaway in-memory db that refuses writes until told otherwise.
+      await page.evaluate(() => {
+        window.__fail = true;
+        const ref = () => ({ set: async () => { if (window.__fail) { const e = new Error("unavailable"); e.code = "unavailable"; throw e; } }, update: async () => { if (window.__fail) throw new Error("unavailable"); }, delete: async () => {} });
+        S.db = { collection: () => ({ doc: ref }) }; S.mode = "sync";
+        put("weights", "2099-01-01", { date: "2099-01-01", kg: 80 });
+      });
+      await page.waitForTimeout(150);
+      await page.evaluate(() => document.getElementById("unsaved").click());
+      st = await page.evaluate(() => ({ text: document.querySelector("#syncSheet").textContent, wide: document.documentElement.scrollWidth - window.innerWidth }));
+      assert.match(st.text, /1 change couldn't reach the cloud/); assert.match(st.text, /Weigh-ins · 2099-01-01: no connection to the server/);
+      assert.match(st.text, /Last confirmed by the cloud: not yet on this phone/); assert.match(st.text, /Last backup file/);
+      assert.ok(st.wide <= 1, "no sideways scroll at 360 px");
+      if (process.env.MIZAN_SHOTS) { await page.waitForTimeout(600); await page.screenshot({ path: path.join(SHOTS, "sync-sheet-360px.png") }); }
+      await page.evaluate(() => { window.__fail = false; document.querySelector('#syncSheet [data-act="syncretry"]').click(); });
+      await page.waitForFunction(() => /confirmed in the cloud/.test((document.querySelector("#syncSheet .ss-result") || {}).textContent || ""));
+      st = await page.evaluate(() => ({ result: document.querySelector("#syncSheet .ss-result").textContent, head: document.querySelector("#syncSheet .ss-head").textContent, left: outbox.size(), badge: document.getElementById("unsaved").hidden, last: localStorage.getItem("aziz-cut-lastConfirmed") }));
+      assert.equal(st.result, "Done: all 1 change is confirmed in the cloud.");
+      assert.match(st.head, /Everything is confirmed in the cloud/);
+      assert.equal(st.left, 0); assert.equal(st.badge, true); assert.ok(+st.last > 0);
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
+
     await t.test("workout: hold an exercise name and drag it to reorder; its sets go with it and nothing opens", async () => {
       const { page, errors } = await openApp(browser, PHONES[0], seed);
       await go(page, "train");

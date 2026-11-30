@@ -22,6 +22,7 @@ PendingWrites.pick(data, fields)
 - Writes to one doc run one at a time and coalesce: the newest data wins, field lists are unioned, and a full write after a field write sends the whole doc.
 - `execMany(ws)` (optional) sends many full writes/deletes in one db batch; field merges still go through `exec`. The shell's uses `db.batch()` from CloudStore.
 - `exec(w)` does the real db call and must throw on failure. The shell's exec uses `doc.update(pick(data, fields))` when `w.fields` is set and falls back to `doc.set(data)` on `invalid_argument` (doc not yet created).
+- `onSuccess(ws)` (optional) fires after the db confirmed writes (modules/sync-status records the time).
 - `onChange(n)` drives the header badge; `onFail(w, err)` fires once per queued write.
 
 ## Shell wiring (app/index.html)
