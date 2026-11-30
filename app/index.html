@@ -4881,10 +4881,6 @@ Power Clean (Barbell)|Other|Barbell|`;
   on('demoShow', t => { demoOpen.add(t.dataset.id); demoRerender(); });
   on('demoHide', t => { demoOpen.delete(t.dataset.id); demoRerender(); });
   // Demo button: opens the built-in animation (opts.anim). No external video or search links.
-  function demoBtn(id) {
-    const an = S.opts && S.opts.anim;
-    return an && an.has(id) ? '<button type="button" class="lb-btn small ghost" data-ea-open="' + esc(id) + '">Demo</button>' : '';
-  }
   on('exOpen', t => {
     const id = t.dataset.id; exTab = 'about';
     openSheet({
@@ -5509,7 +5505,13 @@ Power Clean (Barbell)|Other|Barbell|`;
     liveEl.querySelector('.lb-live-head').innerHTML = headHtml();
     if (global.MusicControl && global.MusicControl.mountWorkout) try { global.MusicControl.mountWorkout(liveEl); } catch (e) { }
     liveEl.classList.toggle('gym', E.view === 'gym');
-    if (E.view === 'gym') { const body = liveEl.querySelector('.lb-live-body'); body.innerHTML = gymHtml(); return; }
+    if (E.view === 'gym') {
+      const body = liveEl.querySelector('.lb-live-body'); body.innerHTML = gymHtml();
+      // Long set rows scroll sideways: keep the current set in view.
+      const dots = body.querySelector('.lb-gym-dots'), cur = dots && dots.querySelector('.cur');
+      if (cur && cur.offsetLeft + cur.offsetWidth > dots.clientWidth) dots.scrollLeft = cur.offsetLeft + cur.offsetWidth - dots.clientWidth + 8;
+      return;
+    }
     const ssColors = {};
     let html = '<div class="lb-live-meta"><input class="lb-title-in" value="' + esc(d.name) + '" data-in="wName" aria-label="Name">' +
       (E.mode === 'template' ? '<label class="lb-field inline">Folder<input class="lb-input" value="' + esc(d.folder || '') + '" data-in="tFolder"></label>' : '<p class="lb-muted small">' + fmtDate(d.start, { weekday: 'long', month: 'short', day: 'numeric' }) + ' · started ' + fmtTime(d.start) + '</p>') +
@@ -5606,15 +5608,17 @@ Power Clean (Barbell)|Other|Barbell|`;
     const hint = s.t !== 'w' ? progressionHint(e.exId, e.unit, prev.e) : '';
     const fLabel = k => ({ w: e.unit, r: 'Reps', km: 'Km', min: 'Minutes', sec: 'Seconds' }[k]);
     const stepTxt = k => fmtN(stepFor(ex, e.unit, k), 2);
+    const prog = setProgress(d.exercises);
     let n = 0;
     let html = '<div class="lb-gym">' +
       (E.flash ? (typeof E.flash === 'object' && PRC ? PRC.bannerHtml(E.flash, esc) : '<div class="lb-gym-pr" role="status">New record · ' + esc(E.flash) + '</div>') : '') +
-      '<div class="lb-gym-top"><span>Exercise ' + (ei + 1) + ' of ' + d.exercises.length + '</span>' +
+      '<div class="lb-gym-top"><span>Exercise ' + (ei + 1) + ' of ' + d.exercises.length + ' · ' + prog.done + '/' + prog.total + ' sets</span>' +
       (e.ss ? '<span class="lb-gym-ss ss' + (ssIds.indexOf(e.ss) % 4) + '">Superset ' + String.fromCharCode(65 + ssIds.indexOf(e.ss)) + ' · ' + (partners.findIndex(o => o.k === ei) + 1) + '/' + partners.length + '</span>' : '') + '</div>' +
-      '<div class="lb-gym-headrow"><button class="lb-gym-name" data-a="exOpen" data-id="' + e.exId + '">' + esc(ex.name) + '</button><button class="lb-icon" data-a="exMenu" data-ei="' + ei + '" aria-label="Exercise options">•••</button></div>' +
-      demoSlot(e.exId) +
+      '<div class="lb-gym-prog" role="progressbar" aria-label="Sets done" aria-valuemin="0" aria-valuemax="' + prog.total + '" aria-valuenow="' + prog.done + '"><i style="--p:' + (prog.total ? (prog.done / prog.total).toFixed(4) : 0) + '"></i></div>' +
+      '<div class="lb-gym-headrow"><button class="lb-gym-name" data-a="exOpen" data-id="' + e.exId + '">' + esc(ex.name) + '</button><span class="lb-gym-headend">' + demoSlot(e.exId, 'toggle') + '<button class="lb-icon" data-a="exMenu" data-ei="' + ei + '" aria-label="Exercise options">•••</button></span></div>' +
+      demoSlot(e.exId, 'card') +
       (e.ss ? '<p class="lb-muted small">Alternate with ' + esc(partners.filter(o => o.k !== ei).map(o => getEx(o.x.exId).name).join(', ')) + ', rest after the round.</p>' : '') +
-      '<div class="lb-gym-tools">' + demoBtn(e.exId, entry) +
+      '<div class="lb-gym-tools">' +
       '<button class="lb-btn small ghost" data-a="exOpen" data-id="' + e.exId + '">How to</button><button class="lb-btn small ghost" data-a="restEdit" data-ei="' + ei + '">Rest ' + restLabel(restOf(e)) + '</button>' +
       (isWeighted(ex) ? '<button class="lb-btn small ghost" data-a="exPlates" data-ei="' + ei + '">Plates</button>' : '') + '</div>' +
       (fc && entry ? fc.inlineHtml(entry, e.exId) : '') +
@@ -5643,6 +5647,8 @@ Power Clean (Barbell)|Other|Barbell|`;
     else html += '<p class="lb-gym-upnext last"><span>Next</span><b>Last exercise</b></p>';
     return html + '</div>';
   }
+  // Sets ticked so far out of every set in the workout (the Gym view's progress line).
+  function setProgress(exs) { let done = 0, total = 0; (exs || []).forEach(x => (x.sets || []).forEach(s => { total++; if (s.done) done++; })); return { done, total }; }
   function gymRefresh() { const el = liveEl && liveEl.querySelector('#lb-gym-cmp'); if (el && E && E.cur) el.innerHTML = gymCmpHtml(gymCtx()); }
   // Shown under the big rest countdown: what's due next and what to aim for.
   function upNextHtml() {
@@ -6506,11 +6512,11 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-setwrap .lb-setrow.done{background:color-mix(in srgb,var(--lb-good) 16%,var(--lb-surface))}
 .lb-prev{font-size:.88rem;color:var(--lb-muted);opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;font-variant-numeric:tabular-nums;text-align:left}
 .lb-prev.base{font-style:italic}
-.lb-cell{width:100%;min-width:0;height:2.15rem;font-size:1.05rem;text-align:center;border-radius:8px;border:1px solid transparent;background:var(--lb-sunk);color:var(--lb-ink);font-weight:600;font-variant-numeric:tabular-nums;padding:0 4px}
+.lb-cell{width:100%;min-width:0;height:2.5rem;font-size:1.05rem;text-align:center;border-radius:8px;border:1px solid transparent;background:var(--lb-sunk);color:var(--lb-ink);font-weight:600;font-variant-numeric:tabular-nums;padding:0 4px}
 .lb-cell::placeholder{color:var(--lb-muted);opacity:.75;font-weight:500}
 .lb-cell:focus{border-color:var(--lb-accent);outline:none;background:var(--lb-surface)}
 .lb-setrow.done .lb-cell{background:transparent}
-.lb-chk{height:2.15rem;border-radius:8px;background:var(--lb-sunk);color:var(--lb-muted);font-weight:800;font-size:1rem;display:flex;align-items:center;justify-content:center}
+.lb-chk{height:2.5rem;border-radius:8px;background:var(--lb-sunk);color:var(--lb-muted);font-weight:800;font-size:1rem;display:flex;align-items:center;justify-content:center}
 .lb-setrow.done .lb-chk{background:var(--lb-good);color:#fff}
 .lb-prrow{grid-column:2/-1;font-size:.72rem;font-weight:700;color:var(--lb-good);letter-spacing:.03em}
 .lb-restline{display:flex;align-items:center;gap:10px;width:100%;min-height:24px;padding:0 2px;background:none;border:0;color:var(--lb-accent);font-weight:600;font-size:.85rem;font-variant-numeric:tabular-nums;cursor:pointer}
@@ -6565,15 +6571,23 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-headrest.on{background:var(--lb-accent);border-color:var(--lb-accent);color:var(--lb-accent-ink)}
 .lb-mic{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;border:1px solid var(--lb-line);background:var(--lb-sunk);color:var(--lb-accent);cursor:pointer;padding:0}
 .lb-live.gym .lb-live-body{padding-bottom:200px}
+.lb-gym-prog{height:4px;border-radius:2px;background:var(--lb-sunk);overflow:hidden;margin-top:-6px}
+.lb-gym-prog i{display:block;height:100%;width:calc(var(--p,0) * 100%);background:var(--lb-good);border-radius:inherit;transition:width .3s ease}
+.lb-gym-headend{display:flex;align-items:center;gap:4px;flex:none;padding-top:4px}
+.lb-gym-headend .lb-demo-toggle{margin:0}
+/* Small controls keep their look but get a ~44 px touch area (Android asks for 48 dp). */
+.lb-live-head .lb-link,.lb-headrest,.lb-live .lb-icon,.lb-live .lb-demo-toggle{position:relative}
+.lb-live-head .lb-link::after,.lb-headrest::after,.lb-live .lb-icon::after,.lb-live .lb-demo-toggle::after{content:"";position:absolute;inset:-10px -4px}
+.lb-live .lb-exfoot .lb-link::after{content:"";position:absolute;inset:-12px -6px}
 .lb-gym{display:flex;flex-direction:column;gap:12px}
-.lb-gym-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;color:var(--lb-muted);font-weight:700}
+.lb-gym-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;color:var(--lb-muted);font-weight:700}
 .lb-gym-ss{padding:3px 8px;border-radius:999px;color:#fff;background:var(--lb-accent)}
 .lb-gym-ss.ss1{background:#2f6fd6} .lb-gym-ss.ss2{background:#7a4cc9} .lb-gym-ss.ss3{background:#0f8a7e}
 .lb-gym-headrow{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 .lb-gym-name{font-family:var(--lb-display);font-size:2.1rem;font-weight:700;line-height:1.02;letter-spacing:.005em;text-wrap:balance;min-width:0}
 .lb-gym-tools{display:flex;gap:6px;flex-wrap:wrap} .lb-gym-tools a.lb-btn{text-decoration:none;color:inherit}
-.lb-gym-dots{display:flex;gap:6px;flex-wrap:wrap}
-.lb-gym-dot{min-width:46px;height:40px;padding:0 10px;border-radius:999px;background:var(--lb-sunk);font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.lb-gym-dots{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;padding:4px;margin:-4px;scrollbar-width:none}.lb-gym-dots::-webkit-scrollbar{display:none}
+.lb-gym-dot{flex:none;min-width:46px;height:44px;padding:0 10px;border-radius:999px;background:var(--lb-sunk);font-weight:800;display:inline-flex;align-items:center;justify-content:center}
 .lb-gym-dot.w{color:var(--lb-warn)} .lb-gym-dot.d,.lb-gym-dot.f{color:var(--lb-bad)}
 .lb-gym-dot.done{background:var(--lb-good);color:#fff}
 .lb-gym-dot.cur{box-shadow:0 0 0 2px var(--lb-bg),0 0 0 4px var(--lb-accent)}
@@ -6584,7 +6598,7 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-gym-setlabel{font-family:var(--lb-display);font-size:1.5rem;font-weight:700;display:flex;align-items:center;gap:10px}
 .lb-gym-ok{font-family:var(--lb-body);font-size:.85rem;color:var(--lb-good);font-weight:700}
 .lb-gym-last{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--lb-sunk)}
-.lb-gym-last span{font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;color:var(--lb-muted);font-weight:700;white-space:nowrap}
+.lb-gym-last span{font-size:.8rem;letter-spacing:.1em;text-transform:uppercase;color:var(--lb-muted);font-weight:700;white-space:nowrap}
 .lb-gym-last b{text-align:right;font-variant-numeric:tabular-nums}
 .lb-gym-deltas{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .lb-delta{padding:4px 10px;border-radius:999px;background:var(--lb-sunk);font-weight:700;font-size:.85rem;font-variant-numeric:tabular-nums}
@@ -6592,10 +6606,10 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-delta.down{background:color-mix(in srgb,var(--lb-warn) 16%,transparent);color:var(--lb-warn)}
 .lb-gym-prpace{margin:8px 0 0;font-weight:700;color:var(--lb-good);font-size:.9rem}
 .lb-gym-field{display:grid;grid-template-columns:72px minmax(0,1fr) 72px;gap:10px;align-items:center;margin-top:14px}
-.lb-gym-flabel{grid-column:1/-1;text-align:center;font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;color:var(--lb-muted);font-weight:700;margin-bottom:-6px}
+.lb-gym-flabel{grid-column:1/-1;text-align:center;font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;color:var(--lb-muted);font-weight:700;margin-bottom:-6px}
 .lb-gym-flabel.rir{margin:16px 0 6px}
 .lb-gym-step{height:72px;border-radius:16px;background:var(--lb-sunk);font-size:1.8rem;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;touch-action:manipulation;user-select:none}
-.lb-gym-step small{font-size:.78rem;font-weight:700;color:var(--lb-muted);margin-top:3px}
+.lb-gym-step small{font-size:.85rem;font-weight:700;color:var(--lb-muted);margin-top:3px}
 .lb-gym-step:active{transform:scale(.96);background:var(--lb-line)}
 .lb-gym-num{width:100%;height:76px;text-align:center;font-family:var(--lb-display);font-size:3rem;font-weight:700;border-radius:16px;border:2px solid transparent;background:transparent;color:var(--lb-ink);font-variant-numeric:tabular-nums;padding:0}
 .lb-gym-num::placeholder{color:var(--lb-muted);opacity:.55}
@@ -6669,7 +6683,7 @@ html.lb-noscroll,html.lb-noscroll body{overflow:hidden}
   function setSettings(patch) { Object.keys(patch || {}).forEach(k => noteSetting(k, patch[k])); if (!E && !sheets.length) renderMain(); return clone(S.settings); }
   const api = { mount, refresh, importStrong, parseStrong, buildProgram, toShellRecord, applyVoice, settings, setSettings, previewRest, restStyles: REST_STYLES, restNotifyLooks: REST_NOTIFY, workoutInfo, library: LIB, rotation: ROTATION, mainLifts: MAIN_LIFTS, show(k) { tab = k; renderMain(); },
     parseRest, setRestOf, fillRemaining, pickPrev, planNext, freshStart, journalStore, sortTpls,
-    mergeSettings, gym: { gymOrder, nextPending, nextExIndex, resumePoint, restAfter, compareSets, weightStep, bumpVal, snapStep, stepWeight, warmSets, loadableUp, adjustRest },
+    mergeSettings, gym: { setProgress, gymOrder, nextPending, nextExIndex, resumePoint, restAfter, compareSets, weightStep, bumpVal, snapStep, stepWeight, warmSets, loadableUp, adjustRest },
     swipe: { swipeDecision }, reorder: { dropIndex, moveItem } };
   global.WorkoutLogger = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -6847,7 +6861,7 @@ window.MusicControl = (function (global) {
 .mc-strip .mc-btn{width:32px;height:32px;border:0;background:transparent}
 .mc-strip .mc-btn.mc-pp{background:var(--lb-accent,var(--accent))}
 .mc-handle{display:flex;justify-content:center;padding:0;line-height:1}
-.mc-handle button{display:inline-flex;align-items:center;gap:6px;background:var(--lb-sunk,var(--sunk));border:1px solid var(--lb-line,var(--line));border-top:0;color:var(--lb-muted,var(--muted));border-radius:0 0 10px 10px;padding:3px 14px;font:inherit;font-size:.72rem;font-weight:600;cursor:pointer;min-height:24px}
+.mc-handle button{display:inline-flex;align-items:center;gap:6px;background:var(--lb-sunk,var(--sunk));border:1px solid var(--lb-line,var(--line));border-top:0;color:var(--lb-muted,var(--muted));border-radius:0 0 10px 10px;padding:6px 16px;font:inherit;font-size:.8rem;font-weight:600;cursor:pointer;min-height:24px}
 .mc-handle button svg{width:12px;height:12px}
 .mc-c{position:absolute;left:0;right:0;bottom:0;z-index:5;background:var(--lb-surface,var(--surface));border-top:1px solid var(--lb-line,var(--line));padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));color:var(--lb-ink,var(--ink))}
 .mc-c.mc-edge{padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
@@ -44918,6 +44932,339 @@ window.EXERCISE_3D={
     "held": [
       "chest-supported-row-machine"
     ]
+  },
+  "views": {
+    "air-bike": {
+      "front": 0.6
+    },
+    "belt-squat-machine": {
+      "front": 0.6
+    },
+    "bench-press-barbell": {
+      "side": 0.6
+    },
+    "bent-over-row-barbell": {
+      "front": 0.15,
+      "side": 0.45
+    },
+    "bent-over-row-reverse-grip-barbell": {
+      "front": 0.15,
+      "side": 0.45
+    },
+    "bicep-curl-dumbbell": {
+      "front": 0.45
+    },
+    "bicep-curl-seated-dumbbell": {
+      "side": 0.3
+    },
+    "bulgarian-split-squat-smith-machine": {
+      "side": 0.6
+    },
+    "cable-crunch": {
+      "front": 0.45
+    },
+    "calf-press-leg-press": {
+      "front": 0.6
+    },
+    "chest-supported-t-bar-row-machine": {
+      "front": 0.45
+    },
+    "close-grip-bench-press-barbell": {
+      "side": 0.6
+    },
+    "close-grip-bench-press-smith-machine": {
+      "side": 0.6
+    },
+    "concentration-curl-dumbbell": {
+      "front": 0.45
+    },
+    "copenhagen-plank": {
+      "side": 0.15
+    },
+    "deadlift-barbell": {
+      "side": 0.45
+    },
+    "decline-bench-press-barbell": {
+      "front": 0.45,
+      "side": 0.6
+    },
+    "decline-bench-press-dumbbell": {
+      "front": 0.45,
+      "side": 0.6
+    },
+    "decline-bench-press-smith-machine": {
+      "front": 0.45
+    },
+    "decline-chest-press-machine": {
+      "front": 0.45
+    },
+    "deficit-deadlift-barbell": {
+      "side": 0.45
+    },
+    "donkey-calf-raise-machine": {
+      "front": 0.6
+    },
+    "donkey-kick-cable": {
+      "front": 0.3
+    },
+    "drag-curl-barbell": {
+      "side": 0.6
+    },
+    "dragon-flag": {
+      "side": 0.45
+    },
+    "elliptical": {
+      "front": 0.3
+    },
+    "face-pull-cable": {
+      "front": 0.6
+    },
+    "floor-press-barbell": {
+      "side": 0.6
+    },
+    "front-raise-barbell": {
+      "front": 0.3,
+      "side": 0.45
+    },
+    "front-raise-dumbbell": {
+      "front": 0.45
+    },
+    "front-raise-plate": {
+      "front": 0.3
+    },
+    "front-squat-barbell": {
+      "side": 0.6
+    },
+    "front-squat-smith-machine": {
+      "side": 0.45
+    },
+    "glute-bridge-barbell": {
+      "side": 0.45
+    },
+    "glute-ham-raise": {
+      "front": 0.45
+    },
+    "hack-squat-barbell": {
+      "side": 0.45
+    },
+    "hammer-curl-cross-body-dumbbell": {
+      "front": 0.3
+    },
+    "hammer-curl-dumbbell": {
+      "front": 0.15
+    },
+    "high-row-machine": {
+      "side": 0.15
+    },
+    "hip-thrust-barbell": {
+      "front": 0.15,
+      "side": 0.45
+    },
+    "hip-thrust-dumbbell": {
+      "front": 0.3
+    },
+    "hip-thrust-machine": {
+      "front": 0.6,
+      "side": 0.45
+    },
+    "hip-thrust-smith-machine": {
+      "front": 0.45,
+      "side": 0.3
+    },
+    "hyperextension-weighted": {
+      "side": 0.6
+    },
+    "incline-bench-press-barbell": {
+      "side": 0.6
+    },
+    "incline-bench-press-dumbbell": {
+      "side": 0.45
+    },
+    "inverted-row": {
+      "side": 0.45
+    },
+    "iso-lateral-high-row-plate-loaded": {
+      "side": 0.15
+    },
+    "jm-press-barbell": {
+      "side": 0.6
+    },
+    "kettlebell-swing": {
+      "front": 0.15
+    },
+    "landmine-press": {
+      "front": 0.3
+    },
+    "landmine-shoulder-press": {
+      "front": 0.3
+    },
+    "lateral-raise-machine": {
+      "side": 0.45
+    },
+    "lateral-raise-single-arm-cable": {
+      "front": 0.6
+    },
+    "leg-curl-cable": {
+      "front": 0.6
+    },
+    "leg-curl-plate-loaded": {
+      "side": 0.45
+    },
+    "leg-press-horizontal": {
+      "front": 0.3
+    },
+    "leg-press-machine": {
+      "front": 0.6
+    },
+    "leg-press-single-leg": {
+      "front": 0.45
+    },
+    "lying-leg-curl-machine": {
+      "front": 0.6,
+      "side": 0.45
+    },
+    "lying-leg-curl-single-leg": {
+      "front": 0.6,
+      "side": 0.45
+    },
+    "oblique-crunch-machine": {
+      "front": 0.6
+    },
+    "overhead-press-smith-machine": {
+      "side": 0.45
+    },
+    "overhead-triceps-extension-single-arm-dumbbell": {
+      "front": 0.3
+    },
+    "pallof-press-cable": {
+      "front": 0.15
+    },
+    "pendlay-row-barbell": {
+      "side": 0.3
+    },
+    "power-clean-barbell": {
+      "side": 0.3
+    },
+    "rack-pull-barbell": {
+      "side": 0.45
+    },
+    "reverse-crunch": {
+      "front": 0.3
+    },
+    "reverse-curl-barbell": {
+      "side": 0.3
+    },
+    "reverse-fly-dumbbell": {
+      "side": 0.45
+    },
+    "reverse-lunge-barbell": {
+      "side": 0.6
+    },
+    "reverse-wrist-curl-barbell": {
+      "front": 0.15,
+      "side": 0.15
+    },
+    "reverse-wrist-curl-dumbbell": {
+      "front": 0.45
+    },
+    "romanian-deadlift-barbell": {
+      "side": 0.45
+    },
+    "romanian-deadlift-smith-machine": {
+      "side": 0.45
+    },
+    "rotator-cuff-external-rotation-cable": {
+      "front": 0.15
+    },
+    "row-smith-machine": {
+      "side": 0.45
+    },
+    "rowing-machine": {
+      "front": 0.3
+    },
+    "seated-abs-machine": {
+      "front": 0.6
+    },
+    "seated-calf-raise-machine": {
+      "front": 0.3
+    },
+    "seated-overhead-press-smith-machine": {
+      "side": 0.45
+    },
+    "seated-row-neutral-grip-cable": {
+      "front": 0.6
+    },
+    "seated-row-single-arm-cable": {
+      "front": 0.6,
+      "side": 0.15
+    },
+    "seated-row-wide-grip-cable": {
+      "front": 0.6
+    },
+    "shrug-barbell": {
+      "side": 0.45
+    },
+    "shrug-smith-machine": {
+      "side": 0.45
+    },
+    "ski-erg": {
+      "side": 0.3
+    },
+    "spider-curl-dumbbell": {
+      "side": 0.6
+    },
+    "split-squat-smith-machine": {
+      "side": 0.6
+    },
+    "stair-climber": {
+      "front": 0.45
+    },
+    "stair-climber-stepmill": {
+      "front": 0.45
+    },
+    "standing-lateral-raise-machine": {
+      "side": 0.6
+    },
+    "standing-row-cable": {
+      "front": 0.6
+    },
+    "step-up-barbell": {
+      "side": 0.6
+    },
+    "stiff-leg-deadlift-barbell": {
+      "side": 0.45
+    },
+    "sumo-deadlift-barbell": {
+      "side": 0.6
+    },
+    "trap-bar-deadlift": {
+      "side": 0.6
+    },
+    "treadmill-run": {
+      "front": 0.15
+    },
+    "triceps-dip-machine": {
+      "side": 0.45
+    },
+    "triceps-dip-plate-loaded-machine": {
+      "side": 0.45
+    },
+    "triceps-pushdown-straight-bar": {
+      "front": 0.3
+    },
+    "upright-row-barbell": {
+      "side": 0.6
+    },
+    "weighted-dip": {
+      "front": 0.6,
+      "side": 0.3
+    },
+    "wrist-curl-barbell": {
+      "side": 0.3
+    },
+    "wrist-curl-dumbbell": {
+      "front": 0.6
+    }
   }
 };
 </script>
@@ -45441,9 +45788,30 @@ window.EXERCISE_3D={
     gl.gearBox = new gl.THREE.Box3(); for (const p of gl.gear) if (p.group) gl.gearBox.expandByObject(p.group);   // static frame; moving parts stay inside it
     // cable machines: sample the rep once so each weight stack knows the cable's shortest length (stack at rest)
     for (const p of gl.gear) if (p.calib) { let mn = Infinity; for (let i = 0; i < 36; i++) { p.update(gl.poser.solve(i / 36 * gl.poser.period)); mn = Math.min(mn, p.calib.last); } p.calib.Lmin = mn; }
+    // framing points (polish, Nov 28): every bone at 8 phases of the rep plus the held bar, so the card can keep the whole
+    // person in frame from any view (the camera used to cut off feet, legs or the bar when the recipe target sat off-centre)
+    gl.fitPts = []; const bw = new gl.THREE.Vector3();
+    for (let i = 0; i < 8; i++) { const o = gl.poser.solve(i / 8 * gl.poser.period); gl.rig.mesh.skeleton.bones.forEach(bn => gl.fitPts.push(bn.getWorldPosition(bw).clone())); if (o.bar) [-0.2, 0, 0.2].forEach(dy => gl.fitPts.push(o.bar.clone().setY(o.bar.y + dy))); }   // bar + plate height
     const toM = l => [...new Set((l || []).map(m => gl.masks[m] ? m : (VOCAB_TO_MASK[m] || m)))], pm = toM(r.muscles.primary);
     gl.E.paintMuscles(gl.rig, gl.masks, pm, toM(r.muscles.secondary).filter(m => !pm.includes(m)));
     return r;
+  }
+  // Keep the person (all framing points + a skin margin) inside the card: when part of them falls outside, centre the
+  // camera on them and back it out until they fit. Never zooms in, so framing that already fits stays as reviewed.
+  function fit(camera, tgt, dir, dist, aspect) {
+    const pts = gl.fitPts; if (!pts || !pts.length) return;
+    const THREE = gl.THREE, v = new THREE.Vector3(), M = 0.86;   // margin: 7% each side for skin, hands and the floor shadow
+    for (let it = 0; it < 4; it++) {
+      camera.updateMatrixWorld(); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const p of pts) { v.copy(p).project(camera); if (v.z > 1) continue; x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+      if (x0 >= -M && x1 <= M && y0 >= -M && y1 <= M) return;
+      const th = Math.tan(camera.fov * Math.PI / 360), hh = dist * th, hw = hh * aspect;
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      tgt.addScaledVector(right, (x0 + x1) / 2 * hw).addScaledVector(up, (y0 + y1) / 2 * hh);
+      dist *= Math.max(1, (x1 - x0) / (2 * M), (y1 - y0) / (2 * M));
+      camera.far = dist + 20; camera.updateProjectionMatrix();
+      camera.position.copy(tgt).addScaledVector(dir, dist); camera.lookAt(tgt);
+    }
   }
   // Draw one frame of exercise id into a 2D canvas context. Returns false while loading or when unavailable.
   // st.t is the loop phase (0..1); st.yaw / st.pitch (card drag, default 0.7 / 0.15) turn the recipe's own camera.
@@ -45460,9 +45828,10 @@ window.EXERCISE_3D={
     // from whichever view was showing, so the card's yaw / pitch are kept as offsets from that view
     const c = r.camera, tgt = new THREE.Vector3(...c.target), sy = st.yaw == null ? 0.7 : st.yaw, sp = st.pitch == null ? 0.15 : st.pitch;
     const pre = { '3d': c.dir, front: [0.12, 0.25, 1], side: [1, 0.25, 0.05] }[st.view || '3d'];
+    const lift = (pre && ((DATA().views || {})[id] || {})[st.view || '3d']) || 0;   // straight views raised over equipment that hid the body (tools/exercise-3d/view_fix.js)
     const off = viewOff[id] || (viewOff[id] = {});
     if (pre || off.y == null) { const d = new THREE.Vector3(...(pre || c.dir)).normalize(); off.y = Math.atan2(d.x, d.z) - sy; off.p = Math.asin(d.y) - sp; }
-    const yaw = sy + off.y, el = Math.max(-0.1, Math.min(1.35, sp + off.p));
+    const yaw = sy + off.y, el = Math.max(-0.1, Math.min(1.35, sp + off.p + lift));
     const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
     // keep the camera outside the equipment (turning used to fly it through frames and stacks): back it out of the
     // gear's box and narrow the lens by the same ratio, so the person stays the same size on screen
@@ -45472,6 +45841,7 @@ window.EXERCISE_3D={
     const fov0 = 32 / Math.min(1, w / h) / (st.zoom || 1);
     camera.aspect = w / h; camera.fov = 2 * Math.atan(Math.tan(fov0 * Math.PI / 360) * c.dist / dist) * 180 / Math.PI; camera.far = dist + 20; camera.updateProjectionMatrix();
     camera.position.copy(tgt).addScaledVector(dir, dist); camera.lookAt(tgt);
+    fit(camera, tgt, dir, dist, w / h);
     renderer.render(scene, camera);
     ctx.clearRect(0, 0, w, h);   // the 3D frame is transparent around the person: wipe the last frame first or turning leaves copies behind
     ctx.drawImage(canvas, 0, 0, w, h);

@@ -170,7 +170,7 @@ const MusicControl = (function (global) {
 .mc-strip .mc-btn{width:32px;height:32px;border:0;background:transparent}
 .mc-strip .mc-btn.mc-pp{background:var(--lb-accent,var(--accent))}
 .mc-handle{display:flex;justify-content:center;padding:0;line-height:1}
-.mc-handle button{display:inline-flex;align-items:center;gap:6px;background:var(--lb-sunk,var(--sunk));border:1px solid var(--lb-line,var(--line));border-top:0;color:var(--lb-muted,var(--muted));border-radius:0 0 10px 10px;padding:3px 14px;font:inherit;font-size:.72rem;font-weight:600;cursor:pointer;min-height:24px}
+.mc-handle button{display:inline-flex;align-items:center;gap:6px;background:var(--lb-sunk,var(--sunk));border:1px solid var(--lb-line,var(--line));border-top:0;color:var(--lb-muted,var(--muted));border-radius:0 0 10px 10px;padding:6px 16px;font:inherit;font-size:.8rem;font-weight:600;cursor:pointer;min-height:24px}
 .mc-handle button svg{width:12px;height:12px}
 .mc-c{position:absolute;left:0;right:0;bottom:0;z-index:5;background:var(--lb-surface,var(--surface));border-top:1px solid var(--lb-line,var(--line));padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));color:var(--lb-ink,var(--ink))}
 .mc-c.mc-edge{padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
