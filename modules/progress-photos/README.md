@@ -42,4 +42,6 @@ const photos = ProgressPhotos.mount(document.getElementById("ppHost"), {
 // call photos.refresh() when the Progress tab is opened, to pick up photos taken on the other device
 ```
 
+`ProgressPhotos.blobStore(assets)` gives the same image store (`{kind, save(blob) -> ref, blob(ref) -> Blob|null}`); DataIO's photo archive uses it to pack and restore images. `ProgressPhotos.localDocs()` is the signed-out record store (localStorage `aziz-progress-photos`).
+
 Add `assets: {}` to the app's existing capabilities (it already has `db` and `downloads`). Only people who can edit the artifact get `assets`, which is just Aziz while the app stays private.

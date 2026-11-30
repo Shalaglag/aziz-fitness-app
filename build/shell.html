@@ -987,18 +987,45 @@ async function put(col,id,data,{quiet}={}){
 let dioInst=null;
 const lbCols=["lb_workouts","lb_templates","lb_exercises","lb_measures","lb_meta"];
 const lbCache={};                       // the logger's collections aren't in S.docs; read for backups
-const loadLb=async()=>{ if(!S.db) return; for(const c of lbCols){ try{ const qs=await S.db.collection(c).get(); lbCache[c]=Object.fromEntries(qs.docs.map(d=>[d.id,d.data()])); }catch(e){} } };
+// Signed out, the logger keeps lb_* in localStorage "lb:<col>" and photo records in "aziz-progress-photos"; read both for backups too.
+const lsRead=k=>{ try{ return JSON.parse(localStorage.getItem(k)||"{}")||{}; }catch(e){ return {}; } };
+const lsWrite=(k,o)=>{ try{ localStorage.setItem(k, JSON.stringify(o)); }catch(e){} };
+const PP_LS="aziz-progress-photos";
+const loadLb=async()=>{
+  for(const c of lbCols.concat(["photos"])){ try{
+    if(S.db){ const qs=await S.db.collection(c).get(); lbCache[c]=Object.fromEntries(qs.docs.map(d=>[d.id,d.data()])); }
+    else lbCache[c]=clone(lsRead(c==="photos"?PP_LS:"lb:"+c));
+  }catch(e){} }
+};
 const dioSnapshot=()=>{ const o={}; COLS.forEach(c=>o[c]=clone(S.docs[c])); return Object.assign(o, clone(lbCache)); };
-async function dioDownload(filename,data){ const dl = window.claude && window.claude.use ? await window.claude.use("downloads").catch(()=>null) : null; if(dl) return dl.save({filename,data});
+// Writes a collection that isn't in COLS (lb_*, photos) where its own module reads it.
+async function sidePut(c,id,doc){ (lbCache[c]=lbCache[c]||{})[id]=doc; if(S.db) await S.db.collection(c).doc(id).set(doc); else { const k=c==="photos"?PP_LS:"lb:"+c, o=lsRead(k); o[id]=doc; lsWrite(k,o); } }
+async function sideRemove(c,id){ delete (lbCache[c]||{})[id]; if(S.db) await S.db.collection(c).doc(id).delete(); else { const k=c==="photos"?PP_LS:"lb:"+c, o=lsRead(k); delete o[id]; lsWrite(k,o); } }
+// Android: the WebView can't download, so files go through Android's "Save to" screen (FileSave plugin). null = cancelled.
+const nativeSave=()=>window.AndroidShell && AndroidShell.isNative() && window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.FileSave;
+async function dioOpenFile(filename,mime){ return DataIO.fileSink(Capacitor.Plugins.FileSave, filename, mime); }
+// true when the file was saved, false when it wasn't (cancelled or no way to save here).
+async function dioDownload(filename,data,mime){
+  const type=mime||(/\.ics$/i.test(filename)?"text/calendar":/\.json$/i.test(filename)?"application/json":/\.csv$/i.test(filename)?"text/csv":/\.zip$/i.test(filename)?"application/zip":"text/plain");
+  if(nativeSave() && window.DataIO){
+    const sink=await dioOpenFile(filename,type); if(!sink) return false;
+    try{ const b=data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : new TextEncoder().encode(String(data)); for(let i=0;i<b.length;i+=524288) await sink.write(b.subarray(i,i+524288)); await sink.close(); return true; }
+    catch(e){ await sink.abort(); throw e; }
+  }
+  const dl = window.claude && window.claude.use ? await window.claude.use("downloads").catch(()=>null) : null; if(dl && typeof data==="string") return dl.save({filename,data});
   // Own website: a plain browser download.
-  if(!window.claude && typeof data==="string"){ const type=/\.ics$/i.test(filename)?"text/calendar":/\.json$/i.test(filename)?"application/json":"text/plain"; const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([data],{type})); a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),10000); return true; }
+  if(!window.claude){ const a=document.createElement("a"); a.href=URL.createObjectURL(data instanceof Blob ? data : new Blob([data],{type})); a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),10000); return true; }
   toast("Downloads aren't available here."); return false; }
+const DEVICE_LS=["aziz-cut-theme","aziz-cut-scale","aziz-cut-nav","aziz-cut-tmode"];
+const dioDevice=()=>{ const o={}; DEVICE_LS.forEach(k=>{ try{ const v=localStorage.getItem(k); if(v!=null) o[k]=v; }catch(e){} }); return o; };
+let ppBlobs=null;
+async function ppStore(){ if(ppBlobs) return ppBlobs; let assets=null; try{ assets = window.claude && window.claude.use ? await window.claude.use("assets").catch(()=>null) : null; }catch(e){} return ppBlobs=ProgressPhotos.blobStore(assets); }
 /* One-tap backup (Today nudge): same file as the Your data card, stamps prefs/main.lastBackup */
 async function backupNow(){
   if(!window.DataIO){ toast("Backup isn't available here."); return; }
   try{
     await loadLb();
-    if(await dioDownload(DataIO.backupFilename(), JSON.stringify(DataIO.makeBackup(dioSnapshot(), {}), null, 1))===false) return;
+    if(await dioDownload(DataIO.backupFilename(), JSON.stringify(DataIO.makeBackup(dioSnapshot(), {device:dioDevice()}), null, 1))===false){ toast("Not saved."); return; }
     const main={...clone(S.docs.prefs.main), lastBackup:new Date().toISOString()}; delete main.backupSnoozeUntil;
     await put("prefs","main",main); toast("Backup saved.");
   }catch(e){ toast("Backup failed: "+(e.message||e)); }
@@ -1023,12 +1050,21 @@ function syncDataCard(){
   try{
     dioInst = DataIO.mount(host, {
       snapshot: dioSnapshot,
-      put: async (c,id,doc) => { if(COLS.includes(c)) await put(c,id,doc,{quiet:true}); else { (lbCache[c]=lbCache[c]||{})[id]=doc; if(S.db) await S.db.collection(c).doc(id).set(doc); } },
-      remove: async (c,id) => { if(COLS.includes(c)) await remove(c,id); else { delete (lbCache[c]||{})[id]; if(S.db) await S.db.collection(c).doc(id).delete(); } },
-      download: dioDownload,
+      put: async (c,id,doc) => { if(COLS.includes(c)) await put(c,id,doc,{quiet:true}); else await sidePut(c,id,doc); },
+      remove: async (c,id) => { if(COLS.includes(c)) await remove(c,id); else await sideRemove(c,id); },
+      download: dioDownload, openFile: nativeSave() ? dioOpenFile : undefined,
+      device: dioDevice, setDevice: (k,v) => { try{ localStorage.setItem(k,v); }catch(e){} },
+      where: () => S.db ? "your account (it syncs to your other devices)" : "this phone only (you aren't signed in)",
+      photos: window.ProgressPhotos ? {
+        list: async () => { await loadLb(); return clone(lbCache.photos||{}); },
+        getBlob: async ref => (await ppStore()).blob(ref),
+        saveBlob: async blob => (await ppStore()).save(blob),
+        put: (date,doc) => sidePut("photos",date,doc),
+        onDone: () => { if(ppInst){ try{ ppInst.refresh(); }catch(e){} } }
+      } : undefined,
       program: PROGRAM, rotation: ROTATION, deps: { StrongCSV: window.StrongCSV, Steps: window.Steps, WaterH: window.WaterH },
       today: () => TODAY, kcalTarget: d => kcalTarget(d), proteinMin: TARGET.pMin,
-      onDone: () => { render(); loadLb(); }
+      onDone: () => { render(); loadLb(); if(ppInst){ try{ ppInst.refresh(); }catch(e){} } }
     });
   }catch(e){ host.innerHTML='<div class="card"><p>The data card could not start.</p></div>'; }
 }

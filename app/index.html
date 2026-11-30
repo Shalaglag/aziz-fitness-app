@@ -51717,6 +51717,7 @@ window.ShortSession=ShortSession;
       },
       async remove(ref) { if (srcOf(ref) === '/_blob/' + ref) await assets.delete(ref); },
       async src(ref) { return srcOf(ref); },
+      async blob(ref) { const u = srcOf(ref); if (!u) return null; try { const r = await fetch(u); return r.ok ? await r.blob() : null; } catch (e) { return null; } },
     };
   }
   function idbStore() {
@@ -51761,6 +51762,12 @@ window.ShortSession=ShortSession;
         if (!blob) { try { blob = await tx('readonly', s => s.get(key)); } catch (e) {} }
         if (!blob) return null;
         const u = URL.createObjectURL(blob); urls.set(ref, u); return u;
+      },
+      async blob(ref) {
+        if (!ref || !ref.startsWith('idb:')) { const u = srcOf(ref); if (!u) return null; try { const r = await fetch(u); return r.ok ? await r.blob() : null; } catch (e) { return null; } }
+        const key = ref.slice(4);
+        if (mem.has(key)) return mem.get(key);
+        try { return (await tx('readonly', s => s.get(key))) || null; } catch (e) { return null; }
       },
     };
   }
@@ -52276,7 +52283,10 @@ window.ShortSession=ShortSession;
     };
   }
 
-  const ProgressPhotos = { mount, css, prepare, sets, datesWith, defaultPair, nextDue, weightNear, srcOf, frames, xform, POSES: POSES.map(p => p[0]) };
+  // The image store photos use here (assets namespace, else this browser's IndexedDB): {kind, save(blob)->ref, blob(ref)->Blob|null}.
+  // DataIO's photo archive reads and writes images through it, so archives restore into the same place photos are taken.
+  function blobStore(assets) { const st = assets ? assetStore(assets) : idbStore(); return { kind: st.kind, save: b => st.save(b), blob: r => st.blob(r) }; }
+  const ProgressPhotos = { mount, css, blobStore, localDocs, prepare, sets, datesWith, defaultPair, nextDue, weightNear, srcOf, frames, xform, POSES: POSES.map(p => p[0]) };
   if (typeof module !== 'undefined' && module.exports) module.exports = ProgressPhotos;
   global.ProgressPhotos = ProgressPhotos;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -60329,7 +60339,19 @@ window.DataIO = (() => {
     meals: "Saved meals", barcodes: "Scanned foods", photos: "Progress photo records", menus: "Imported menus",
     lb_workouts: "Full-logger workouts", lb_templates: "Workout templates", lb_exercises: "Custom exercises",
     lb_measures: "Body measurements", lb_meta: "Logger settings", cardio: "Cardio sessions", markers: "Health markers", runs: "GPS runs (routes)", chats: "Coach chat",
+    recipes: "Recipes",
   };
+  // What a backup never holds, shown next to the contents list so nobody expects it there.
+  const NOT_INCLUDED = [
+    "Progress photo images: save them with “Save photo archive” below (a separate .zip).",
+    "A workout that is still in progress (finish it first).",
+    "Your sign-in, Health Connect permissions and connected apps: sign in and allow them again on the new phone.",
+    "Keys and passwords: none are ever stored in the app.",
+  ];
+  // Look settings that live on this phone only (localStorage), carried in backup.device so a new phone looks the same.
+  const DEVICE_KEYS = { "aziz-cut-theme": "Theme", "aziz-cut-scale": "Text size", "aziz-cut-nav": "Menu style", "aziz-cut-tmode": "Train view" };
+  // Restoring a backup never writes photo records: without their images (the photo archive) they would be empty slots.
+  const RESTORE_SKIP = ["photos"];
   const DATE_KEYED = ["days", "weights", "workouts", "cardio", "runs"];
 
   const KINDS = {
@@ -60516,8 +60538,29 @@ window.DataIO = (() => {
     return {
       format: FORMAT, schema: SCHEMA, exported: now.toISOString(), app: "Aziz Cut Tracker",
       appVersion: opts.appVersion || null, counts, collections,
-      notes: ["Progress photo images stay in the app; this file holds their records (date, pose, link) only."],
+      device: deviceOnly(opts.device),
+      notes: ["Progress photo images are not in this file: they go in the separate photo archive (mizan-photos-*.zip). The photos list here is for reference and is not restored from this file."],
     };
+  }
+
+  function deviceOnly(d) {
+    const out = {};
+    if (isObj(d)) for (const k of Object.keys(DEVICE_KEYS)) if (typeof d[k] === "string" && d[k].length < 200) out[k] = d[k];
+    return out;
+  }
+
+  // Contents list for the card: [{col, label, count}] for every non-empty collection, biggest first, plus device settings.
+  function contents(snapshot, opts) {
+    opts = opts || {};
+    const rows = [];
+    for (const col of Object.keys(snapshot || {})) {
+      const docs = snapshot[col]; if (!isObj(docs)) continue;
+      const n = Object.keys(docs).filter(id => docs[id] !== undefined && !(col === "lb_meta" && id === "active")).length;
+      if (n) rows.push({ col, label: COLLECTIONS[col] || col, count: n });
+    }
+    rows.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    const dev = Object.keys(deviceOnly(opts.device)).map(k => DEVICE_KEYS[k]);
+    return { rows, device: dev, total: rows.reduce((a, r) => a + r.count, 0), notIncluded: NOT_INCLUDED.slice() };
   }
 
   function backupFilename(now) { return "fitness-backup-" + localISO(now ? new Date(now) : new Date()) + ".json"; }
@@ -60581,7 +60624,7 @@ window.DataIO = (() => {
       counts[col] = Object.keys(collections[col]).length;
     }
     if (skipped) warnings.unshift(skipped + " record" + (skipped === 1 ? "" : "s") + " couldn't be read and will be left out.");
-    return { source, schema: fromSchema, exported: b.exported || null, collections, counts, warnings };
+    return { source, schema: fromSchema, exported: b.exported || null, collections, counts, warnings, device: deviceOnly(b.device) };
   }
 
   // Merge helper: keeps everything in `cur`, adds what `bak` has and `cur` lacks.
@@ -60603,11 +60646,14 @@ window.DataIO = (() => {
   function emptyCounts() { return { add: 0, update: 0, same: 0, kept: 0, remove: 0 }; }
 
   function planRestore(backup, current, opts) {
-    const mode = (opts && opts.mode) === "replace" ? "replace" : "merge";
+    opts = opts || {};
+    const mode = opts.mode === "replace" ? "replace" : "merge";
     current = current || {};
-    const writes = [], deletes = [], counts = {};
+    const writes = [], deletes = [], counts = {}, table = [], lines = [], skipped = [];
     for (const col of Object.keys(backup.collections)) {
-      const bak = backup.collections[col], cur = current[col] || {}, c = counts[col] = emptyCounts();
+      const bak = backup.collections[col], cur = current[col] || {};
+      if (RESTORE_SKIP.includes(col)) { if (Object.keys(bak).length) skipped.push({ col, count: Object.keys(bak).length }); continue; }
+      const c = counts[col] = emptyCounts();
       for (const id of Object.keys(bak)) {
         const have = cur[id];
         if (have === undefined) { writes.push({ col, id, doc: clone(bak[id]) }); c.add++; continue; }
@@ -60620,8 +60666,9 @@ window.DataIO = (() => {
       if (mode === "replace") for (const id of Object.keys(cur)) {
         if (bak[id] === undefined && !(col === "lb_meta" && id === "active")) { deletes.push({ col, id }); c.remove++; }
       }
+      const inBackup = Object.keys(bak).length, have = Object.keys(cur).filter(id => !(col === "lb_meta" && id === "active")).length;
+      if (inBackup || c.remove) table.push({ col, label: COLLECTIONS[col] || col, inBackup, have, add: c.add, change: c.update, remove: c.remove, same: c.same + c.kept });
     }
-    const lines = [];
     for (const col of Object.keys(counts)) {
       const c = counts[col], name = COLLECTIONS[col] || col, bits = [];
       if (c.add) bits.push(c.add + " new");
@@ -60631,10 +60678,15 @@ window.DataIO = (() => {
       if (c.same) bits.push(c.same + " already the same");
       if (bits.length) lines.push(name + ": " + bits.join(", "));
     }
+    for (const sk of skipped) lines.push((COLLECTIONS[sk.col] || sk.col) + ": " + sk.count + " left out (restore photos from the photo archive)");
+    // Look settings: merge only fills ones this phone hasn't set; replace takes the backup's.
+    const device = {}, curDev = deviceOnly(opts.device);
+    for (const [k, v] of Object.entries(backup.device || {})) if (curDev[k] !== v && (mode === "replace" || curDev[k] === undefined)) device[k] = v;
+    if (Object.keys(device).length) lines.push("This phone's look: " + Object.keys(device).map(k => DEVICE_KEYS[k]).join(", "));
     const dates = Object.keys(backup.collections.days || {}).concat(Object.keys(backup.collections.weights || {}), Object.keys(backup.collections.workouts || {})).sort();
     return {
       kind: "backup", label: KINDS.backup + (backup.source === "liftbook" ? " (Liftbook)" : backup.source === "browser-save" ? " (browser save)" : ""),
-      mode, writes, deletes, counts, lines, warnings: backup.warnings.slice(),
+      mode, writes, deletes, counts, lines, table, skipped, device, warnings: backup.warnings.slice(), exported: backup.exported || null,
       range: dates.length ? { from: dates[0], to: dates[dates.length - 1] } : null,
     };
   }
@@ -60947,7 +60999,7 @@ window.DataIO = (() => {
     const now = opts.now ? new Date(opts.now) : new Date();
     const today = opts.today || localISO(now);
     const current = opts.current || {};
-    if (kind === "backup") return planRestore(readBackup(text), current, { mode: opts.mode || "merge" });
+    if (kind === "backup") return planRestore(readBackup(text), current, { mode: opts.mode || "merge", device: opts.device });
 
     const plan = { kind, label: KINDS[kind], mode: "merge", writes: [], deletes: [], counts: {}, lines: [], warnings: [], range: null };
     const warnAmbiguous = n => { if (n) plan.warnings.push(n + " date" + (n === 1 ? " was" : "s were") + " ambiguous (like 03/04/2026) and read as " + (opts.dateOrder === "mdy" ? "month/day" : "day/month") + "."); };
@@ -61059,7 +61111,205 @@ window.DataIO = (() => {
     let n = 0;
     for (const w of plan.writes) { await io.put(w.col, w.id, w.doc); n++; }
     for (const d of plan.deletes || []) { await io.remove(d.col, d.id); n++; }
+    if (plan.device && io.setDevice) for (const [k, v] of Object.entries(plan.device)) { io.setDevice(k, v); n++; }
     return n;
+  }
+
+  // ---------- files: zip (store only) and the native "Save to" sink ----------
+  const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  const utf8 = s => new TextEncoder().encode(String(s));
+
+  // Writes a zip to sink {write(Uint8Array), close()} one entry at a time, so a big photo set never sits in memory twice.
+  // JPEGs are already compressed, so entries are stored (method 0); any unzip tool opens it.
+  function zipWriter(sink, now) {
+    const d = now ? new Date(now) : new Date(), entries = [];
+    const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const date = ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    let offset = 0;
+    const out = async b => { await sink.write(b); offset += b.length; };
+    return {
+      async add(name, data) {
+        const bytes = data instanceof Uint8Array ? data : utf8(data), nm = utf8(name), crc = crc32(bytes);
+        const h = new DataView(new ArrayBuffer(30));
+        h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+        h.setUint16(10, time, true); h.setUint16(12, date, true); h.setUint32(14, crc, true);
+        h.setUint32(18, bytes.length, true); h.setUint32(22, bytes.length, true); h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+        entries.push({ nm, crc, size: bytes.length, at: offset });
+        await out(new Uint8Array(h.buffer)); await out(nm); await out(bytes);
+      },
+      async finish() {
+        const start = offset;
+        for (const e of entries) {
+          const c = new DataView(new ArrayBuffer(46));
+          c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+          c.setUint16(12, time, true); c.setUint16(14, date, true); c.setUint32(16, e.crc, true);
+          c.setUint32(20, e.size, true); c.setUint32(24, e.size, true); c.setUint16(28, e.nm.length, true); c.setUint32(42, e.at, true);
+          await out(new Uint8Array(c.buffer)); await out(e.nm);
+        }
+        const z = new DataView(new ArrayBuffer(22));
+        z.setUint32(0, 0x06054b50, true); z.setUint16(8, entries.length, true); z.setUint16(10, entries.length, true);
+        z.setUint32(12, offset - start, true); z.setUint32(16, start, true);
+        await out(new Uint8Array(z.buffer));
+        await sink.close();
+        return { bytes: offset, files: entries.length };
+      },
+    };
+  }
+
+  // Reads a zip from a Blob/File without loading it whole. Stored entries always; deflated ones where the
+  // browser has DecompressionStream (so an archive someone re-zipped still opens).
+  async function readZip(file) {
+    const size = file.size, tailLen = Math.min(size, 65557);
+    const tail = new DataView(await file.slice(size - tailLen, size).arrayBuffer());
+    let eocd = -1;
+    for (let i = tailLen - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error("This file isn't a zip archive.");
+    const n = tail.getUint16(eocd + 10, true), cdSize = tail.getUint32(eocd + 12, true), cdAt = tail.getUint32(eocd + 16, true);
+    const cd = new DataView(await file.slice(cdAt, cdAt + cdSize).arrayBuffer()), dec = new TextDecoder();
+    const map = new Map();
+    for (let i = 0, p = 0; i < n; i++) {
+      if (cd.getUint32(p, true) !== 0x02014b50) throw new Error("This zip archive is damaged.");
+      const method = cd.getUint16(p + 10, true), crc = cd.getUint32(p + 16, true), csize = cd.getUint32(p + 20, true), usize = cd.getUint32(p + 24, true);
+      const nl = cd.getUint16(p + 28, true), xl = cd.getUint16(p + 30, true), cl = cd.getUint16(p + 32, true), at = cd.getUint32(p + 42, true);
+      const name = dec.decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nl));
+      map.set(name, { method, crc, csize, usize, at });
+      p += 46 + nl + xl + cl;
+    }
+    return {
+      names: () => Array.from(map.keys()),
+      has: name => map.has(name),
+      async bytes(name) {
+        const e = map.get(name); if (!e) return null;
+        const lh = new DataView(await file.slice(e.at, e.at + 30).arrayBuffer());
+        if (lh.getUint32(0, true) !== 0x04034b50) throw new Error("This zip archive is damaged.");
+        const start = e.at + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+        const raw = file.slice(start, start + e.csize);
+        let bytes;
+        if (e.method === 0) bytes = new Uint8Array(await raw.arrayBuffer());
+        else if (e.method === 8 && typeof DecompressionStream !== "undefined") bytes = new Uint8Array(await new Response(raw.stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+        else throw new Error("This zip uses a packing method the app can't read. Use the archive the app saved.");
+        if (crc32(bytes) !== e.crc) throw new Error(name + " is damaged inside the archive.");
+        return bytes;
+      },
+    };
+  }
+
+  function toBase64(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  // A sink over the Android FileSave plugin: opens Android's "Save to" screen, then writes in ~768 KB base64 chunks.
+  // Resolves null when the user backs out of the picker (nothing was saved).
+  async function fileSink(plugin, filename, mime) {
+    let f;
+    try { f = await plugin.create({ filename, mime }); }
+    catch (e) { if (e && (e.code === "cancelled" || /cancel/i.test(e.message || ""))) return null; throw e; }
+    const CHUNK = 786432; let buf = [], len = 0, done = false;
+    const flush = async () => {
+      if (!len) return;
+      const all = new Uint8Array(len); let p = 0; for (const b of buf) { all.set(b, p); p += b.length; }
+      buf = []; len = 0;
+      await plugin.write({ id: f.id, data: toBase64(all) });
+    };
+    return {
+      name: f.name || filename,
+      async write(b) { buf.push(b); len += b.length; if (len >= CHUNK) await flush(); },
+      async close() { if (done) return; done = true; await flush(); await plugin.close({ id: f.id }); },
+      async abort() { done = true; try { await plugin.abort({ id: f.id }); } catch (e) {} },
+    };
+  }
+
+  // ---------- photo archive (images + their records, for moving to another phone) ----------
+  const PHOTO_FORMAT = "mizan-photo-archive", PHOTO_SCHEMA = 1, PHOTO_MANIFEST = "mizan-photos.json", POSES = ["front", "side", "back"];
+  function photoArchiveFilename(now) { return "mizan-photos-" + localISO(now ? new Date(now) : new Date()) + ".zip"; }
+  function photoSummary(records) {
+    let days = 0, images = 0;
+    for (const r of Object.values(records || {})) { if (!isObj(r)) continue; const k = POSES.filter(p => r[p]).length; if (k) { days++; images += k; } }
+    return { days, images };
+  }
+
+  // records: {date: {date, front?, side?, back?, waist?, align?, at}}; getBlob(ref) -> Blob|null.
+  async function writePhotoArchive(records, { getBlob, sink, now }) {
+    const zip = zipWriter(sink, now), days = [], missing = [];
+    let images = 0;
+    try {
+      for (const date of Object.keys(records || {}).filter(d => ISO.test(d)).sort()) {
+        const r = records[date]; if (!isObj(r)) continue;
+        const files = {};
+        for (const pose of POSES) {
+          if (!r[pose]) continue;
+          let blob = null; try { blob = await getBlob(r[pose]); } catch (e) {}
+          if (!blob) { missing.push(date + " " + pose); continue; }
+          const name = "photos/" + date + "-" + pose + ".jpg";
+          await zip.add(name, new Uint8Array(await blob.arrayBuffer())); files[pose] = name; images++;
+        }
+        const day = { date, files };
+        for (const k of ["waist", "align", "at"]) if (r[k] !== undefined) day[k] = clone(r[k]);
+        if (Object.keys(files).length || day.waist != null) days.push(day);
+      }
+      const manifest = { format: PHOTO_FORMAT, schema: PHOTO_SCHEMA, exported: (now ? new Date(now) : new Date()).toISOString(), app: "Mizan", days, missing };
+      await zip.add(PHOTO_MANIFEST, JSON.stringify(manifest, null, 1));
+      const res = await zip.finish();
+      return { days: days.length, images, missing, bytes: res.bytes };
+    } catch (e) { if (sink.abort) await sink.abort(); throw e; }
+  }
+
+  async function readPhotoArchive(file) {
+    const zip = await readZip(file);
+    if (!zip.has(PHOTO_MANIFEST)) throw new Error("This zip isn't a Mizan photo archive (it has no " + PHOTO_MANIFEST + ").");
+    let m; try { m = JSON.parse(new TextDecoder().decode(await zip.bytes(PHOTO_MANIFEST))); } catch (e) { throw new Error("The photo archive's list is damaged."); }
+    if (!isObj(m) || m.format !== PHOTO_FORMAT || !Array.isArray(m.days)) throw new Error("This zip isn't a Mizan photo archive.");
+    if (m.schema > PHOTO_SCHEMA) throw new Error("This photo archive was made by a newer version of the app. Update the app first.");
+    return { manifest: m, zip };
+  }
+
+  // Never replaces a photo you already have for that day and pose; only fills gaps (and empty waist/alignment).
+  function planPhotoRestore(archive, current) {
+    current = current || {};
+    const days = [], warnings = [];
+    let add = 0, kept = 0, newDays = 0;
+    for (const d of archive.manifest.days) {
+      if (!isObj(d) || !ISO.test(d.date)) { warnings.push("Skipped a day without a valid date."); continue; }
+      const cur = current[d.date] || null, adds = [];
+      for (const pose of POSES) {
+        const f = d.files && d.files[pose]; if (!f) continue;
+        if (!archive.zip.has(f)) { warnings.push(d.date + " " + pose + ": image missing from the archive."); continue; }
+        if (cur && cur[pose]) kept++; else { adds.push({ pose, file: f }); add++; }
+      }
+      const fill = {};
+      if (d.waist != null && !(cur && cur.waist != null)) fill.waist = d.waist;
+      if (isObj(d.align)) for (const a of adds) if (d.align[a.pose] && !(cur && cur.align && cur.align[a.pose])) (fill.align = fill.align || {})[a.pose] = clone(d.align[a.pose]);
+      if (adds.length || Object.keys(fill).length) { days.push({ date: d.date, adds, fill, at: d.at }); if (!cur) newDays++; }
+    }
+    if ((archive.manifest.missing || []).length) warnings.push(archive.manifest.missing.length + " photo(s) couldn't be read on the old phone and aren't in the archive.");
+    const dates = days.map(d => d.date).sort();
+    const lines = [];
+    if (add) lines.push(add + " photo" + (add === 1 ? "" : "s") + " to add" + (newDays ? ", " + newDays + " new photo day" + (newDays === 1 ? "" : "s") : ""));
+    if (kept) lines.push(kept + " already on this phone, kept as they are");
+    return { kind: "photos", label: "Photo archive", days, add, kept, newDays, warnings, lines, exported: archive.manifest.exported || null,
+      range: dates.length ? { from: dates[0], to: dates[dates.length - 1] } : null };
+  }
+
+  // io: {saveBlob(blob) -> ref, put(date, doc), current() -> {date: doc}}; re-reads current per day so nothing synced in between is lost.
+  async function applyPhotoRestore(plan, archive, io) {
+    let images = 0;
+    const now = Date.now();
+    for (const d of plan.days) {
+      const cur = (io.current ? (await io.current())[d.date] : null) || null;
+      const doc = cur ? clone(cur) : { date: d.date };
+      for (const a of d.adds) {
+        if (doc[a.pose]) continue;                                  // taken on this phone since the preview
+        const bytes = await archive.zip.bytes(a.file);
+        doc[a.pose] = await io.saveBlob(new Blob([bytes], { type: "image/jpeg" })); images++;
+      }
+      if (d.fill.waist != null && doc.waist == null) doc.waist = d.fill.waist;
+      if (d.fill.align) { doc.align = Object.assign({}, doc.align || {}); for (const [p, v] of Object.entries(d.fill.align)) if (!doc.align[p]) doc.align[p] = v; }
+      doc.at = doc.at || d.at || now;
+      await io.put(d.date, doc);
+    }
+    return images;
   }
 
   // ---------- CSV exports ----------
@@ -61127,6 +61377,15 @@ window.DataIO = (() => {
 .dio dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;font-size:.88rem;margin:8px 0}
 .dio dt{font-weight:600}
 .dio dd{margin:0;color:var(--muted)}
+.dio-list{list-style:none;margin:6px 0;padding:0;display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:.88rem}
+.dio-list li{display:contents}
+.dio-list span:last-child{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.dio-out{margin:6px 0;padding-left:18px;font-size:.85rem;color:var(--muted)}
+.dio-tbl{width:100%;border-collapse:collapse;font-size:.82rem;margin:6px 0;font-variant-numeric:tabular-nums}
+.dio-tbl th,.dio-tbl td{padding:4px 4px;border-bottom:1px solid var(--line);text-align:right}
+.dio-tbl th:first-child,.dio-tbl td:first-child{text-align:left;overflow-wrap:anywhere}
+.dio-tbl th{font-weight:600;color:var(--muted)}
+.dio-sec{border-top:1px solid var(--line);padding-top:10px}
 `;
 
   const SOURCES = [
@@ -61156,51 +61415,114 @@ window.DataIO = (() => {
   function mount(host, opts) {
     opts = opts || {};
     if (!document.getElementById("dio-style")) { const st = document.createElement("style"); st.id = "dio-style"; st.textContent = CSS; document.head.appendChild(st); }
-    const ui = { plan: null, name: "", text: "", backup: null, mode: "merge", msg: "", busy: false, err: "" };
+    const ui = { plan: null, name: "", text: "", backup: null, mode: "merge", msg: "", busy: false, err: "", photoPlan: null, photoArchive: null, photoMsg: "", photoErr: "", photoCount: null };
     const today = () => opts.today ? opts.today() : localISO(new Date());
+    const device = () => { try { return opts.device ? opts.device() : {}; } catch (e) { return {}; } };
+    const P = opts.photos || null;
 
-    async function save(filename, data, mime) {
+    // Streams bytes to a sink from opts.openFile (Android "Save to"), else collects a Blob for opts.download / a browser download.
+    async function openSink(filename, mime) {
+      if (opts.openFile) return opts.openFile(filename, mime);
+      const parts = [];
+      return { write: async b => { parts.push(b); }, close: async () => { const r = await saveBlob(filename, new Blob(parts, { type: mime }), mime); if (r === false) throw new Error("Not saved"); } };
+    }
+    async function saveBlob(filename, data, mime) {
       if (opts.download) return opts.download(filename, data, mime);
-      const blob = new Blob([data], { type: mime || "application/json" });
+      const blob = data instanceof Blob ? data : new Blob([data], { type: mime || "application/json" });
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename;
       document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
       return true;
     }
+    // true once the file is written; false when the user backed out of the picker.
+    async function save(filename, data, mime) {
+      if (!opts.openFile) return (await saveBlob(filename, data, mime)) !== false;
+      const sink = await opts.openFile(filename, mime);
+      if (!sink) return false;
+      try { const b = utf8(data); for (let i = 0; i < b.length; i += 524288) await sink.write(b.subarray(i, i + 524288)); await sink.close(); }
+      catch (e) { if (sink.abort) await sink.abort(); throw e; }
+      return true;
+    }
 
-    function lastBackup() { return backupStatus((opts.snapshot().prefs || {}).main).lastBackup; }
+    const fmtN = n => Number(n).toLocaleString("en-US");
+    function contentsHtml() {
+      const c = contents(opts.snapshot(), { device: device() });
+      return `<details><summary>What's inside: ${fmtN(c.total)} record${c.total === 1 ? "" : "s"}${c.rows.length ? " in " + c.rows.length + " section" + (c.rows.length === 1 ? "" : "s") : ""}</summary>
+        <ul class="dio-list" aria-label="Backup contents">${c.rows.map(r => `<li><span>${esc(r.label)}${r.col === "photos" ? " (list only)" : ""}</span><span>${fmtN(r.count)}</span></li>`).join("") || "<li><span>Nothing logged yet</span><span></span></li>"}
+          ${c.device.length ? `<li><span>This phone's look (${esc(c.device.join(", "))})</span><span>✓</span></li>` : ""}</ul>
+        <p class="dio-muted"><b>Not in this file</b></p>
+        <ul class="dio-out">${c.notIncluded.map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>`;
+    }
+
+    function tableHtml(p) {
+      if (!p.table || !p.table.length) return "";
+      const rep = p.mode === "replace";
+      return `<table class="dio-tbl"><thead><tr><th scope="col">Section</th><th scope="col">In file</th><th scope="col">You have</th><th scope="col">New</th><th scope="col">${rep ? "Replaced" : "Filled in"}</th>${rep ? '<th scope="col">Removed</th>' : ""}</tr></thead>
+        <tbody>${p.table.map(r => `<tr><td>${esc(r.label)}</td><td>${fmtN(r.inBackup)}</td><td>${fmtN(r.have)}</td><td>${r.add ? fmtN(r.add) : "–"}</td><td>${r.change ? fmtN(r.change) : "–"}</td>${rep ? `<td${r.remove ? ' class="dio-bad"' : ""}>${r.remove ? fmtN(r.remove) : "–"}</td>` : ""}</tr>`).join("")}</tbody></table>`;
+    }
 
     function planHtml(p) {
-      const c = p.counts, n = p.writes.length + p.deletes.length;
+      const n = p.writes.length + p.deletes.length + Object.keys(p.device || {}).length;
+      const where = opts.where ? opts.where() : "";
+      const extra = p.kind === "backup" ? (p.skipped || []).map(sk => (COLLECTIONS[sk.col] || sk.col) + ": " + sk.count + " left out (restore photos from the photo archive)").concat(Object.keys(p.device || {}).length ? ["This phone's look: " + Object.keys(p.device).map(k => DEVICE_KEYS[k]).join(", ")] : []) : p.lines;
       return `<div class="dio-plan" role="status">
-        <p><b>${esc(p.label)}</b>${ui.name ? ` · <span class="dio-muted">${esc(ui.name)}</span>` : ""}${p.range ? `<br><span class="dio-muted">${fmtDate(p.range.from)}${p.range.to !== p.range.from ? " – " + fmtDate(p.range.to) : ""}</span>` : ""}</p>
+        <p><b>${esc(p.label)}</b>${ui.name ? ` · <span class="dio-muted">${esc(ui.name)}</span>` : ""}${p.exported ? `<br><span class="dio-muted">Saved ${fmtDate(p.exported.slice(0, 10))}</span>` : ""}${p.range ? `<br><span class="dio-muted">Covers ${fmtDate(p.range.from)}${p.range.to !== p.range.from ? " – " + fmtDate(p.range.to) : ""}</span>` : ""}</p>
         ${p.kind === "backup" ? `<div class="dio-row"><span class="dio-seg" role="group" aria-label="How to restore">
           <button data-dio="mode" data-m="merge" aria-pressed="${p.mode === "merge"}">Add to what I have</button>
           <button data-dio="mode" data-m="replace" aria-pressed="${p.mode === "replace"}">Replace everything</button></span></div>
-          <p class="dio-muted">${p.mode === "merge" ? "Adds anything missing and fills empty fields. Nothing you have is overwritten." : "<span class=\"dio-bad\">Your data becomes exactly the backup.</span> Records not in the backup are removed. A backup of your current data downloads first."}</p>` : ""}
-        <ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join("") || "<li>Nothing new in this file.</li>"}</ul>
+          <p class="dio-muted">${p.mode === "merge" ? "Adds anything missing and fills empty fields. Nothing you have is overwritten." : "<span class=\"dio-bad\">Your data becomes exactly the backup.</span> Records not in the backup are removed. You save a copy of your current data first."}</p>
+          ${tableHtml(p)}` : ""}
+        ${p.kind === "backup" ? (extra.length ? `<ul>${extra.map(l => `<li>${esc(l)}</li>`).join("")}</ul>` : "") + (n ? "" : "<p>Nothing new in this file: you already have all of it.</p>")
+          : `<ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join("") || "<li>Nothing new in this file.</li>"}</ul>`}
+        ${where && n ? `<p class="dio-muted">Saved to ${esc(where)}.</p>` : ""}
         ${p.warnings.length ? `<ul class="dio-warn">${p.warnings.slice(0, 6).map(w => `<li>${esc(w)}</li>`).join("")}${p.warnings.length > 6 ? `<li>…and ${p.warnings.length - 6} more</li>` : ""}</ul>` : ""}
         <div class="dio-row">
-          <button class="dio-btn ${p.mode === "replace" ? "danger" : "primary"}" data-dio="apply" ${n && !ui.busy ? "" : "disabled"}>${n ? (p.mode === "replace" ? "Replace with backup" : "Import " + n + " change" + (n === 1 ? "" : "s")) : "Nothing to import"}</button>
+          <button class="dio-btn ${p.mode === "replace" ? "danger" : "primary"}" data-dio="apply" ${n && !ui.busy ? "" : "disabled"}>${n ? (p.mode === "replace" ? "Replace with backup" : "Import " + fmtN(n) + " change" + (n === 1 ? "" : "s")) : "Nothing to import"}</button>
           <button class="dio-btn" data-dio="cancel">Cancel</button>
         </div></div>`;
+    }
+
+    function photoPlanHtml(p) {
+      return `<div class="dio-plan" role="status">
+        <p><b>${esc(p.label)}</b>${ui.photoName ? ` · <span class="dio-muted">${esc(ui.photoName)}</span>` : ""}${p.range ? `<br><span class="dio-muted">Covers ${fmtDate(p.range.from)}${p.range.to !== p.range.from ? " – " + fmtDate(p.range.to) : ""}</span>` : ""}</p>
+        <ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join("") || "<li>Nothing new: every photo in the archive is already on this phone.</li>"}</ul>
+        <p class="dio-muted">Photos you already have on this phone are never replaced.${opts.where ? " Records go to " + esc(opts.where()) + "; the images stay on this phone." : ""}</p>
+        ${p.warnings.length ? `<ul class="dio-warn">${p.warnings.slice(0, 4).map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
+        <div class="dio-row"><button class="dio-btn primary" data-dio="papply" ${p.days.length && !ui.busy ? "" : "disabled"}>${p.add ? "Add " + fmtN(p.add) + " photo" + (p.add === 1 ? "" : "s") : p.days.length ? "Fill in details" : "Nothing to add"}</button>
+          <button class="dio-btn" data-dio="pcancel">Cancel</button></div></div>`;
+    }
+
+    function photosHtml() {
+      if (!P) return "";
+      const c = ui.photoCount;
+      return `<div class="dio-sec"><p><b>Photos for a new phone</b>${c ? ` · <span class="dio-muted">${c.images ? fmtN(c.images) + " photo" + (c.images === 1 ? "" : "s") + " on " + fmtN(c.days) + " day" + (c.days === 1 ? "" : "s") : "no photos yet"}</span>` : ""}</p>
+        <p class="dio-muted">Progress photos are big, so they go in their own .zip next to the backup. It holds every image plus its pose, waist and line-up. Keep it private: it has your photos.</p>
+        <div class="dio-row">
+          <button class="dio-btn" data-dio="pexport" ${ui.busy || (c && !c.images) ? "disabled" : ""}>Save photo archive</button>
+          <label class="dio-btn">Restore photo archive<input type="file" data-dio="pfile" accept=".zip,application/zip"></label>
+        </div>
+        ${ui.photoErr ? `<p class="dio-bad" role="alert">${esc(ui.photoErr)}</p>` : ""}
+        ${ui.photoMsg ? `<p class="dio-good" role="status">${esc(ui.photoMsg)}</p>` : ""}
+        ${ui.photoPlan ? photoPlanHtml(ui.photoPlan) : ""}</div>`;
     }
 
     function render() {
       const bs = backupStatus((opts.snapshot().prefs || {}).main), lb = bs.lastBackup, age = bs.ageDays;
       host.innerHTML = `<section class="card dio" aria-label="Your data">
         <div><h3>Your data</h3>
-          <p class="dio-muted">Back up everything, bring in history from other apps, or export spreadsheets.</p></div>
+          <p class="dio-muted">Back up everything, move to a new phone, bring in history from other apps, or export spreadsheets.</p></div>
         <div>
           <p><b>Backup</b> · ${lb ? `last one ${age === 0 ? "today" : age === 1 ? "yesterday" : age + " days ago"}` : "<span class=\"dio-warn\">no backup yet</span>"}${lb && bs.due ? ` <span class="dio-warn">(time for a new one)</span>` : ""}</p>
           <div class="dio-row">
-            <button class="dio-btn primary" data-dio="backup" ${ui.busy ? "disabled" : ""}>Download backup</button>
+            <button class="dio-btn primary" data-dio="backup" ${ui.busy ? "disabled" : ""}>Save backup</button>
             <label class="dio-btn">Restore or import a file<input type="file" data-dio="file" accept=".json,.csv,.txt,.xml,.tsv,application/json,text/csv,text/plain,text/xml"></label>
           </div>
-          <p class="dio-muted">The backup is one file with every log, setting and saved meal. Progress photo images aren't inside it; they stay in the app.</p>
+          <p class="dio-muted">One file with every log, setting and saved meal. You choose where it goes (Downloads, Drive…). Restoring always shows what will change first.</p>
+          ${contentsHtml()}
         </div>
         ${ui.err ? `<p class="dio-bad" role="alert">${esc(ui.err)}</p>` : ""}
         ${ui.msg ? `<p class="dio-good" role="status">${esc(ui.msg)}</p>` : ""}
         ${ui.plan ? planHtml(ui.plan) : ""}
+        ${photosHtml()}
         <details><summary>Paste instead of picking a file</summary>
           <textarea id="dio-paste" placeholder="Paste CSV, JSON or lines like STEPS 2026-10-25 8432" aria-label="Paste data">${esc(ui.text)}</textarea>
           <div class="dio-row"><button class="dio-btn" data-dio="paste">Check pasted data</button></div></details>
@@ -61217,61 +61539,113 @@ window.DataIO = (() => {
       </section>`;
     }
 
+    async function refreshPhotoCount() {
+      if (!P) return;
+      try { ui.photoCount = photoSummary(await P.list()); } catch (e) { ui.photoCount = null; }
+      render();
+    }
+
     function check(text, name) {
       ui.err = ""; ui.msg = ""; ui.plan = null; ui.name = name || ""; ui.text = name ? "" : text; ui.mode = "merge";
       try {
         ui.plan = importText(text, {
           filename: name, current: opts.snapshot(), today: today(), program: opts.program, rotation: opts.rotation,
-          deps: opts.deps, unit: opts.unit, dateOrder: opts.dateOrder,
+          deps: opts.deps, unit: opts.unit, dateOrder: opts.dateOrder, device: device(),
         });
         ui.source = text;
       } catch (e) { ui.err = e.message || String(e); }
       render();
     }
 
+    // Saves the backup; stamps prefs/main.lastBackup only when the file was really written. Returns false if cancelled.
     async function doBackup() {
       const snap = opts.snapshot();
-      await save(backupFilename(), JSON.stringify(makeBackup(snap, { appVersion: opts.appVersion }), null, 1), "application/json");
+      const ok = await save(backupFilename(), JSON.stringify(makeBackup(snap, { appVersion: opts.appVersion, device: device() }), null, 1), "application/json");
+      if (!ok) return false;
       if (opts.put) { const main = Object.assign({}, (snap.prefs || {}).main || {}, { lastBackup: new Date().toISOString() }); await opts.put("prefs", "main", main); }
+      return true;
+    }
+
+    async function photoExport() {
+      const records = await P.list();
+      const sink = await openSink(photoArchiveFilename(), "application/zip");
+      if (!sink) return null;
+      return writePhotoArchive(records, { getBlob: P.getBlob, sink });
     }
 
     host.addEventListener("click", async e => {
       const b = e.target.closest("[data-dio]"); if (!b || b.tagName === "INPUT") return;
       const a = b.dataset.dio;
       try {
-        if (a === "backup") { ui.busy = true; render(); await doBackup(); ui.busy = false; ui.msg = "Backup saved."; ui.err = ""; render(); }
+        if (a === "backup") {
+          ui.busy = true; ui.err = ""; ui.msg = ""; render();
+          const ok = await doBackup();
+          ui.busy = false; ui.msg = ok ? "Backup saved." : ""; ui.err = ok ? "" : "Not saved: you closed the save screen."; render();
+        }
         else if (a === "cancel") { ui.plan = null; ui.err = ""; render(); }
         else if (a === "paste") { const t = host.querySelector("#dio-paste").value; if (t.trim()) check(t, ""); }
-        else if (a === "mode") { ui.mode = b.dataset.m; ui.plan = planRestore(readBackup(ui.source), opts.snapshot(), { mode: ui.mode }); render(); }
+        else if (a === "mode") { ui.mode = b.dataset.m; ui.plan = planRestore(readBackup(ui.source), opts.snapshot(), { mode: ui.mode, device: device() }); render(); }
         else if (a === "csv") { const w = b.dataset.w; await save("fitness-" + w + "-" + today() + ".csv", toCsv(opts.snapshot(), w, { kcalTarget: opts.kcalTarget, proteinMin: opts.proteinMin }), "text/csv"); }
         else if (a === "apply" && ui.plan) {
           ui.busy = true; render();
-          if (ui.plan.mode === "replace") await doBackup();                  // safety copy before anything is removed
+          if (ui.plan.mode === "replace" && !(await doBackup())) {   // safety copy before anything is removed
+            ui.busy = false; ui.err = "Nothing was replaced: the copy of your current data wasn't saved."; render(); return;
+          }
           // Re-plan against the latest data so changes synced since the preview aren't lost.
-          const fresh = ui.plan.kind === "backup" ? planRestore(readBackup(ui.source), opts.snapshot(), { mode: ui.plan.mode })
+          const fresh = ui.plan.kind === "backup" ? planRestore(readBackup(ui.source), opts.snapshot(), { mode: ui.plan.mode, device: device() })
             : importText(ui.source, { filename: ui.name, kind: ui.plan.kind, current: opts.snapshot(), today: today(), program: opts.program, rotation: opts.rotation, deps: opts.deps, unit: opts.unit, dateOrder: opts.dateOrder });
-          const n = await applyPlan(fresh, { put: opts.put, remove: opts.remove });
+          const n = await applyPlan(fresh, { put: opts.put, remove: opts.remove, setDevice: opts.setDevice });
           ui.busy = false; ui.plan = null; ui.text = ""; ui.err = "";
-          ui.msg = n ? `Done: ${n} record${n === 1 ? "" : "s"} saved${fresh.mode === "replace" ? " (your previous data was downloaded first)" : ""}.` : "Nothing needed changing.";
+          ui.msg = n ? `Done: ${fmtN(n)} record${n === 1 ? "" : "s"} saved${fresh.mode === "replace" ? " (a copy of your previous data was saved first)" : ""}.${fresh.skipped && fresh.skipped.length ? " Restore photos from the photo archive." : ""}` : "Nothing needed changing.";
           render(); if (opts.onDone) opts.onDone(fresh);
         }
-      } catch (err) { ui.busy = false; ui.err = "Didn't finish: " + (err.message || err); render(); }
+        else if (a === "pexport" && P) {
+          ui.busy = true; ui.photoErr = ""; ui.photoMsg = "Packing photos…"; render();
+          const r = await photoExport();
+          ui.busy = false;
+          if (!r) { ui.photoMsg = ""; ui.photoErr = "Not saved: you closed the save screen."; }
+          else { ui.photoMsg = `Photo archive saved: ${fmtN(r.images)} photo${r.images === 1 ? "" : "s"} from ${fmtN(r.days)} day${r.days === 1 ? "" : "s"} (${(r.bytes / 1048576).toFixed(1)} MB).`; ui.photoErr = r.missing.length ? r.missing.length + " photo(s) couldn't be read and were left out: " + r.missing.slice(0, 4).join(", ") : ""; }
+          render();
+        }
+        else if (a === "pcancel") { ui.photoPlan = null; ui.photoArchive = null; ui.photoErr = ""; render(); }
+        else if (a === "papply" && ui.photoPlan && P) {
+          ui.busy = true; ui.photoMsg = "Adding photos…"; render();
+          const fresh = planPhotoRestore(ui.photoArchive, await P.list());
+          const n = await applyPhotoRestore(fresh, ui.photoArchive, { saveBlob: P.saveBlob, put: P.put, current: P.list });
+          ui.busy = false; ui.photoPlan = null; ui.photoArchive = null; ui.photoErr = "";
+          ui.photoMsg = n ? `Done: ${fmtN(n)} photo${n === 1 ? "" : "s"} added.` : "Done: details filled in, no new photos.";
+          if (P.onDone) P.onDone(); await refreshPhotoCount();
+        }
+      } catch (err) {
+        ui.busy = false;
+        if (/^p/.test(a)) { ui.photoMsg = ""; ui.photoErr = "Didn't finish: " + (err.message || err); } else ui.err = "Didn't finish: " + (err.message || err);
+        render();
+      }
     });
     host.addEventListener("change", async e => {
+      const pin = e.target.closest('input[data-dio="pfile"]');
+      if (pin && pin.files && pin.files[0] && P) {
+        const f = pin.files[0]; pin.value = "";
+        ui.photoErr = ""; ui.photoMsg = ""; ui.photoPlan = null; ui.photoName = f.name;
+        try { ui.photoArchive = await readPhotoArchive(f); ui.photoPlan = planPhotoRestore(ui.photoArchive, await P.list()); }
+        catch (err) { ui.photoErr = err.message || String(err); }
+        render(); return;
+      }
       const inp = e.target.closest('input[data-dio="file"]'); if (!inp || !inp.files || !inp.files[0]) return;
       const f = inp.files[0]; inp.value = "";
       if (f.size > 60e6) { ui.err = "That file is over 60 MB. For Apple Health, unzip it and pick export.xml; for others, export a shorter date range."; render(); return; }
-      if (/\.zip$/i.test(f.name)) { ui.err = "Unzip the file first, then pick the CSV, JSON or XML inside."; render(); return; }
+      if (/\.zip$/i.test(f.name)) { ui.err = P ? "That's a zip. For a photo archive, use “Restore photo archive” below; otherwise unzip it first." : "Unzip the file first, then pick the CSV, JSON or XML inside."; render(); return; }
       check(await f.text(), f.name);
     });
-    render();
-    return { refresh: render };
+    render(); refreshPhotoCount();
+    return { refresh() { render(); refreshPhotoCount(); } };
   }
 
   return {
     FORMAT, SCHEMA, COLLECTIONS, KINDS, MIGRATIONS,
     makeBackup, backupFilename, readBackup, planRestore, detect, importText, applyPlan, toCsv, mount,
-    backupStatus, DUE_DAYS,
+    backupStatus, DUE_DAYS, contents, NOT_INCLUDED, DEVICE_KEYS,
+    zipWriter, readZip, crc32, fileSink, PHOTO_FORMAT, photoArchiveFilename, photoSummary, writePhotoArchive, readPhotoArchive, planPhotoRestore, applyPhotoRestore,
     parseWhen, parseWeights, parseFood, parseMeasures, toStrongCsv, readCsv,
   };
 })();
@@ -64416,18 +64790,45 @@ async function put(col,id,data,{quiet}={}){
 let dioInst=null;
 const lbCols=["lb_workouts","lb_templates","lb_exercises","lb_measures","lb_meta"];
 const lbCache={};                       // the logger's collections aren't in S.docs; read for backups
-const loadLb=async()=>{ if(!S.db) return; for(const c of lbCols){ try{ const qs=await S.db.collection(c).get(); lbCache[c]=Object.fromEntries(qs.docs.map(d=>[d.id,d.data()])); }catch(e){} } };
+// Signed out, the logger keeps lb_* in localStorage "lb:<col>" and photo records in "aziz-progress-photos"; read both for backups too.
+const lsRead=k=>{ try{ return JSON.parse(localStorage.getItem(k)||"{}")||{}; }catch(e){ return {}; } };
+const lsWrite=(k,o)=>{ try{ localStorage.setItem(k, JSON.stringify(o)); }catch(e){} };
+const PP_LS="aziz-progress-photos";
+const loadLb=async()=>{
+  for(const c of lbCols.concat(["photos"])){ try{
+    if(S.db){ const qs=await S.db.collection(c).get(); lbCache[c]=Object.fromEntries(qs.docs.map(d=>[d.id,d.data()])); }
+    else lbCache[c]=clone(lsRead(c==="photos"?PP_LS:"lb:"+c));
+  }catch(e){} }
+};
 const dioSnapshot=()=>{ const o={}; COLS.forEach(c=>o[c]=clone(S.docs[c])); return Object.assign(o, clone(lbCache)); };
-async function dioDownload(filename,data){ const dl = window.claude && window.claude.use ? await window.claude.use("downloads").catch(()=>null) : null; if(dl) return dl.save({filename,data});
+// Writes a collection that isn't in COLS (lb_*, photos) where its own module reads it.
+async function sidePut(c,id,doc){ (lbCache[c]=lbCache[c]||{})[id]=doc; if(S.db) await S.db.collection(c).doc(id).set(doc); else { const k=c==="photos"?PP_LS:"lb:"+c, o=lsRead(k); o[id]=doc; lsWrite(k,o); } }
+async function sideRemove(c,id){ delete (lbCache[c]||{})[id]; if(S.db) await S.db.collection(c).doc(id).delete(); else { const k=c==="photos"?PP_LS:"lb:"+c, o=lsRead(k); delete o[id]; lsWrite(k,o); } }
+// Android: the WebView can't download, so files go through Android's "Save to" screen (FileSave plugin). null = cancelled.
+const nativeSave=()=>window.AndroidShell && AndroidShell.isNative() && window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.FileSave;
+async function dioOpenFile(filename,mime){ return DataIO.fileSink(Capacitor.Plugins.FileSave, filename, mime); }
+// true when the file was saved, false when it wasn't (cancelled or no way to save here).
+async function dioDownload(filename,data,mime){
+  const type=mime||(/\.ics$/i.test(filename)?"text/calendar":/\.json$/i.test(filename)?"application/json":/\.csv$/i.test(filename)?"text/csv":/\.zip$/i.test(filename)?"application/zip":"text/plain");
+  if(nativeSave() && window.DataIO){
+    const sink=await dioOpenFile(filename,type); if(!sink) return false;
+    try{ const b=data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : new TextEncoder().encode(String(data)); for(let i=0;i<b.length;i+=524288) await sink.write(b.subarray(i,i+524288)); await sink.close(); return true; }
+    catch(e){ await sink.abort(); throw e; }
+  }
+  const dl = window.claude && window.claude.use ? await window.claude.use("downloads").catch(()=>null) : null; if(dl && typeof data==="string") return dl.save({filename,data});
   // Own website: a plain browser download.
-  if(!window.claude && typeof data==="string"){ const type=/\.ics$/i.test(filename)?"text/calendar":/\.json$/i.test(filename)?"application/json":"text/plain"; const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([data],{type})); a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),10000); return true; }
+  if(!window.claude){ const a=document.createElement("a"); a.href=URL.createObjectURL(data instanceof Blob ? data : new Blob([data],{type})); a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),10000); return true; }
   toast("Downloads aren't available here."); return false; }
+const DEVICE_LS=["aziz-cut-theme","aziz-cut-scale","aziz-cut-nav","aziz-cut-tmode"];
+const dioDevice=()=>{ const o={}; DEVICE_LS.forEach(k=>{ try{ const v=localStorage.getItem(k); if(v!=null) o[k]=v; }catch(e){} }); return o; };
+let ppBlobs=null;
+async function ppStore(){ if(ppBlobs) return ppBlobs; let assets=null; try{ assets = window.claude && window.claude.use ? await window.claude.use("assets").catch(()=>null) : null; }catch(e){} return ppBlobs=ProgressPhotos.blobStore(assets); }
 /* One-tap backup (Today nudge): same file as the Your data card, stamps prefs/main.lastBackup */
 async function backupNow(){
   if(!window.DataIO){ toast("Backup isn't available here."); return; }
   try{
     await loadLb();
-    if(await dioDownload(DataIO.backupFilename(), JSON.stringify(DataIO.makeBackup(dioSnapshot(), {}), null, 1))===false) return;
+    if(await dioDownload(DataIO.backupFilename(), JSON.stringify(DataIO.makeBackup(dioSnapshot(), {device:dioDevice()}), null, 1))===false){ toast("Not saved."); return; }
     const main={...clone(S.docs.prefs.main), lastBackup:new Date().toISOString()}; delete main.backupSnoozeUntil;
     await put("prefs","main",main); toast("Backup saved.");
   }catch(e){ toast("Backup failed: "+(e.message||e)); }
@@ -64452,12 +64853,21 @@ function syncDataCard(){
   try{
     dioInst = DataIO.mount(host, {
       snapshot: dioSnapshot,
-      put: async (c,id,doc) => { if(COLS.includes(c)) await put(c,id,doc,{quiet:true}); else { (lbCache[c]=lbCache[c]||{})[id]=doc; if(S.db) await S.db.collection(c).doc(id).set(doc); } },
-      remove: async (c,id) => { if(COLS.includes(c)) await remove(c,id); else { delete (lbCache[c]||{})[id]; if(S.db) await S.db.collection(c).doc(id).delete(); } },
-      download: dioDownload,
+      put: async (c,id,doc) => { if(COLS.includes(c)) await put(c,id,doc,{quiet:true}); else await sidePut(c,id,doc); },
+      remove: async (c,id) => { if(COLS.includes(c)) await remove(c,id); else await sideRemove(c,id); },
+      download: dioDownload, openFile: nativeSave() ? dioOpenFile : undefined,
+      device: dioDevice, setDevice: (k,v) => { try{ localStorage.setItem(k,v); }catch(e){} },
+      where: () => S.db ? "your account (it syncs to your other devices)" : "this phone only (you aren't signed in)",
+      photos: window.ProgressPhotos ? {
+        list: async () => { await loadLb(); return clone(lbCache.photos||{}); },
+        getBlob: async ref => (await ppStore()).blob(ref),
+        saveBlob: async blob => (await ppStore()).save(blob),
+        put: (date,doc) => sidePut("photos",date,doc),
+        onDone: () => { if(ppInst){ try{ ppInst.refresh(); }catch(e){} } }
+      } : undefined,
       program: PROGRAM, rotation: ROTATION, deps: { StrongCSV: window.StrongCSV, Steps: window.Steps, WaterH: window.WaterH },
       today: () => TODAY, kcalTarget: d => kcalTarget(d), proteinMin: TARGET.pMin,
-      onDone: () => { render(); loadLb(); }
+      onDone: () => { render(); loadLb(); if(ppInst){ try{ ppInst.refresh(); }catch(e){} } }
     });
   }catch(e){ host.innerHTML='<div class="card"><p>The data card could not start.</p></div>'; }
 }
