@@ -514,9 +514,45 @@ Power Clean (Barbell)|Other|Barbell|`;
   }
   const S = { storage: null, opts: {}, data: { templates: {}, workouts: {}, exercises: {}, measures: {} }, settings: clone(DEFAULT_SETTINGS), active: null, ready: false, shellWeights: null };
   const chains = {};
+  // Save bookkeeping for the host's Sync & backup sheet (modules/sync-status): saves still waiting for the store,
+  // and the last failed save per path with a way to send it again (saveStatus / retrySaves).
+  let inflight = 0; const failedSaves = {};
   function queue(path, fn) {
-    chains[path] = (chains[path] || Promise.resolve()).then(fn).then(() => true).catch(e => { toast('Not saved: ' + (e && (e.code || e.message) || 'storage error')); return false; });
+    inflight++;
+    chains[path] = (chains[path] || Promise.resolve()).then(fn).then(() => {
+      delete failedSaves[path];
+      try { window.dispatchEvent(new CustomEvent('lb:saved', { detail: { path } })); } catch (e) { }
+      return true;
+    }).catch(e => {
+      failedSaves[path] = { path, err: String(e && (e.code || e.message) || 'storage error'), at: Date.now(), fn };
+      try { window.dispatchEvent(new CustomEvent('lb:savefail', { detail: { path } })); } catch (er) { }
+      toast('Not saved: ' + (e && (e.code || e.message) || 'storage error')); return false;
+    }).finally(() => { inflight--; });
     return chains[path];
+  }
+  function saveStatus() {
+    return {
+      inflight,
+      failed: Object.values(failedSaves).map(f => ({ path: f.path, err: f.err, at: f.at })),
+      journal: journal.list().map(w => ({ id: w.id, name: w.name, end: w.end }))
+    };
+  }
+  // Sends failed saves again (newest data for workouts comes from the journal) and replays the journal.
+  function retrySaves() {
+    if (!S.storage) return Promise.resolve(false);
+    const jobs = [], done = new Set();
+    journal.list().forEach(w => {
+      const have = S.data.workouts[w.id];
+      if (have && (have.updated || have.end || 0) > (w.updated || w.end || 0)) return;   // edited since: that copy is queued itself
+      done.add('workouts/' + w.id); jobs.push(put('workouts', w));
+    });
+    Object.values(failedSaves).forEach(f => {
+      if (done.has(f.path)) return;
+      const id = f.path.slice(9);
+      if (/^workouts\//.test(f.path) && S.data.workouts[id]) jobs.push(put('workouts', S.data.workouts[id]));
+      else jobs.push(queue(f.path, f.fn));
+    });
+    return Promise.all(jobs).then(r => r.every(Boolean));
   }
   // Finished workouts are written to a localStorage journal first and taken out only once the store confirmed the
   // write, so a failed or interrupted save (app closed in the gym, no signal, storage error) is retried on the next
@@ -549,6 +585,7 @@ Power Clean (Barbell)|Other|Barbell|`;
     let n = 0;
     journal.list().forEach(w => {
       const have = S.data.workouts[w.id];
+      if (failedSaves['workouts/' + w.id]) { put('workouts', w); n++; return; }   // its last save failed this session: send it, don't drop it
       if (have && JSON.stringify(have) === JSON.stringify(w)) { journal.drop(w.id, w); return; }
       if (have && (have.updated || have.end || 0) > (w.updated || w.end || 0)) { journal.drop(w.id); return; }
       put('workouts', w); n++;
@@ -2973,7 +3010,7 @@ html.lb-noscroll,html.lb-noscroll body{overflow:hidden}
   // Host settings screen: read the logger's settings and change some of them (gym, unit, rest) without opening its Tools tab.
   function settings() { return clone(S.settings); }
   function setSettings(patch) { Object.keys(patch || {}).forEach(k => noteSetting(k, patch[k])); if (!E && !sheets.length) renderMain(); return clone(S.settings); }
-  const api = { mount, refresh, importStrong, parseStrong, buildProgram, toShellRecord, applyVoice, settings, setSettings, previewRest, restStyles: REST_STYLES, restNotifyLooks: REST_NOTIFY, workoutInfo, library: LIB, rotation: ROTATION, mainLifts: MAIN_LIFTS, show(k) { tab = k; renderMain(); },
+  const api = { mount, refresh, saveStatus, retrySaves, importStrong, parseStrong, buildProgram, toShellRecord, applyVoice, settings, setSettings, previewRest, restStyles: REST_STYLES, restNotifyLooks: REST_NOTIFY, workoutInfo, library: LIB, rotation: ROTATION, mainLifts: MAIN_LIFTS, show(k) { tab = k; renderMain(); },
     parseRest, setRestOf, fillRemaining, pickPrev, planNext, freshStart, journalStore, sortTpls,
     mergeSettings, gym: { setProgress, gymOrder, nextPending, resumePoint, restAfter, compareSets, weightStep, bumpVal, snapStep, stepWeight, warmSets, loadableUp, adjustRest },
     swipe: { swipeDecision }, reorder: { dropIndex, moveItem } };
