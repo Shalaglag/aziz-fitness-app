@@ -158,6 +158,13 @@ Hanging Leg Raise|Core|Reps only|Hanging Leg Raise|`;
     [name, lib].concat((aliases || '').split(';')).filter(Boolean).forEach(a => { if (!BY_KEY[norm(a)]) BY_KEY[norm(a)] = e; });
   });
   const lookup = name => BY_KEY[norm(name)] || null;
+  // Curated suggestions (substitutions.js). Browser: window.ExerciseSubs; Node: sibling file.
+  let SUBS_NODE;
+  function subsApi() {
+    if (root && root.ExerciseSubs) return root.ExerciseSubs;
+    if (SUBS_NODE === undefined) { try { SUBS_NODE = typeof require === 'function' ? require('./substitutions.js') : null; } catch (e) { SUBS_NODE = null; } }
+    return SUBS_NODE;
+  }
   // Canonical log name for anything we know (e.g. "Hack Squat (Machine)" -> "Hack Squat").
   const canonical = name => (lookup(name) || { name: String(name || '') }).name;
   const loggerId = e => e && e.lib ? e.lib.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : null;
@@ -241,13 +248,22 @@ Hanging Leg Raise|Core|Reps only|Hanging Leg Raise|`;
       if (seen.has(k) || isAvoided(e.name) || isAvoided(e.lib)) return;
       seen.add(k); list.push({ e, why });
     };
+    // Curated "Suggested by Mizan" picks first (same movement, ranked by closeness and equipment).
+    const SUBS = subsApi();
+    if (SUBS) {
+      const libName = (self && self.lib) || name, exclude = (o.exclude || []).map(n => (lookup(n) && lookup(n).lib) || n);
+      SUBS.suggest(libName, { exclude, hurt: n => !!hurtInfo(state, n), known: [] }).items.forEach(x => {
+        const e = lookup(x.name) || { name: x.name, muscle: self ? self.muscle : '', equip: x.eq, lib: x.name, plan: false };
+        const before = list.length; push(e, 'Suggested by Mizan'); if (list.length > before) list[list.length - 1].reason = x.why;
+      });
+    }
     (SWAPS[canonical(name)] || []).forEach((n, i) => { const e = lookup(n); if (e) push(e, i === 0 ? 'Best match' : 'Backup ' + i); });
     // Recent stand-ins Aziz has actually used for this slot.
     ((state && state.log) || []).slice().reverse().forEach(x => { if (norm(x.from) === selfKey) { const e = lookup(x.to); if (e) push(e, 'Used before'); } });
     if (self) CATALOG.forEach(e => { if (e.muscle === self.muscle) push(e, 'Same muscle'); });
-    const res = list.map(({ e, why }, i) => {
+    const res = list.map(({ e, why, reason }, i) => {
       const h = hurtInfo(state, e.name);
-      return { name: e.name, muscle: e.muscle, equip: e.equip, loggerId: loggerId(e), plan: e.plan, why, hurt: h, last: lastTime(e.name, workouts), _i: i };
+      return { name: e.name, muscle: e.muscle, equip: e.equip, loggerId: loggerId(e), plan: e.plan, why, reason: reason || '', hurt: h, last: lastTime(e.name, workouts), _i: i };
     });
     // Hurt lifts sink; the rest keep the reference order (first choice when the machine is free).
     res.sort((a, b) => (!!a.hurt - !!b.hurt) || (a._i - b._i));
@@ -275,7 +291,9 @@ Hanging Leg Raise|Core|Reps only|Hanging Leg Raise|`;
 .xs-opt{display:flex;width:100%;text-align:left;align-items:center;justify-content:space-between;gap:10px;background:var(--sunk,#f4f4f4);color:inherit;border:1px solid var(--line,#ddd);border-radius:calc(var(--r,14px) - 4px);padding:12px;margin:0 0 8px;cursor:pointer;font:inherit}
 .xs-opt:hover,.xs-opt:focus-visible{border-color:var(--accent,#2a6);outline:none}
 .xs-opt b{display:block;font-size:15px}
-.xs-opt small{color:var(--muted,#666);font-size:12px}
+.xs-opt small{display:block;color:var(--muted,#666);font-size:12px}
+.xs-opt small.xs-why{color:var(--ink,#111);opacity:.8;margin:2px 0}
+.xs-sec{margin:10px 0 6px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#666)}
 .xs-tag{font-size:11px;font-family:var(--mono,monospace);color:var(--muted,#666);white-space:nowrap;text-align:right}
 .xs-tag.best{color:var(--accent,#2a6)}
 .xs-tag.bad{color:var(--bad,#c33)}
@@ -301,10 +319,13 @@ Hanging Leg Raise|Core|Reps only|Hanging Leg Raise|`;
     const opts = options(o.exercise, o), h = hurtInfo(o.state, o.exercise);
     const ov = document.createElement('div'); ov.className = 'xs-overlay';
     ov.innerHTML = '<div class="xs-sheet" role="dialog" aria-modal="true" aria-label="Swap exercise">' +
-      '<div class="xs-head"><div><h3>Swap ' + esc(canonical(o.exercise)) + '</h3><p>Same muscle, same rep range and effort. Log it as its own lift; history stays linked.</p></div><button class="xs-x" data-xs="close" aria-label="Close">×</button></div>' +
-      (opts.length ? opts.map((x, i) => '<button class="xs-opt" data-xs="pick" data-i="' + i + '"><span><b>' + esc(x.name) + '</b><small>' + esc(x.equip) + ' · ' + esc(fmtLast(x.last)) + '</small></span>' +
-        '<span class="xs-tag' + (x.hurt ? ' bad' : i === 0 ? ' best' : '') + '">' + esc(x.hurt ? 'Hurt ' + x.hurt.date : x.why) + '</span></button>').join('')
-        : '<p class="xs-foot">No safe swaps known for this one.</p>') +
+      '<div class="xs-head"><div><h3>Replace ' + esc(canonical(o.exercise)) + '</h3><p>Pick one; nothing changes until you tap it. It is logged as its own lift and history stays linked.</p></div><button class="xs-x" data-xs="close" aria-label="Close">×</button></div>' +
+      (opts.length ? opts.map((x, i) => (i === 0 && x.why === 'Suggested by Mizan' ? '<p class="xs-sec">Suggested by Mizan</p>' : '') +
+        (x.why !== 'Suggested by Mizan' && (i === 0 || opts[i - 1].why === 'Suggested by Mizan') ? '<p class="xs-sec">Other options</p>' : '') +
+        '<button class="xs-opt" data-xs="pick" data-i="' + i + '"><span><b>' + esc(x.name) + '</b>' + (x.reason ? '<small class="xs-why">' + esc(x.reason) + '</small>' : '') + '<small>' + esc(x.equip) + ' · ' + esc(fmtLast(x.last)) + '</small></span>' +
+        '<span class="xs-tag' + (x.hurt ? ' bad' : '') + '">' + esc(x.hurt ? 'Hurt ' + x.hurt.date : x.why === 'Suggested by Mizan' ? '' : x.why) + '</span></button>').join('')
+        : '<p class="xs-foot">No safe like-for-like swap for this one, so Mizan is not guessing.</p>') +
+      '<p class="xs-foot">Only today\'s workout changes; your plan and past workouts stay as logged. Weights don\'t carry over: start with one you can do for your usual reps.</p>' +
       '<div class="xs-row">' + (h ? '<button class="xs-btn" data-xs="fine">It felt fine, clear flag</button>' : '<button class="xs-btn warn" data-xs="hurt">This hurt</button>') + '</div>' +
       '<div data-xs="hurtbox" hidden><input class="xs-note" placeholder="Where? (optional, e.g. left shoulder)" maxlength="80"><div class="xs-row"><button class="xs-btn warn" data-xs="hurtsave">Flag it, suggest a swap next time</button></div></div>' +
       (h ? '<p class="xs-foot">Flagged as hurting on ' + esc(h.date) + (h.note ? ' (' + esc(h.note) + ')' : '') + '.</p>' : '') +

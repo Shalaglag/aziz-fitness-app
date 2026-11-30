@@ -2354,14 +2354,48 @@ Power Clean (Barbell)|Other|Barbell|`;
   on('exUp', t => { moveEx(+t.dataset.ei, -1); closeSheet(); touch(); renderEditor(); });
   on('exDown', t => { moveEx(+t.dataset.ei, 1); closeSheet(); touch(); renderEditor(); });
   on('exRemove', t => { E.doc.exercises.splice(+t.dataset.ei, 1); closeSheet(); touch(); renderEditor(); });
-  on('exReplace', t => { const i = +t.dataset.ei; closeSheet(); openPicker(ids => { const e = E.doc.exercises[i]; e.exId = ids[0]; e.unit = defUnit(ids[0]); e.base = null; e.tplNote = ''; e.sets.forEach(s => { s.done = false; s.pr = []; }); touch(); renderEditor(); }, true); });
+  // Replace exercise: a chooser, nothing changes until a pick is confirmed with Replace (Close = no change).
+  on('exReplace', t => { const i = +t.dataset.ei, from = E.doc.exercises[i].exId; closeSheet(); openPicker(ids => { const e = E.doc.exercises[i]; replaceInDoc(e, ids[0]); touch(); renderEditor(); toast('Replaced with ' + getEx(ids[0]).name + (replaceScope(E.mode).short ? ' · ' + replaceScope(E.mode).short : '')); }, true, { ei: i, from }); });
+  // Swap the exercise in one row. Reps stay as targets; weights are cleared because they do not carry over
+  // between lifts or equipment (the new lift's own last numbers show as hints). Sets/history elsewhere untouched.
+  function replaceInDoc(e, id) {
+    const f = fieldsFor(getEx(id)), was = fieldsFor(getEx(e.exId));
+    e.exId = id; e.unit = defUnit(id); e.base = null; e.tplNote = '';
+    e.sets.forEach(s => { s.done = false; s.pr = []; s.w = ''; if (!f.includes('r') || !was.includes('r')) s.r = ''; if (!f.includes('km')) { s.km = ''; s.min = ''; } if (!f.includes('sec')) s.sec = ''; });
+    return e;
+  }
+  // Which records a replacement touches, said plainly in the chooser.
+  function replaceScope(mode) {
+    if (mode === 'template') return { line: 'Changes this saved template. Workouts you already logged stay as they are.', short: 'template updated' };
+    if (mode === 'edit') return { line: 'Changes this past workout only. Your template stays the same.', short: '' };
+    return { line: 'This workout only. Your template and past workouts stay the same.', short: 'this workout only' };
+  }
+  // "Suggested by Mizan": curated picks from ExerciseSubs (modules/exercise-swap/substitutions.js).
+  function lastLine(id) {
+    const h = sessions(id)[0]; if (!h) return '';
+    const b = bestSet(h.e), s = b ? b.s : working(h.e)[0]; if (!s) return '';
+    const ex = getEx(id), f = fieldsFor(ex);
+    const v = f[0] === 'w' ? (s.w !== '' && s.w != null ? fmtN(num(s.w), 1) + ' ' + h.e.unit + ' × ' + (s.r || '?') : '') : f[0] === 'r' ? (s.r ? s.r + ' reps' : '') : f[0] === 'sec' ? (s.sec ? s.sec + ' s' : '') : (s.min ? s.min + ' min' : '');
+    return v ? 'Your last: ' + v + ' · ' + relDay(h.w.start) : '';
+  }
+  function suggestHtml(ctx) {
+    const SUBS = global.ExerciseSubs; if (!SUBS || !ctx || !ctx.from) return '';
+    const fromEx = getEx(ctx.from), others = E && E.doc ? E.doc.exercises.filter((x, k) => k !== ctx.ei).map(x => getEx(x.exId).name) : [];
+    const r = SUBS.suggest(fromEx.name, { exclude: others, known: allExercises().filter(x => sessions(x.id).length).map(x => x.name), available: n => !!LIB[slug(n)] });
+    const picked = topSheet() ? topSheet().o.picked : [];
+    return '<section class="lb-sugg" aria-label="Suggested by Mizan"><div class="lb-eyebrow">Suggested by Mizan</div>' +
+      r.items.map(x => { const id = slug(x.name), ex = getEx(id), last = lastLine(id);
+        return '<button class="lb-exrow lb-sugrow' + (picked.includes(id) ? ' picked' : '') + '" data-a="pickToggle" data-id="' + id + '">' + exThumb(ex) + '<span class="lb-exname"><b>' + esc(ex.name) + '</b><small class="lb-why">' + esc(x.why) + '</small>' + (last ? '<small>' + esc(last) + '</small>' : '') + '</span></button>'; }).join('') +
+      (r.gap ? '<p class="lb-muted small lb-sugg-gap">' + esc(r.gap) + '</p>' : '') +
+      '</section><div class="lb-eyebrow lb-sugg-all">All exercises</div>';
+  }
   on('addEx', () => openPicker(ids => { ids.forEach(id => E.doc.exercises.push({ exId: id, unit: defUnit(id), notes: '', sets: [0, 1, 2].slice(0, getEx(id).cat === 'Cardio' ? 1 : 3).map(() => ({ t: 'n', w: '', r: '', km: '', min: '', sec: '', done: false })) })); touch(); renderEditor(); setTimeout(() => { const b = liveEl.querySelector('.lb-live-body'); b.scrollTop = b.scrollHeight; }, 30); }));
-  function openPicker(done, single) {
+  function openPicker(done, single, ctx) {
     exFilter.q = '';
     openSheet({
-      title: single ? 'Replace exercise' : 'Add exercises', full: true, picker: true, picked: [], single, done,
+      title: single ? 'Replace exercise' : 'Add exercises', full: true, picker: true, picked: [], single, done, ctx,
       right: () => '<button class="lb-btn primary small" data-a="pickDone">' + (single ? 'Replace' : 'Add') + '</button>',
-      body: () => exFilters('lb-pk') + '<div class="lb-row tight"><button class="lb-link small" data-a="newExPick">Create a new exercise</button></div><div id="lb-picklist">' + exListHtml(filteredExercises(), 'pickToggle', topSheet() ? topSheet().o.picked : []) + '</div>'
+      body: () => (ctx ? '<p class="lb-scope small">Replacing <b>' + esc(getEx(ctx.from).name) + '</b>. ' + esc(replaceScope(E && E.mode).line) + ' Weights start empty; reps stay.</p>' + suggestHtml(ctx) : '') + exFilters('lb-pk') + '<div class="lb-row tight"><button class="lb-link small" data-a="newExPick">Create a new exercise</button></div><div id="lb-picklist">' + exListHtml(filteredExercises(), 'pickToggle', topSheet() ? topSheet().o.picked : []) + '</div>'
     });
   }
   on('pickToggle', t => {
@@ -2761,7 +2795,7 @@ button.lb-card:hover{border-color:var(--lb-muted)}
 .lb-cal button.has{background:var(--lb-accent);color:var(--lb-accent-ink);font-weight:700}
 .lb-cal button.has i{font-style:normal;font-size:.58rem;font-weight:600;opacity:.9;line-height:1}
 .lb-cal .today{outline:2px solid var(--lb-ink);outline-offset:-2px}
-.lb-filter{display:flex;gap:8px} .lb-filter input{flex:1;min-width:0} .lb-filter select{width:auto;max-width:45%}
+.lb-filter{display:flex;flex-wrap:wrap;gap:8px} .lb-filter input{flex:1 1 100%;min-width:0} .lb-filter select{flex:1 1 0;width:auto;min-width:0}
 .lb-input{width:100%;min-height:42px;padding:8px 12px;border-radius:10px;border:1px solid var(--lb-line);background:var(--lb-surface);color:var(--lb-ink)}
 .lb-input.num{width:6.5rem;font-variant-numeric:tabular-nums}
 textarea.lb-input{resize:vertical;min-height:42px;line-height:1.4}
@@ -3016,6 +3050,13 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-gym-upnext b{flex:1;min-width:0;color:var(--lb-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lb-gym-upnext small{white-space:nowrap;font-size:.8rem}
 .lb-gym-upnext.last{cursor:default}
+.lb-scope{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--lb-sunk,rgba(127,127,127,.08));color:var(--lb-muted)}
+.lb-scope b{color:var(--lb-ink)}
+.lb-sugg{margin:0 0 12px;padding:4px 0 2px;border-bottom:1px solid var(--lb-line)}
+.lb-sugg .lb-eyebrow,.lb-sugg-all{margin:4px 0 6px}
+.lb-sugrow .lb-exname small{display:block;white-space:normal;line-height:1.3}
+.lb-sugrow .lb-why{color:var(--lb-ink);opacity:.8}
+.lb-sugg-gap{margin:6px 0 10px}
 .lb-gym-pr{background:var(--lb-good);color:#fff;border-radius:12px;padding:12px 14px;font-weight:800;text-align:center;animation:lb-pop .35s ease-out}.pr-celebrate b{display:block;font-size:1rem}.pr-celebrate-lines{display:block;margin-top:4px;font-weight:600;font-size:.88rem;opacity:.95}.pr-celebrate-lines>span{display:block}.pr-celebrate small{opacity:.8;font-weight:500}
 @keyframes lb-pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}
 .lb-live.gym .lb-rest:not(.full){padding-top:12px}
@@ -3072,7 +3113,7 @@ html.lb-noscroll,html.lb-noscroll body{overflow:hidden}
   const api = { mount, refresh, saveStatus, retrySaves, importStrong, parseStrong, buildProgram, toShellRecord, applyVoice, settings, setSettings, previewRest, restStyles: REST_STYLES, restNotifyLooks: REST_NOTIFY, workoutInfo, library: LIB, rotation: ROTATION, mainLifts: MAIN_LIFTS, show(k) { tab = k; renderMain(); },
     parseRest, setRestOf, fillRemaining, pickPrev, planNext, freshStart, journalStore, sortTpls,
     mergeSettings, gym: { setProgress, gymOrder, nextPending, nextExIndex, resumePoint, restAfter, compareSets, weightStep, bumpVal, snapStep, stepWeight, warmSets, loadableUp, adjustRest },
-    swipe: { swipeDecision }, reorder: { dropIndex, moveItem } };
+    swipe: { swipeDecision }, reorder: { dropIndex, moveItem }, replace: { replaceInDoc, replaceScope, suggestHtml } };
   global.WorkoutLogger = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
