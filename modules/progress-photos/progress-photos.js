@@ -143,6 +143,7 @@
       },
       async remove(ref) { if (srcOf(ref) === '/_blob/' + ref) await assets.delete(ref); },
       async src(ref) { return srcOf(ref); },
+      async blob(ref) { const u = srcOf(ref); if (!u) return null; try { const r = await fetch(u); return r.ok ? await r.blob() : null; } catch (e) { return null; } },
     };
   }
   function idbStore() {
@@ -187,6 +188,12 @@
         if (!blob) { try { blob = await tx('readonly', s => s.get(key)); } catch (e) {} }
         if (!blob) return null;
         const u = URL.createObjectURL(blob); urls.set(ref, u); return u;
+      },
+      async blob(ref) {
+        if (!ref || !ref.startsWith('idb:')) { const u = srcOf(ref); if (!u) return null; try { const r = await fetch(u); return r.ok ? await r.blob() : null; } catch (e) { return null; } }
+        const key = ref.slice(4);
+        if (mem.has(key)) return mem.get(key);
+        try { return (await tx('readonly', s => s.get(key))) || null; } catch (e) { return null; }
       },
     };
   }
@@ -702,7 +709,10 @@
     };
   }
 
-  const ProgressPhotos = { mount, css, prepare, sets, datesWith, defaultPair, nextDue, weightNear, srcOf, frames, xform, POSES: POSES.map(p => p[0]) };
+  // The image store photos use here (assets namespace, else this browser's IndexedDB): {kind, save(blob)->ref, blob(ref)->Blob|null}.
+  // DataIO's photo archive reads and writes images through it, so archives restore into the same place photos are taken.
+  function blobStore(assets) { const st = assets ? assetStore(assets) : idbStore(); return { kind: st.kind, save: b => st.save(b), blob: r => st.blob(r) }; }
+  const ProgressPhotos = { mount, css, blobStore, localDocs, prepare, sets, datesWith, defaultPair, nextDue, weightNear, srcOf, frames, xform, POSES: POSES.map(p => p[0]) };
   if (typeof module !== 'undefined' && module.exports) module.exports = ProgressPhotos;
   global.ProgressPhotos = ProgressPhotos;
 })(typeof window !== 'undefined' ? window : globalThis);

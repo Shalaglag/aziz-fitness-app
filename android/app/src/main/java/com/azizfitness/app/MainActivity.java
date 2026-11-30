@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MediaKeysPlugin.class);
         registerPlugin(RunGpsPlugin.class);
         registerPlugin(BarcodeScanPlugin.class);
+        registerPlugin(FileSavePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
