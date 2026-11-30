@@ -113,3 +113,13 @@ test("a failed batch keeps every write, records the error, and clears on a later
   fail = false; await q.retryAll();
   assert.strictEqual(q.size(), 0); assert.strictEqual(q.firstError(), null);
 });
+
+test("onSuccess fires only after the db confirmed a write", async () => {
+  const ok = []; let fail = true;
+  const q = PW.create({ storage: null, exec: async () => { if (fail) throw new Error("unavailable"); }, onSuccess: ws => ok.push(...ws.map(w => w.id)) });
+  await q.put("days", "d1", { a: 1 });
+  assert.deepEqual(ok, []);
+  fail = false; await q.retryAll();
+  assert.deepEqual(ok, ["d1"]);
+  assert.equal(q.size(), 0);
+});

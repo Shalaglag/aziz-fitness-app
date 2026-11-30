@@ -380,7 +380,7 @@ nav.drawer button[data-tab][aria-current="page"] .ico{color:var(--accent)}
 nav.drawer button[aria-current="page"]{background:var(--ink);color:var(--bg)}
 nav.drawer .drawer-sep{height:1px;background:var(--line);margin:8px 12px}
 nav.drawer .drawer-foot{margin-top:auto;padding:12px;font-size:.8rem;color:var(--muted)}
-.sync{font-size:.75rem;color:var(--muted)}
+.sync{font-size:.75rem;color:var(--muted)}#sync{cursor:pointer}
 .unsaved{margin-left:8px;border:1px solid var(--warn,#c77d00);color:var(--warn,#c77d00);background:transparent;border-radius:999px;padding:1px 8px;font:inherit;font-size:.72rem;font-weight:600;cursor:pointer}
 @media (max-width:720px){
   main{padding-bottom:calc(40px + var(--bottom-nav) + env(safe-area-inset-bottom,0px))}
@@ -765,7 +765,7 @@ body:has(#timer:not([hidden])) .co-fab{display:none}
         <button class="iconbtn menubtn" id="menuBtn" aria-label="Menu" aria-haspopup="dialog">☰</button>
         <div>
         <div class="brand">Mi<span>zan</span></div>
-        <div class="sync"><span id="sync">Loading your data…</span><button class="unsaved" id="unsaved" hidden></button></div>
+        <div class="sync"><span id="sync" role="button" tabindex="0" aria-label="Sync and backup details">Loading your data…</span><button class="unsaved" id="unsaved" hidden></button></div>
         </div>
       </div>
       <div class="datepick">
@@ -4180,9 +4180,45 @@ Power Clean (Barbell)|Other|Barbell|`;
   }
   const S = { storage: null, opts: {}, data: { templates: {}, workouts: {}, exercises: {}, measures: {} }, settings: clone(DEFAULT_SETTINGS), active: null, ready: false, shellWeights: null };
   const chains = {};
+  // Save bookkeeping for the host's Sync & backup sheet (modules/sync-status): saves still waiting for the store,
+  // and the last failed save per path with a way to send it again (saveStatus / retrySaves).
+  let inflight = 0; const failedSaves = {};
   function queue(path, fn) {
-    chains[path] = (chains[path] || Promise.resolve()).then(fn).then(() => true).catch(e => { toast('Not saved: ' + (e && (e.code || e.message) || 'storage error')); return false; });
+    inflight++;
+    chains[path] = (chains[path] || Promise.resolve()).then(fn).then(() => {
+      delete failedSaves[path];
+      try { window.dispatchEvent(new CustomEvent('lb:saved', { detail: { path } })); } catch (e) { }
+      return true;
+    }).catch(e => {
+      failedSaves[path] = { path, err: String(e && (e.code || e.message) || 'storage error'), at: Date.now(), fn };
+      try { window.dispatchEvent(new CustomEvent('lb:savefail', { detail: { path } })); } catch (er) { }
+      toast('Not saved: ' + (e && (e.code || e.message) || 'storage error')); return false;
+    }).finally(() => { inflight--; });
     return chains[path];
+  }
+  function saveStatus() {
+    return {
+      inflight,
+      failed: Object.values(failedSaves).map(f => ({ path: f.path, err: f.err, at: f.at })),
+      journal: journal.list().map(w => ({ id: w.id, name: w.name, end: w.end }))
+    };
+  }
+  // Sends failed saves again (newest data for workouts comes from the journal) and replays the journal.
+  function retrySaves() {
+    if (!S.storage) return Promise.resolve(false);
+    const jobs = [], done = new Set();
+    journal.list().forEach(w => {
+      const have = S.data.workouts[w.id];
+      if (have && (have.updated || have.end || 0) > (w.updated || w.end || 0)) return;   // edited since: that copy is queued itself
+      done.add('workouts/' + w.id); jobs.push(put('workouts', w));
+    });
+    Object.values(failedSaves).forEach(f => {
+      if (done.has(f.path)) return;
+      const id = f.path.slice(9);
+      if (/^workouts\//.test(f.path) && S.data.workouts[id]) jobs.push(put('workouts', S.data.workouts[id]));
+      else jobs.push(queue(f.path, f.fn));
+    });
+    return Promise.all(jobs).then(r => r.every(Boolean));
   }
   // Finished workouts are written to a localStorage journal first and taken out only once the store confirmed the
   // write, so a failed or interrupted save (app closed in the gym, no signal, storage error) is retried on the next
@@ -4215,6 +4251,7 @@ Power Clean (Barbell)|Other|Barbell|`;
     let n = 0;
     journal.list().forEach(w => {
       const have = S.data.workouts[w.id];
+      if (failedSaves['workouts/' + w.id]) { put('workouts', w); n++; return; }   // its last save failed this session: send it, don't drop it
       if (have && JSON.stringify(have) === JSON.stringify(w)) { journal.drop(w.id, w); return; }
       if (have && (have.updated || have.end || 0) > (w.updated || w.end || 0)) { journal.drop(w.id); return; }
       put('workouts', w); n++;
@@ -6639,7 +6676,7 @@ html.lb-noscroll,html.lb-noscroll body{overflow:hidden}
   // Host settings screen: read the logger's settings and change some of them (gym, unit, rest) without opening its Tools tab.
   function settings() { return clone(S.settings); }
   function setSettings(patch) { Object.keys(patch || {}).forEach(k => noteSetting(k, patch[k])); if (!E && !sheets.length) renderMain(); return clone(S.settings); }
-  const api = { mount, refresh, importStrong, parseStrong, buildProgram, toShellRecord, applyVoice, settings, setSettings, previewRest, restStyles: REST_STYLES, restNotifyLooks: REST_NOTIFY, workoutInfo, library: LIB, rotation: ROTATION, mainLifts: MAIN_LIFTS, show(k) { tab = k; renderMain(); },
+  const api = { mount, refresh, saveStatus, retrySaves, importStrong, parseStrong, buildProgram, toShellRecord, applyVoice, settings, setSettings, previewRest, restStyles: REST_STYLES, restNotifyLooks: REST_NOTIFY, workoutInfo, library: LIB, rotation: ROTATION, mainLifts: MAIN_LIFTS, show(k) { tab = k; renderMain(); },
     parseRest, setRestOf, fillRemaining, pickPrev, planNext, freshStart, journalStore, sortTpls,
     mergeSettings, gym: { setProgress, gymOrder, nextPending, resumePoint, restAfter, compareSets, weightStep, bumpVal, snapStep, stepWeight, warmSets, loadableUp, adjustRest },
     swipe: { swipeDecision }, reorder: { dropIndex, moveItem } };
@@ -62022,7 +62059,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = CalendarRe
  * A write w is {col,id,op:"set"|"delete",data,fields?,at,err?}. `fields` is set when the
  * col is in mergeCols and `before` exists: only those top-level keys changed, so exec can
  * send a field merge (db update) instead of replacing the whole doc. exec must throw on
- * failure; it may fall back from update to set itself (see PendingWrites.pick).
+ * failure; it may fall back from update to set itself (see PendingWrites.pick). opts.onSuccess(ws) fires after
+ * the db confirmed writes (the Sync & backup sheet's "last confirmed by the cloud").
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -62078,6 +62116,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = CalendarRe
           await opts.execMany(ws);
           ws.forEach(w => { const k = keyOf(w.col, w.id); if (pending[k] === w) delete pending[k]; });
           save();
+          if (opts.onSuccess) opts.onSuccess(ws);
         } catch (e) {
           const first = ws.some(w => !w.told);
           ws.forEach(w => { w.err = String((e && (e.message || e.code)) || e); w.told = true; });
@@ -62095,6 +62134,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = CalendarRe
         try {
           await exec(w);
           if (pending[k] === w) { delete pending[k]; save(); }
+          if (opts.onSuccess) opts.onSuccess([w]);
         } catch (e) {
           w.err = String((e && (e.message || e.code)) || e);
           const first = !w.told; w.told = true; save();
@@ -62143,6 +62183,157 @@ if (typeof module !== "undefined" && module.exports) module.exports = CalendarRe
   }
 
   return { create, changedFields, pick };
+});
+</script>
+<script>
+/* SyncStatus: the "Sync & backup" sheet (Aziz, Nov 30 2026, polish item F1).
+ * Reads what the app already keeps (the shell outbox from modules/pending-writes, the workout logger's
+ * finished-workout journal and save queue, prefs/main.lastBackup) and says, in plain words, what is saved on
+ * this phone, what the cloud has confirmed, what failed and when the last backup was made. It never writes data
+ * itself; Retry calls back into the outbox and the logger.
+ *
+ *   const t = SyncStatus.tracker({ storage: localStorage });   // remembers the last cloud confirmation
+ *   t.confirmed();  t.lastConfirmed();
+ *   const s = SyncStatus.summarize({ mode, email, online, outbox, logger, lastConfirmed, backup, now });
+ *   el.innerHTML = SyncStatus.sheetHTML(s);
+ *   SyncStatus.retryMessage(before, after, { timedOut })
+ */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.SyncStatus = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  const KEY = "aziz-cut-lastConfirmed";
+  const LABELS = {
+    days: "Food and day log", weights: "Weigh-ins", workouts: "Workout days", prefs: "Settings", meals: "Saved meals",
+    barcodes: "Foods and barcodes", cardio: "Cardio", markers: "Health markers", runs: "Runs", chats: "Coach chats",
+    recipes: "Recipes", menus: "Menus", lb_workouts: "Workouts", lb_templates: "Workout templates",
+    lb_exercises: "Exercises", lb_measures: "Measurements", lb_meta: "Workout settings"
+  };
+  const ERRORS = [
+    [/unavailable|offline|network|failed to fetch|timeout|deadline/i, "no connection to the server"],
+    [/permission|unauthenticated|auth/i, "the account refused it (signed out?)"],
+    [/resource-exhausted|quota/i, "the free daily limit was reached"],
+    [/invalid|too large|maximum/i, "the server rejected the data"]
+  ];
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function plainError(e) {
+    const s = String(e || "").trim();
+    if (!s) return "";
+    for (const [re, txt] of ERRORS) if (re.test(s)) return txt;
+    return s.length > 80 ? s.slice(0, 77) + "…" : s;
+  }
+  function ago(ms, now) {
+    if (!ms) return null;
+    const s = Math.max(0, Math.round((now - ms) / 1000));
+    if (s < 45) return "just now";
+    const m = Math.round(s / 60); if (m < 60) return m + " min ago";
+    const h = Math.round(m / 60); if (h < 24) return h + (h === 1 ? " hour ago" : " hours ago");
+    const d = Math.round(h / 24); return d + (d === 1 ? " day ago" : " days ago");
+  }
+  const label = col => LABELS[col] || col;
+
+  /* Remembers when the cloud last confirmed anything (a write acknowledged, or a server snapshot). Stored at
+   * most every `every` ms so snapshot bursts don't hammer localStorage. */
+  function tracker(opts) {
+    const storage = (opts && opts.storage) || null, now = (opts && opts.now) || Date.now, every = (opts && opts.every) || 15000;
+    let last = 0, stored = 0;
+    try { last = +(storage && storage.getItem(KEY)) || 0; stored = last; } catch (e) { }
+    return {
+      confirmed(at) {
+        last = Math.max(last, at || now());
+        if (last - stored >= every || !stored) { stored = last; try { storage && storage.setItem(KEY, String(last)); } catch (e) { } }
+        return last;
+      },
+      lastConfirmed: () => last
+    };
+  }
+
+  /* outbox: list of PendingWrites entries {col,id,op,at,err?}. logger: { journal:[{id,name,end}], failed:[{path,err,at}],
+   * inflight:n }. backup: DataIO.backupStatus(prefs.main) → {lastBackup, ageDays, due, label}. */
+  function summarize(o) {
+    o = o || {};
+    const now = o.now || Date.now();
+    const out = (o.outbox || []).filter(w => w && w.col);
+    const lg = o.logger || {};
+    const journal = (lg.journal || []).filter(w => w && w.id);
+    const lgFailed = (lg.failed || []).filter(f => f && f.path);
+    const items = [];
+    out.forEach(w => items.push({ what: label(w.col), id: w.id, op: w.op, at: w.at || 0, err: w.err || "" }));
+    const journalIds = new Set(journal.map(w => w.id));
+    journal.forEach(w => {
+      const f = lgFailed.find(x => x.path === "workouts/" + w.id);
+      items.push({ what: "Finished workout", id: w.name || w.id, op: "set", at: w.end || 0, err: f ? f.err : "" });
+    });
+    lgFailed.forEach(f => {
+      const [kind, id] = String(f.path).split("/");
+      if (kind === "workouts" && journalIds.has(id)) return;
+      items.push({ what: label("lb_" + kind), id, op: "set", at: f.at || 0, err: f.err || "save failed" });
+    });
+    const failed = items.filter(i => i.err), waiting = items.filter(i => !i.err);
+    const groups = {};
+    items.forEach(i => { groups[i.what] = (groups[i.what] || 0) + 1; });
+    const sending = (lg.inflight || 0);
+    const local = o.mode !== "sync";
+    let state, headline;
+    if (local) { state = "local"; headline = "Saved on this phone only"; }
+    else if (failed.length) { state = "failed"; headline = failed.length + (failed.length === 1 ? " change couldn't reach" : " changes couldn't reach") + " the cloud"; }
+    else if (items.length && o.online === false) { state = "offline"; headline = "Offline · " + items.length + " saved on this phone, waiting"; }
+    else if (items.length || sending) { state = "sending"; headline = "Sending " + (items.length || sending) + " to the cloud…"; }
+    else { state = "ok"; headline = "Everything is confirmed in the cloud"; }
+    const lc = o.lastConfirmed || 0;
+    return {
+      state, headline, local, email: o.email || "", online: o.online !== false,
+      lastConfirmed: lc, lastConfirmedText: local ? null : (lc ? ago(lc, now) : "not yet on this phone"),
+      waiting: waiting.length, failed: failed.length, total: items.length, sending,
+      groups: Object.keys(groups).map(k => ({ what: k, n: groups[k] })).sort((a, b) => b.n - a.n),
+      failedItems: failed.sort((a, b) => b.at - a.at).slice(0, 6).map(i => Object.assign({}, i, { why: plainError(i.err) })),
+      backup: o.backup || { lastBackup: null, ageDays: null, due: true, label: "No backup yet" },
+      canRetry: !local && (items.length > 0 || sending > 0)
+    };
+  }
+
+  function sheetHTML(s, opts) {
+    opts = opts || {};
+    const pill = { ok: "good", sending: "info", offline: "warn", failed: "bad", local: "info" }[s.state];
+    const row = (k, v, sub) => `<div class="ss-row"><div><div class="ss-k">${k}</div>${sub ? `<div class="ss-sub">${sub}</div>` : ""}</div><div class="ss-v">${v}</div></div>`;
+    const cloud = s.local
+      ? row("Cloud", "Off", opts.canSignIn ? "Not signed in. Sign in to keep a copy in your account." : "Not signed in. Nothing leaves this phone.")
+      : row("Cloud", s.online ? "Online" : "Offline", (s.email ? "Signed in as " + esc(s.email) + ". " : "") + "Last confirmed by the cloud: <b>" + esc(s.lastConfirmedText) + "</b>");
+    const phone = row("Saved on this phone, not yet confirmed", String(s.waiting + s.failed),
+      s.total ? s.groups.map(g => esc(g.what) + " " + g.n).join(" · ") : (s.local ? "Everything you log is kept on this phone." : "Nothing waiting."));
+    const failed = s.failed
+      ? `<div class="ss-fail"><div class="ss-k">Failed last try</div>${s.failedItems.map(i => `<div class="ss-sub">${esc(i.what)} · ${esc(i.id)}${i.op === "delete" ? " (delete)" : ""}: ${esc(i.why)}</div>`).join("")}${s.failed > s.failedItems.length ? `<div class="ss-sub">and ${s.failed - s.failedItems.length} more</div>` : ""}<div class="ss-sub">These are still kept on this phone and are sent again automatically.</div></div>`
+      : row("Failed", "0", "No failed saves.");
+    const b = s.backup || {};
+    const backup = row("Last backup file", esc(b.label || (b.lastBackup ? "" : "None")), b.lastBackup ? "Made " + esc(String(b.lastBackup).slice(0, 10)) + ". A backup is a file you keep yourself, separate from the cloud." : "A backup is a file you keep yourself, separate from the cloud.");
+    return `<div class="ss-head"><span class="pill ${pill}">${esc(s.headline)}</span></div>
+      <div class="ss-list">${cloud}${phone}${failed}${backup}</div>
+      <div class="row ss-actions">
+        ${s.canRetry ? `<button class="btn small" data-act="syncretry"${opts.busy ? " disabled" : ""}>${opts.busy ? "Retrying…" : "Retry now"}</button>` : ""}
+        ${s.local && opts.canSignIn ? `<button class="btn small" data-act="cloudsignin">Sign in or create account</button>` : ""}
+        <button class="btn ${s.canRetry ? "ghost " : ""}small" data-act="backup">Download backup</button>
+      </div>
+      ${opts.result ? `<p class="ss-result" role="status">${esc(opts.result)}</p>` : ""}`;
+  }
+
+  /* before/after: summaries around a retry. */
+  function retryMessage(before, after, o) {
+    o = o || {};
+    if (after.local) return "Not signed in, so there is nothing to send.";
+    const sent = Math.max(0, before.total - after.total);
+    if (!after.total && !after.sending) return before.total ? "Done: all " + before.total + (before.total === 1 ? " change is" : " changes are") + " confirmed in the cloud." : "Everything was already confirmed in the cloud.";
+    const why = after.failedItems[0] ? after.failedItems[0].why : (after.online === false || o.timedOut ? "no connection yet" : "still sending");
+    return (sent ? sent + " confirmed, " : "") + after.total + " still saved on this phone only (" + why + "). They will be sent automatically when the connection is back.";
+  }
+
+  const css = `.ss-head{margin:2px 0 10px}.ss-list{display:flex;flex-direction:column;gap:2px}
+.ss-row{display:flex;justify-content:space-between;gap:12px;padding:10px 2px;border-bottom:1px solid var(--line)}
+.ss-k{font-weight:600}.ss-sub{color:var(--muted);font-size:.86rem;margin-top:2px;overflow-wrap:anywhere}.ss-v{font-weight:600;white-space:nowrap;text-align:right}
+.ss-fail{padding:10px 2px;border-bottom:1px solid var(--line)}.ss-fail .ss-k{color:var(--bad)}
+.ss-actions{margin-top:14px;flex-wrap:wrap}.ss-result{margin:10px 2px 0;font-size:.9rem}`;
+
+  return { tracker, summarize, sheetHTML, retryMessage, plainError, ago, label, css, KEY };
 });
 </script>
 <script>
@@ -63709,7 +63900,8 @@ const outbox = PendingWrites.create({
     if(!S.db.batch){ for(const w of ws) await execWrite(w); return; }
     const b=S.db.batch(); ws.forEach(w=>{ if(w.op==="delete") b.delete(w.col,w.id); else b.set(w.col,w.id,w.data); }); await b.commit();
   },
-  onChange: n => { const b=document.getElementById("unsaved"); if(!b) return; b.hidden=!n; b.textContent = n+(n===1?" change":" changes")+" not saved yet · tap to retry"; },
+  onChange: n => { const b=document.getElementById("unsaved"); if(b){ b.hidden=!n; b.textContent = n+(n===1?" change":" changes")+" not saved yet · tap for details"; } refreshSyncSheet(); },
+  onSuccess: () => { if(syncTrack) syncTrack.confirmed(); },
   onFail: () => toast("Couldn't reach the server. Kept on this device, will retry.")
 });
 async function put(col,id,data,{quiet}={}){
@@ -63829,6 +64021,7 @@ async function initStore(){
   S.db = db; S.mode="sync"; COLS.forEach(c=>S.docs[c]={});
   COLS.forEach(c=>{
     db.collection(c).onSnapshot(qs=>{
+      if(syncTrack && qs.metadata && qs.metadata.fromCache===false && !qs.metadata.hasPendingWrites) syncTrack.confirmed();
       const o={}; qs.docs.forEach(d=>{ o[d.id]=d.data(); }); S.docs[c]=outbox.overlay(c,o); S.synced.add(c); if(localOnly && COLS.every(k=>S.synced.has(k))){ const l=localOnly; localOnly=null; uploadLocalOnly(l); } scheduleRender();
     }, err=>{ toast("Sync problem: "+err.message); });
   });
@@ -63836,14 +64029,59 @@ async function initStore(){
   window.addEventListener("online", ()=>outbox.retryAll());
   document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") outbox.retryAll(); });
   setInterval(()=>{ if(outbox.size()) outbox.retryAll(); }, 30000);
-  document.getElementById("unsaved").addEventListener("click", ()=>{ toast("Retrying…"); outbox.retryAll().then(()=>{ const e=outbox.firstError(); toast(outbox.size()?"Still can't save"+(e?" ("+e+")":"")+". Your changes are kept on this device.":"All changes saved"); }); });
   LB_READ.forEach(c=>{ try{ db.collection(c).onSnapshot(qs=>{ const o={}; qs.docs.forEach(d=>{ o[d.id]=d.data(); }); S.docs[c]=o; if(view.tab!=="train") scheduleRender(); }, ()=>{}); }catch(e){} });
   setSync(); render();
   try{ mountFriends(); }catch(e){ console.warn("Friends", e); }
 }
+/* Sync & backup sheet (modules/sync-status, Nov 30 polish F1): what is saved on this phone, what the cloud has
+ * confirmed, what failed, the last backup file, and Retry (outbox + workout logger journal). Opened from the header
+ * sync line / badge and Settings › Account and sync. Read-only apart from Retry and the existing backup download. */
+// var, not let: the outbox's onChange/onSuccess can call in before this line has run.
+var syncTrack = window.SyncStatus ? SyncStatus.tracker({storage:window.localStorage}) : null;
+var syncSheet=null, syncBusy=false, syncResult="";
+function syncSummary(){
+  let lg={}; try{ lg = window.WorkoutLogger && WorkoutLogger.saveStatus ? WorkoutLogger.saveStatus() : {}; }catch(e){}
+  return SyncStatus.summarize({ mode:S.mode, email:(window.CloudStore && CloudStore.currentEmail && CloudStore.currentEmail())||"", online:navigator.onLine!==false,
+    outbox:S.db?outbox.list():[], logger:lg, lastConfirmed:syncTrack.lastConfirmed(), backup:window.DataIO?DataIO.backupStatus(S.docs.prefs.main||{}):null });
+}
+function refreshSyncSheet(){
+  if(!syncSheet || !window.SyncStatus) return;
+  const canSignIn = !window.claude && !!(window.CloudStore && CloudStore.configured && CloudStore.configured());
+  syncSheet.querySelector(".sheet-body").innerHTML = SyncStatus.sheetHTML(syncSummary(), {busy:syncBusy, result:syncResult, canSignIn});
+}
+function closeSyncSheet(){ if(syncSheet){ syncSheet.remove(); syncSheet=null; syncResult=""; } }
+function openSyncSheet(){
+  if(!window.SyncStatus || S.mode==="loading") return;
+  if(!document.getElementById("ssCss")){ const st=document.createElement("style"); st.id="ssCss"; st.textContent=SyncStatus.css; document.head.appendChild(st); }
+  closeSyncSheet();
+  const w=document.createElement("div"); w.className="sheet-wrap"; w.id="syncSheet"; w.setAttribute("role","dialog"); w.setAttribute("aria-modal","true"); w.setAttribute("aria-label","Sync and backup");
+  w.innerHTML=`<div class="fsheet"><div class="sheet-head"><button class="iconbtn" data-close aria-label="Close">✕</button><h2>Sync &amp; backup</h2><span></span></div><div class="sheet-body" style="padding:12px 16px 20px"></div></div>`;
+  w.addEventListener("click", e=>{
+    if(e.target===w || e.target.closest("[data-close]")){ closeSyncSheet(); return; }
+    const b=e.target.closest("[data-act]"); if(!b) return;
+    if(b.dataset.act==="syncretry") syncRetry();
+    else if(b.dataset.act==="backup"){ b.disabled=true; backupNow().finally(refreshSyncSheet); }
+    else if(b.dataset.act==="cloudsignin"){ closeSyncSheet(); CloudStore.connect({mount:document.body,prompt:true}).then(db=>{ if(db) location.reload(); }).catch(()=>toast("Couldn't reach the server. Try again when online.")); }
+  });
+  document.body.appendChild(w); syncSheet=w; refreshSyncSheet();
+}
+async function syncRetry(){
+  if(syncBusy) return;
+  const before=syncSummary(); syncBusy=true; syncResult=""; refreshSyncSheet();
+  let timedOut=false;
+  const work=Promise.all([ S.db?outbox.retryAll():null, (window.WorkoutLogger && WorkoutLogger.retrySaves)?WorkoutLogger.retrySaves().catch(()=>false):null ]);
+  // Offline, the cloud store keeps a write pending instead of failing: stop waiting after 10 s and say so.
+  await Promise.race([work, new Promise(r=>setTimeout(()=>{ timedOut=true; r(); },10000))]);
+  syncBusy=false; syncResult=SyncStatus.retryMessage(before, syncSummary(), {timedOut}); refreshSyncSheet();
+}
+window.addEventListener("lb:saved", ()=>{ if(syncTrack && S.mode==="sync") syncTrack.confirmed(); refreshSyncSheet(); });
+window.addEventListener("lb:savefail", ()=>refreshSyncSheet());
+document.getElementById("unsaved").addEventListener("click", ()=>openSyncSheet());
+{ const sl=document.getElementById("sync"); sl.addEventListener("click", ()=>openSyncSheet()); sl.addEventListener("keydown", e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); openSyncSheet(); } }); }
+window.addEventListener("online", ()=>refreshSyncSheet()); window.addEventListener("offline", ()=>refreshSyncSheet());
 function setSync(){
   const who = window.CloudStore && CloudStore.currentEmail();
-  document.getElementById("sync").textContent = S.mode==="sync" ? "Synced across your phone and computer"+(who?" · "+who:"") : "Saved in this browser only";
+  document.getElementById("sync").textContent = S.mode==="sync" ? "Synced across your phone and computer"+(who?" · "+who:"") : "Saved on this device only";
 }
 // Offline mode on its own website: cache the app so it opens with no signal (app/sw.js).
 if(!window.claude && !(window.AndroidShell && AndroidShell.isNative()) && "serviceWorker" in navigator && location.protocol==="https:"){
@@ -65032,6 +65270,7 @@ function vSettings(){
     <p class="muted" style="font-size:.9rem">${who?`Signed in as <b>${esc(who)}</b>. Everything syncs to your account; this phone keeps a copy for offline use.`:`Not signed in. Everything is saved on this phone${cloudReady?". Sign in or create a free account to keep it safe and sync across devices":""}.`}</p>
     ${!who&&cloudReady?`<div class="row"><button class="btn small" data-act="cloudsignin">Sign in or create account</button></div>`:""}
     <p class="muted" style="font-size:.85rem">Status: <span id="syncCopy">${esc(document.getElementById("sync").textContent)}</span>. Changing any setting never deletes your history.</p>
+    ${window.SyncStatus?`<div class="row"><button class="btn ghost small" data-act="syncsheet">Sync &amp; backup status</button></div>`:""}
   </div>
   ${fold("hcset","Health Connect","Steps and water from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML()))}
   <div class="card"><h3>Friends and sharing</h3><p class="muted" style="font-size:.9rem">Invite family and friends, compare steps and pick exactly what they may see. Everything is private until you switch it on.</p><div class="row"><button class="btn small" data-act="gotab" data-tab="friends">Open Friends</button></div></div>
@@ -65134,6 +65373,7 @@ main.addEventListener("click",e=>{
   if(a==="calmonth"){ view.calYm=el.dataset.ym; render(); return; }
   if(a==="dd-focus"){ const t=document.getElementById(el.dataset.target); if(t){ const f=t.closest("details"); if(f) f.open=true; t.scrollIntoView({behavior:"smooth",block:t.matches("input,button")?"center":"start"}); t.focus({preventScroll:true}); if(t.classList.contains("card")){ t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash"); } } return; }
   if(a==="backup"){ el.disabled=true; backupNow(); return; }
+  if(a==="syncsheet"){ openSyncSheet(); return; }
   // "Use without an account" was picked at first start: sign in now (each account holds only its own data), then reload so the phone's entries go up once.
   if(a==="cloudsignin"){ el.disabled=true; CloudStore.connect({mount:document.body,prompt:true}).then(db=>{ if(db) location.reload(); else el.disabled=false; }).catch(()=>{ toast("Couldn't reach the server. Try again when online."); el.disabled=false; }); return; }
   if(a==="backupsnooze"){ put("prefs","main",{...clone(S.docs.prefs.main), backupSnoozeUntil:addDays(TODAY,7)}); toast("Okay, I'll ask again in a week."); return; }

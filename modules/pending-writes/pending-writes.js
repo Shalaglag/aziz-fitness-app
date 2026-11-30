@@ -15,7 +15,8 @@
  * A write w is {col,id,op:"set"|"delete",data,fields?,at,err?}. `fields` is set when the
  * col is in mergeCols and `before` exists: only those top-level keys changed, so exec can
  * send a field merge (db update) instead of replacing the whole doc. exec must throw on
- * failure; it may fall back from update to set itself (see PendingWrites.pick).
+ * failure; it may fall back from update to set itself (see PendingWrites.pick). opts.onSuccess(ws) fires after
+ * the db confirmed writes (the Sync & backup sheet's "last confirmed by the cloud").
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -71,6 +72,7 @@
           await opts.execMany(ws);
           ws.forEach(w => { const k = keyOf(w.col, w.id); if (pending[k] === w) delete pending[k]; });
           save();
+          if (opts.onSuccess) opts.onSuccess(ws);
         } catch (e) {
           const first = ws.some(w => !w.told);
           ws.forEach(w => { w.err = String((e && (e.message || e.code)) || e); w.told = true; });
@@ -88,6 +90,7 @@
         try {
           await exec(w);
           if (pending[k] === w) { delete pending[k]; save(); }
+          if (opts.onSuccess) opts.onSuccess([w]);
         } catch (e) {
           w.err = String((e && (e.message || e.code)) || e);
           const first = !w.told; w.told = true; save();
