@@ -781,17 +781,38 @@ Power Clean (Barbell)|Other|Barbell|`;
     return { ss, dropping };
   }
   // Double progression hint (optional, 8–12 reps): all working sets at the top of the range -> add load.
-  function progressionHint(exId, unit, prevE) {
+  // progressionInfo also returns what it was based on, for the "Why this?" row (same rule, nothing new).
+  function progressionInfo(exId, unit, prevE) {
     const ex = getEx(exId);
-    if (!prevE || !isWeighted(ex)) return '';
+    if (!prevE || !isWeighted(ex)) return null;
     const ws = working(prevE).filter(s => num(s.r));
-    if (!ws.length) return '';
+    if (!ws.length) return null;
     const top = Math.max(...ws.map(s => num(s.w) || 0));
     const atTop = ws.filter(s => (num(s.w) || 0) === top);
     const minR = Math.min(...atTop.map(s => num(s.r)));
     const step = weightStep(ex, unit);
-    if (minR >= 12) return 'All sets hit 12 last time. Try ' + fmtN(stepWeight(top, 1, step), 2) + ' ' + unit + '.';
-    return 'Beat last time: aim for ' + fmtN(top, 2) + ' ' + unit + ' × ' + (minR + 1) + ' on one set.';
+    const base = { top, minR, step, unit, sets: ws.map(s => fmtN(num(s.w) || 0, 2) + '×' + num(s.r)), atTop: atTop.length };
+    if (minR >= 12) { const w = stepWeight(top, 1, step); return Object.assign(base, { kind: 'load', w, text: 'All sets hit 12 last time. Try ' + fmtN(w, 2) + ' ' + unit + '.' }); }
+    return Object.assign(base, { kind: 'rep', w: top, r: minR + 1, text: 'Beat last time: aim for ' + fmtN(top, 2) + ' ' + unit + ' × ' + (minR + 1) + ' on one set.' });
+  }
+  function progressionHint(exId, unit, prevE) { const h = progressionInfo(exId, unit, prevE); return h ? h.text : ''; }
+  // Hint + "Why this?" + Use / Ignore. Ignore hides it for this workout only; Use fills empty, unfinished working sets.
+  function hintHtml(e, ei, prev) {
+    if (E && E.hideHint && E.hideHint[e.exId]) return '';
+    const h = progressionInfo(e.exId, e.unit, prev && prev.e);
+    if (!h) return '';
+    const when = prev.w && prev.w.start ? fmtDate(prev.w.start) : 'your last session';
+    const items = [
+      'Last time (' + when + (prev.w && prev.w.name ? ', ' + prev.w.name : '') + '): ' + h.sets.join(', ') + ' ' + h.unit + '.',
+      h.kind === 'load' ? 'Every set at your top weight (' + fmtN(h.top, 2) + ' ' + h.unit + ') reached 12 reps.' : 'Your lowest set at ' + fmtN(h.top, 2) + ' ' + h.unit + ' was ' + h.minR + ' reps, under the top of 12.',
+    ];
+    if (prev.unit && prev.unit !== e.unit) items.push('Last time was logged in ' + prev.unit + '; check the weight before using it.');
+    const use = h.kind === 'load' ? 'Use ' + fmtN(h.w, 2) + ' ' + h.unit : 'Use ' + fmtN(h.w, 2) + ' × ' + h.r;
+    return '<p class="lb-hint small">' + esc(h.text) + '</p>' +
+      '<details class="sw lb-why"><summary>Why this?</summary><div class="sw-body"><p class="sw-lead">Based on your logs</p><ul class="sw-list">' + items.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' +
+      '<p class="sw-rule"><b>Rule:</b> double progression, 8–12 reps. When every working set at your top weight reaches 12, add one weight step (' + fmtN(h.step, 2) + ' ' + h.unit + ' for this exercise). Otherwise add a rep on one set.</p>' +
+      '<p class="sw-note">Nothing changes unless you choose. Use only fills sets you have not typed or finished.</p>' +
+      '<div class="lb-row"><button class="lb-btn small primary" data-a="hintUse" data-ei="' + ei + '">' + esc(use) + '</button><button class="lb-btn small" data-a="hintHide" data-ei="' + ei + '">Ignore</button></div></div></details>';
   }
 
   // ---------- Gym mode helpers ----------
@@ -1821,7 +1842,7 @@ Power Clean (Barbell)|Other|Barbell|`;
   function prevFor(e, docId, doc) {
     if (docId == null && E.mode === 'template') { const s = pickPrev(sessions(e.exId), { templateId: E.doc.id, name: E.doc.name }); return { sets: s ? s.e.sets : [], src: 'last', unit: s ? s.e.unit : e.unit }; }
     const s = pickPrev(sessions(e.exId, docId != null ? docId : E.doc.id), doc || (E && E.doc));
-    if (s) return { sets: s.e.sets, src: 'last', unit: s.e.unit, e: s.e };
+    if (s) return { sets: s.e.sets, src: 'last', unit: s.e.unit, e: s.e, w: s.w };
     if (e.base) return { sets: e.base, src: 'base', unit: e.unit };
     return { sets: [], src: '' };
   }
@@ -1859,7 +1880,7 @@ Power Clean (Barbell)|Other|Barbell|`;
       const ex = getEx(e.exId), f = fieldsFor(ex), prev = prevFor(e);
       if (e.ss && !ssColors[e.ss]) ssColors[e.ss] = Object.keys(ssColors).length;
       const ssIdx = e.ss ? ssColors[e.ss] : -1;
-      const hint = E.mode === 'live' ? progressionHint(e.exId, e.unit, prev.e) : '';
+      const hint = E.mode === 'live' ? hintHtml(e, i, prev) : '';
       const xc = extraCols(ex);
       const cols = '2.1rem 1fr ' + f.map(() => '4.2rem').join(' ') + xc.map(() => ' 3rem').join('') + (live ? ' 2.6rem' : ' 2rem');
       const dmHead = live ? demoSlot(e.exId, 'toggle') : '', dmCard = live ? demoSlot(e.exId, 'card') : '';
@@ -1871,7 +1892,7 @@ Power Clean (Barbell)|Other|Barbell|`;
         (ex.avoided ? '<p class="lb-warnbox small">Your plan avoids this lift.</p>' : '') +
         (e.tplNote ? '<p class="lb-muted small">' + esc(e.tplNote) + '</p>' : '') +
         memoHtml(ex, live) +
-        (hint ? '<p class="lb-hint small">' + esc(hint) + '</p>' : '') +
+        hint +
         (e.showNote || e.notes ? '<textarea class="lb-input lb-notes" rows="1" placeholder="Note for this exercise" data-in="eNote" data-ei="' + i + '">' + esc(e.notes || '') + '</textarea>' : '') +
         '<div class="lb-sets" style="--cols:' + cols + '"><div class="lb-setrow head"><span>Set</span><span>Previous</span>' + f.map(k => '<span>' + ({ w: e.unit.toUpperCase(), r: 'Reps', km: 'Km', min: 'Min', sec: 'Sec' }[k]) + '</span>').join('') + xc.map(k => '<span>' + k.toUpperCase() + '</span>').join('') + '<span>' + (live ? '✓' : '') + '</span></div>';
       let n = 0;
@@ -1921,7 +1942,12 @@ Power Clean (Barbell)|Other|Barbell|`;
     } else out += '<div class="lb-gym-last"><span>Last time</span><b class="lb-muted">First time logging this set</b></div>';
     // Back after 7+ days off this lift: the host's BreakRamp suggests 90% / 95% of the pre-break weights.
     if (S.opts.breakRamp && isWeighted(ex) && s.t !== 'w') {
-      try { out += S.opts.breakRamp.noteHtml(S.opts.breakRamp.plan(S.opts.breakRamp.fromLogger(workouts(), e.exId, { excludeId: E.doc.id }), { today: Date.now(), step: weightStep(ex, e.unit) }), e.unit); } catch (err) {}
+      try {
+        const bp = S.opts.breakRamp.plan(S.opts.breakRamp.fromLogger(workouts(), e.exId, { excludeId: E.doc.id }), { today: Date.now(), step: weightStep(ex, e.unit) });
+        out += S.opts.breakRamp.noteHtml(bp, e.unit);
+        const SW = typeof window !== 'undefined' ? window.SuggestWhy : null;
+        if (bp && bp.ramp && SW) out += SW.block(SW.breakRamp([Object.assign({ name: ex.name }, bp)], e.unit));
+      } catch (err) {}
     }
     if (p && isWeighted(ex)) {
       const d = compareSets(vals, p, e.unit, pUnit), chips = [];
@@ -1944,7 +1970,7 @@ Power Clean (Barbell)|Other|Barbell|`;
     const ssIds = []; d.exercises.forEach(x => { if (x.ss && !ssIds.includes(x.ss)) ssIds.push(x.ss); });
     const partners = e.ss ? d.exercises.map((x, k) => ({ x, k })).filter(o => o.x.ss === e.ss) : [];
     const fc = S.opts.formCues, entry = fc ? formFor(e.exId) : null;
-    const hint = s.t !== 'w' ? progressionHint(e.exId, e.unit, prev.e) : '';
+    const hint = s.t !== 'w' ? hintHtml(e, ei, prev) : '';
     const fLabel = k => ({ w: e.unit, r: 'Reps', km: 'Km', min: 'Minutes', sec: 'Seconds' }[k]);
     const stepTxt = k => fmtN(stepFor(ex, e.unit, k), 2);
     const prog = setProgress(d.exercises);
@@ -1967,7 +1993,7 @@ Power Clean (Barbell)|Other|Barbell|`;
       '<section class="lb-gym-card' + (s.done ? ' done' : '') + '">' +
       '<div class="lb-gym-setlabel">' + esc(setLabel(e, si)) + (s.done ? ' <span class="lb-gym-ok">✓ done</span>' : '') + '</div>' +
       '<div id="lb-gym-cmp">' + gymCmpHtml(c) + '</div>' +
-      (hint && !s.done ? '<p class="lb-hint small">' + esc(hint) + '</p>' : '') +
+      (hint && !s.done ? hint : '') +
       f.map(k => { const st = stepFor(ex, e.unit, k), ph = phFor(prev, c.p, e, k); return '<div class="lb-gym-field"><span class="lb-gym-flabel">' + esc(fLabel(k)) + '</span>' +
         '<button class="lb-gym-step" data-a="gStep" data-k="' + k + '" data-d="-1" aria-label="Minus ' + stepTxt(k) + '">−' + (k === 'r' ? '' : '<small>' + stepTxt(k) + '</small>') + '</button>' +
         '<input class="lb-gym-num" inputmode="' + (k === 'r' || k === 'sec' ? 'numeric' : 'decimal') + '" data-in="cell" data-k="' + k + '" data-ei="' + ei + '" data-si="' + si + '" value="' + esc(s[k] ?? '') + '" placeholder="' + esc(ph) + '" aria-label="' + esc(fLabel(k)) + '">' +
@@ -2019,6 +2045,21 @@ Power Clean (Barbell)|Other|Barbell|`;
     const e = E.doc.exercises[E.cur[0]], last = e.sets[e.sets.length - 1];
     e.sets.push({ t: last && last.t !== 'w' ? last.t : 'n', w: '', r: '', km: '', min: '', sec: '', done: false });
     touch(); gymGo(E.cur[0], e.sets.length - 1);
+  });
+  on('hintUse', t => {
+    const e = E.doc.exercises[+t.dataset.ei]; if (!e) return;
+    const h = progressionInfo(e.exId, e.unit, prevFor(e).e); if (!h) return;
+    let repSet = h.kind === 'rep';
+    e.sets.forEach(s => {
+      if (s.t === 'w' || s.done) return;
+      if (s.w === '' || s.w == null) s.w = String(h.w);
+      if (repSet && (s.r === '' || s.r == null)) { s.r = String(h.r); repSet = false; }
+    });
+    touch(); renderEditor();
+  });
+  on('hintHide', t => {
+    const e = E.doc.exercises[+t.dataset.ei]; if (!e) return;
+    E.hideHint = Object.assign({}, E.hideHint, { [e.exId]: true }); renderEditor();
   });
   on('gUndo', () => { const c = gymCtx(); c.s.done = false; c.s.pr = []; touch(); renderEditor(); });
   on('gDone', () => {

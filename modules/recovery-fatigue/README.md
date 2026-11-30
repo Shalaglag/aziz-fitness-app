@@ -35,6 +35,7 @@ const rfOpts = { sleepMin: S.docs.prefs.main?.profile?.sleepMin, sleepTarget: S.
 html += RecoveryFatigue.checkinHtml(S.docs, { date: view.date, ...rfOpts });
 // Train, top (next to the EffortDeload nudge)
 html += RecoveryFatigue.warningsHtml(RecoveryFatigue.fatigue(S.docs, rfOpts));
+// optional 2nd arg {after: warning => html} adds host HTML inside each warning (the shell puts SuggestWhy's Ignore button there)
 // Progress, after TrendTDEE
 html += RecoveryFatigue.html(S.docs, rfOpts);
 // delegated click handler on main (data-rf, not data-recover: BudgetRecovery owns that)

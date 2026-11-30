@@ -98,6 +98,26 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       await page.close();
     });
 
+    await t.test("suggestions explain themselves: protein gap Why row, Ignore hides it for the day and leaves targets alone", async () => {
+      const { page, errors } = await openApp(browser, PHONES[0], seed);
+      const r = await page.evaluate(async () => {
+        const day = S.docs.days[TODAY], html = proteinGapHtml(day);
+        const host = document.createElement("div"); host.innerHTML = html; document.getElementById("main").appendChild(host);
+        const text = host.textContent, btn = host.querySelector("[data-sw-ignore]");
+        btn.click(); await new Promise(r => setTimeout(r, 150));
+        return { text, key: btn.dataset.swIgnore, saved: (S.docs.prefs.main || {}).suggestIgnore || {}, after: proteinGapHtml(S.docs.days[TODAY]), target: kcalTarget(TODAY), tomorrow: SuggestWhy.isIgnored(S.docs.prefs.main.suggestIgnore, btn.dataset.swIgnore, addDays(TODAY, 1)) };
+      });
+      assert.match(r.text, /Why this\?/);
+      assert.match(r.text, /\d+ food items on this day \(eaten and planned\): \d+ g protein, [\d,]+ kcal/, "names what was logged: " + r.text);
+      assert.match(r.text, /Your protein minimum is 160 g/);
+      assert.strictEqual(r.saved[r.key], await page.evaluate(() => TODAY), "ignored for today only");
+      assert.strictEqual(r.after, "", "the card is gone for the day");
+      assert.strictEqual(r.tomorrow, false, "and back tomorrow");
+      assert.strictEqual(r.target, 2000, "targets unchanged");
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
+
     await t.test("one calorie target everywhere: change it in Your numbers and no card still says 2,000", async () => {
       const seed2200 = today => { const d = seed(today); d.prefs = { main: { profile: { cutKcal: 2200 } } }; return d; };
       const { page, errors } = await openApp(browser, PHONES[0], seed2200);
@@ -645,6 +665,28 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.strictEqual(await page.evaluate(() => getComputedStyle(document.querySelector(".lb-live-body .lb-hint")).display), "block", "and it is visible");
       await page.evaluate(() => document.querySelector(".lb-live-body .lb-chk").click()); await page.waitForTimeout(150);
       assert.strictEqual((await hints()).length, h.length, "ticking a set keeps the line");
+      // F3 (Nov 30): each line has a "Why this?" row with the last session it used, and Use / Ignore.
+      const why = await page.evaluate(async () => {
+        const rows = [...document.querySelectorAll(".lb-live-body details.lb-why")];
+        const use = rows.map(d => d.querySelector('[data-a="hintUse"]')).find(b => b && b.dataset.ei !== "0");
+        const ei = use.dataset.ei, block = use.closest(".lb-exblock"), text = use.closest("details").textContent;
+        const vals = k => [...block.querySelectorAll(`.lb-setrow:not(.head) input[data-k="${k}"]`)].map(i => i.value);
+        const before = vals("w");
+        use.click(); await new Promise(r => setTimeout(r, 150));
+        const blk2 = document.querySelector(`.lb-exblock[data-ei="${ei}"]`);
+        const after = { w: [...blk2.querySelectorAll('.lb-setrow:not(.head) input[data-k="w"]')].map(i => i.value), r: [...blk2.querySelectorAll('.lb-setrow:not(.head) input[data-k="r"]')].map(i => i.value) };
+        const n = document.querySelectorAll(".lb-live-body .lb-hint").length;
+        document.querySelector(`.lb-exblock[data-ei="${ei}"] [data-a="hintHide"]`).click(); await new Promise(r => setTimeout(r, 150));
+        return { rows: rows.length, text, before, after, n, hidden: document.querySelectorAll(".lb-live-body .lb-hint").length, still: !!document.querySelector(`.lb-exblock[data-ei="${ei}"] .lb-hint`) };
+      });
+      assert.strictEqual(why.rows, h.length, "every hint has a Why row");
+      assert.match(why.text, /Last time \(.+\): 60×10/, "it names the session it used");
+      assert.match(why.text, /lowest set at 60 kg was 10 reps/);
+      assert.ok(why.before.every(v => v === ""), "sets start empty");
+      assert.ok(why.after.w.every(v => v === "60"), "Use fills the weight into empty sets: " + JSON.stringify(why.after));
+      assert.strictEqual(why.after.r.filter(v => v === "11").length, 1, "and the extra rep on one set only");
+      assert.strictEqual(why.hidden, why.n - 1, "Ignore hides only that exercise's line");
+      assert.strictEqual(why.still, false);
       // Cancel workout (Aziz, Nov 3): Gym mode and the Finish sheet offer it, it asks first, and it saves nothing.
       await page.evaluate(async () => { document.querySelector('[data-a="gymToggle"]').click(); await new Promise(r => setTimeout(r, 150)); });
       assert.ok(await page.evaluate(() => [...document.querySelectorAll('[data-a="askDiscard"]')].some(b => b.offsetParent)), "Gym mode shows Cancel workout");

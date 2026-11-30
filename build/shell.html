@@ -1483,6 +1483,7 @@ function mfOpts(){ return {today:TODAY, musclesFor:window.StrengthAnalytics?Stre
 function mrOpts(){ return {today:TODAY, ym:view.mrYm, targets:dayTargets, sessionFor:x=>sessionFor(x)?.session, units:window.StrengthAnalytics?StrengthAnalytics.unitsFrom(PROGRAM):undefined, mainLifts:MAIN_LIFTS, start:START.date}; }
 function rfOpts(){ const pr=S.docs.prefs.main?.profile||{}; return {sleepMin:+pr.sleepMin||undefined, sleepTarget:+pr.sleepTarget||undefined}; }
 function rfSafe(fn){ return safeMod("RecoveryFatigue", fn); }
+function rfVisible(res){ if(!res||!Array.isArray(res.warnings)||!window.SuggestWhy) return res; const warnings=res.warnings.filter(w=>{ const x=SuggestWhy.recovery(w); return !(x&&swIgnored(x.key)); }); return warnings.length===res.warnings.length ? res : {...res, warnings, level: warnings.length ? res.level : "low"}; }
 function mmOpts(){ const ses=sessionFor(view.date); const name=ses&&ses.session; const tpl=name&&name!=="Rest"?lbTemplateByName(name):null; return {today:TODAY, nextSession: tpl ? {name, exercises:tpl.exercises.map(e=>lbExName(e.exId))} : (name&&name!=="Rest"&&PROGRAM[name])?{name, exercises:PROGRAM[name].map(e=>e[0])}:null, library:S.docs.lb_exercises}; }
 function tcOpts(){ // Compare trends: reuse the trend line and the lift e1RM series the other Progress cards already compute
   let lifts; try{ if(window.StrengthAnalytics) lifts=StrengthAnalytics.analyze(S.docs, strengthOpts()).lifts; }catch(e){}
@@ -1680,7 +1681,7 @@ function trainSwitch(){
 function effortBits(){
   if(!window.EffortDeload) return {nudge:"",picker:""};
   const d=view.date, w=S.docs.workouts[d];
-  let nudge=""; try{ nudge=EffortDeload.nudgeHtml(EffortDeload.analyze(S.docs.workouts,{today:TODAY, dismissedAt:S.docs.prefs.main?.deloadDismissedAt})); }catch(e){}
+  let nudge=""; try{ const R=EffortDeload.analyze(S.docs.workouts,{today:TODAY, dismissedAt:S.docs.prefs.main?.deloadDismissedAt}); nudge=swInto(EffortDeload.nudgeHtml(R), swWhy(()=>SuggestWhy.deload(R))); }catch(e){}
   const has = w && w.session!=="Rest" && w.sets && Object.values(w.sets).some(a=>(a||[]).some(x=>x.w||x.r));
   const picker = has ? safe("Effort", ()=>EffortDeload.pickerHtml(d, w.effort)) : "";
   return {nudge, picker};
@@ -1690,7 +1691,7 @@ function vTrain(){
   const cardio = (ses && ses.session==="Rest") ? "" : shortCardioMin(view.date)===0 ? `<div class="card"><h3>Cardio</h3><p class="muted">Skipped today: the short session uses the time for lifting. <button class="btn ghost small" data-act="ssclear">Back to the full session</button></p></div>` : cdSafe(()=>`<div id="cdoHost">${Cardio.cardHTML(view.date, cdDocsDay(view.date), cardioOpts)}</div>`);
   const run = safeMod("RunTracker",()=>RunTracker.cardHTML(view.date, S.docs));
   const feel = window.MuscleFeedback ? safe("Muscle feedback", ()=>MuscleFeedback.cardHtml(S.docs.workouts[view.date], view.date, mfOpts())) : "";
-  const warn = rfSafe(()=>RecoveryFatigue.warningsHtml(RecoveryFatigue.fatigue(S.docs, rfOpts())));
+  const warn = rfSafe(()=>RecoveryFatigue.warningsHtml(rfVisible(RecoveryFatigue.fatigue(S.docs, rfOpts())), {after:w=>{ const x=window.SuggestWhy&&SuggestWhy.recovery(w); return x ? `<div class="sw-row">${SuggestWhy.ignoreBtn(x.key, 7, "Ignore for a week")}</div>` : ""; }}));
   // Full logger: Travel workout and Short on time live in folds here; the choice is applied when the matching template starts (lbAdaptStart).
   const wkDoc=S.docs.workouts[view.date], planSes = ses && ses.session!=="Rest" && PROGRAM[ses.session] ? ses.session : null;
   const twOn = planSes && window.TravelWorkout ? TravelWorkout.active(wkDoc) : null, ssOn = planSes && window.ShortSession ? ShortSession.active(wkDoc) : null;
@@ -1789,7 +1790,9 @@ const brStep = (name,unit) => unit==="lb" ? 5 : /\bDB\b|Dumbbell/i.test(name) ? 
 function brPlan(name,unit){ try{ return window.BreakRamp ? BreakRamp.plan(BreakRamp.fromShell(S.docs.workouts, name).filter(h=>h.date<view.date), {today:view.date, step:brStep(name,unit)}) : null; }catch(e){ return null; } }
 function brCard(rows){ if(!window.BreakRamp) return ""; try{
   return ["kg","lb"].map(u=>{ const names=rows.filter(r=>r.unit===u).map(r=>r.name); if(!names.length) return "";
-    const lifts=names.map(n=>({name:n, ...brPlan(n,u)})).filter(l=>l.ramp); return lifts.length ? BreakRamp.cardHtml({lifts, count:lifts.length}, u) : ""; }).join("");
+    const lifts=names.map(n=>({name:n, ...brPlan(n,u)})).filter(l=>l.ramp); if(!lifts.length) return "";
+    const x=window.SuggestWhy?SuggestWhy.breakRamp(lifts,u):null, key=x?"ramp:"+view.date+":"+x.key:null; if(swIgnored(key)) return "";
+    return swInto(BreakRamp.cardHtml({lifts, count:lifts.length}, u), swWhy(()=>x, ()=>SuggestWhy.ignoreBtn(key, 1, "Ignore today"))); }).join("");
 }catch(e){ return ""; } }
 // Last earlier day with sets for this exercise (the PREVIOUS column, like Strong)
 function prevSets(name, d){ const w=Object.values(S.docs.workouts).filter(x=>x&&x.date<d&&x.sets&&x.sets[name]&&x.sets[name].some(s=>s.w||s.r)).sort((a,b)=>a.date<b.date?1:-1)[0]; return w ? {date:w.date, sets:w.sets[name].filter(s=>s.w||s.r)} : null; }
@@ -2130,7 +2133,7 @@ function vProgress(){
   if(pt==="day") body = ddDay(view.date);
   else if(pt==="weight") body = weightHero()
     + fold("trend","Trend weight and burn","", safeMod("TrendTDEE", ()=>TrendTDEE.html(S.docs, tdeeOpts())))
-    + (cutTools() ? fold("db","Diet break","", safeMod("DietBreak",()=>DietBreak.html(dbDocs(), dbState(), {today:TODAY, profile:dbProfile()})))
+    + (cutTools() ? fold("db","Diet break","", safeMod("DietBreak",()=>DietBreak.html(dbDocs(), dbState(), {today:TODAY, profile:dbProfile()})+swWhy(()=>SuggestWhy.dietBreak(DietBreak.build(dbDocs(), dbState(), {today:TODAY, profile:dbProfile()})))))
     + fold("rd","Reverse diet","After the goal", safeMod("ReverseDiet",()=>ReverseDiet.html(dbDocs(), rdState(), rdOpts()))) : "")
     + fold("hm","Health markers","", safeMod("HealthMarkers",()=>HealthMarkers.html(S.docs, Object.assign({today:TODAY, date:view.date}, hmOpts))));
   else if(pt==="lifts") body = safeMod("StrengthAnalytics",()=>StrengthAnalytics.html(S.docs, strengthOpts()))
@@ -2148,7 +2151,7 @@ function vProgress(){
     + fold("runp","Runs","", safeMod("RunTracker",()=>RunTracker.progressHTML(S.docs, {today:TODAY})))
     + fold("rfp","Recovery and fatigue","", rfSafe(()=>RecoveryFatigue.html(S.docs, rfOpts())));
   else if(pt==="food") body = caloriesEatenCard();
-  else body = safeMod("PlanCheck",()=>PlanCheck.html(planCheck()))
+  else body = safeMod("PlanCheck",()=>{ const R=planCheck(); return swInto(PlanCheck.html(R), swWhy(()=>SuggestWhy.planCheck(R))); })
     + planPhases()
     + coachSafe(()=>Coach.insightsHtml(S.docs, {...co, seen:S.docs.prefs.main?.coachSeen||{}}))
     + coachSafe(()=>Coach.reviewHtml(S.docs, co))
@@ -2373,6 +2376,7 @@ main.addEventListener("click",e=>{
   if(window.RunTracker && e.target.closest("[data-run]")){ try{ if(RunTracker.handle(e.target, rtCtx())) return; }catch(err){ toast("Run: "+err.message); return; } }
   if(window.Cardio && e.target.closest("[data-cardio]")){ try{ if(Cardio.handle(e.target, {docs:cdDocs(), date:view.date, toast, weightKg:latestKg(), put:(c,id,doc)=>{ cardioOpts={}; put(c,id,doc); }, rerender:o=>{ cardioOpts=o||{}; render(); }})) return; }catch(err){ toast("Cardio: "+err.message); return; } }
   if(window.LiftGoals && e.target.closest("[data-lg]")){ const r=LiftGoals.handle(e.target, {state:lgState(), today:TODAY}); if(r){ if(JSON.stringify(r.state)!==JSON.stringify(lgState())) put("prefs","liftGoals", r.state); if(r.toast) toast(r.toast); } return; }
+  const swb=window.SuggestWhy && e.target.closest("[data-sw-ignore]"); if(swb){ const st=SuggestWhy.handle(swb, swState(), TODAY); if(st){ const p=Object.assign({},clone(S.docs.prefs.main)); p.suggestIgnore=st; put("prefs","main",p); toast("Ignored. Your targets are unchanged."); } return; }
   const rfw=window.RecoveryFatigue && e.target.closest("[data-rf]") ? RecoveryFatigue.handle(e.target, S.docs, view.date) : null;
   if(rfw){ put(rfw.collection, rfw.id, rfw.doc, {quiet:true}); render(); return; }
   const mfw=window.MuscleFeedback && e.target.closest("[data-mf]") ? MuscleFeedback.handle(e.target, S.docs, view.date) : null;
@@ -2618,6 +2622,12 @@ function ramadanCard(d){
     if(Ramadan.dayOf(d, cfg)<=0) return "";
     return Ramadan.html(d,{dayType:pickerDayType(d), train:pr.ramadanTrain||"after-iftar", cfg, targets:dayTargets(d)}); }catch(e){ return ""; }
 }
+/* SuggestWhy: "Why this?" under the suggestions the modules already make (no new rules, no AI). Ignore state: prefs/main.suggestIgnore */
+function swState(){ return S.docs.prefs.main?.suggestIgnore || {}; }
+function swIgnored(key){ try{ return !!(window.SuggestWhy && key && SuggestWhy.isIgnored(swState(), key, TODAY)); }catch(e){ return false; } }
+function swWhy(fn, buttons){ try{ if(!window.SuggestWhy) return ""; const x=fn(); return x ? SuggestWhy.block(x, {buttons: typeof buttons==="function" ? buttons(x) : buttons}) : ""; }catch(e){ return ""; } }
+// Put the Why row inside a card, just before its closing tag.
+function swInto(card, why){ if(!card||!why) return card||""; const m=card.match(/<\/(div|section)>\s*$/); return m ? card.slice(0, m.index)+why+card.slice(m.index) : card+why; }
 function trendSeries(){ try{ return window.TrendTDEE ? TrendTDEE.series(S.docs.weights,{today:TODAY}) : undefined; }catch(e){ return undefined; } }
 function mgBadge(it, kind, date){ try{ return window.MealGrade ? MealGrade.badge(MealGrade.gradeItem(it,{kind, targets:dayTargets(date||view.date)||{kcal:kcalTarget(date||view.date), pMin:TARGET.pMin, pMax:TARGET.pMax, fMin:TARGET.fMin, fMax:TARGET.fMax, cMin:TARGET.cMin, cMax:TARGET.cMax}}),{small:true}) : ""; }catch(e){ return ""; } }
 function mgDay(day){ try{ if(!window.MealGrade || !day.food.length) return ""; const all=day.food.every(i=>i.eaten); const T=dayTargets(day.date||view.date)||{kcal:kcalTarget(day.date||view.date), pMin:TARGET.pMin, pMax:TARGET.pMax, fMin:TARGET.fMin, fMax:TARGET.fMax, cMin:TARGET.cMin, cMax:TARGET.cMax}; return MealGrade.dayBadge(MealGrade.gradeDay(day.food,{targets:T, basis: all?"eaten":"plan"})); }catch(e){ return ""; } }
@@ -2626,7 +2636,9 @@ function proteinGapHtml(day){
   if(day.food.filter(i=>/Meal/.test(i.slot)).length<2) return "";
   const r=proteinGapRes(day); if(!r || r.status==="met") return "";
   const can = r.best && r.best.items && r.best.items.length;
-  return `<div class="note info" style="display:flex;flex-direction:column;gap:6px"><span>${esc(ProteinGap.summary(r))}</span>${can?`<div><button class="btn small" data-act="pgadd">Add to this day</button></div>`:""}</div>`;
+  const x = window.SuggestWhy ? SuggestWhy.protein(r, {date:day.date||view.date, proteinMin:TARGET.pMin, items:day.food.length}) : null;
+  if(x && swIgnored(x.key)) return "";
+  return `<div class="note info" style="display:flex;flex-direction:column;gap:6px"><span>${esc(ProteinGap.summary(r))}</span>${can?`<div><button class="btn small" data-act="pgadd">Add to this day</button></div>`:""}${swWhy(()=>x, ()=>(can?`<button type="button" class="sw-btn" data-act="pgadd">Add to this day</button>`:"")+SuggestWhy.ignoreBtn(x.key, 1, "Ignore today"))}</div>`;
 }
 // The Mizan service's BASE address (AI settings or cloud-config), without a pasted /v1/… suffix.
 // One door to the Mizan service's /v1/read for every image/description reader (menu, plate, label, describe).
@@ -2744,7 +2756,7 @@ async function syncPhotos(){
 function recoveryCard(d){
   if(!window.BudgetRecovery) return "";
   if(!(d<TODAY || (d===TODAY && new Date().getHours()>=18))) return "";
-  try{ return BudgetRecovery.cardHtml(BudgetRecovery.plan(d, S.docs.days)); }catch(e){ return ""; }
+  try{ const P=BudgetRecovery.plan(d, S.docs.days); return swInto(BudgetRecovery.cardHtml(P), swWhy(()=>SuggestWhy.budget(P, {floor:BudgetRecovery.FLOOR}))); }catch(e){ return ""; }
 }
 function applyStepsText(text){
   let rows=[]; try{ rows=Steps.parseSteps(text); }catch(e){}
@@ -2833,7 +2845,7 @@ window.addEventListener("lb:rest-adjust",e=>{ if(tInt) quickRestAdjust(+((e.deta
 
 try{ const st=document.createElement("style"); st.textContent=WeeklyReport.css; document.head.appendChild(st); }catch(e){}
 try{ const st2=document.createElement("style"); st2.textContent=EffortDeload.css+(window.BarcodeFood&&BarcodeFood.CSS?BarcodeFood.CSS:"")+(window.LabelScan&&LabelScan.CSS?LabelScan.CSS:"")+(window.FoodSearch&&FoodSearch.CSS?FoodSearch.CSS:"")+(window.Recipes&&Recipes.CSS?Recipes.CSS:""); document.head.appendChild(st2); }catch(e){}
-["MealGrade","BudgetRecovery","DailyScore","GoalDate","Ramadan","TrendTDEE","DietBreak","ReverseDiet","DailyDashboard","SuppDrinks","RecoveryFatigue","Coach","Cardio","RunTracker","StrengthAnalytics","MonthlyRecap","LiftGoals","HealthMarkers","MuscleMap","StrengthScore","MuscleFeedback","CalorieCycling","TrendCompare","TravelWorkout","ShortSession","CalendarReminders","BreakRamp","GoalSetup","PlanCheck","Milestones","ProgramChooser"].forEach(k=>{ try{ if(window[k]&&window[k].css){ const el=document.createElement("style"); el.textContent=window[k].css; document.head.appendChild(el); } }catch(e){} });
+["MealGrade","BudgetRecovery","DailyScore","GoalDate","Ramadan","TrendTDEE","DietBreak","ReverseDiet","DailyDashboard","SuppDrinks","RecoveryFatigue","Coach","Cardio","RunTracker","StrengthAnalytics","MonthlyRecap","LiftGoals","HealthMarkers","MuscleMap","StrengthScore","MuscleFeedback","CalorieCycling","TrendCompare","TravelWorkout","ShortSession","CalendarReminders","BreakRamp","GoalSetup","PlanCheck","Milestones","ProgramChooser","SuggestWhy"].forEach(k=>{ try{ if(window[k]&&window[k].css){ const el=document.createElement("style"); el.textContent=window[k].css; document.head.appendChild(el); } }catch(e){} });
 try{
   const st=document.createElement("style"); st.textContent=PhotoFood.css; document.head.appendChild(st);
   if(window.Coach) Coach.bind(document, { getDocs:()=>S.docs, render, today:()=>TODAY, targets:()=>APPT, rules:()=>({floor:KCAL_FLOOR}), kcalTarget, plan:()=>S.docs.prefs.main?.goalSetup||null,
