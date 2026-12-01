@@ -459,7 +459,9 @@ Power Clean (Barbell)|Other|Barbell|`;
     unit: 'kg', restCompound: 150, restIso: 90, sound: true, vibrate: true, wake: true, rpe: false, rir: false, gym: false,
     restStyle: 'bar', restSound: 'restDone', restNotify: 'big', countBuzz: true, setSound: 'check',
     bar: 20, barLb: 45, platesKg: [25, 20, 15, 10, 5, 2.5, 1.25], platesLb: [45, 35, 25, 10, 5, 2.5],
-    rotOverride: null, seeded: false
+    rotOverride: null, seeded: false,
+    // Replace chooser: lifts the person never wants suggested (kept until they undo it) and lifts busy today.
+    subsHidden: [], subsBusy: null
   };
 
   // ---------- Utilities ----------
@@ -919,11 +921,14 @@ Power Clean (Barbell)|Other|Barbell|`;
   function closeAllSheets() { while (sheets.length) { const sh = sheets.pop(); sh.el.remove(); } }
   on('closeSheet', () => closeSheet());
   let toastT;
-  function toast(msg) {
+  // toast(msg) or toast(msg, {label, fn}): the second form adds a button (e.g. Undo) and stays up longer.
+  function toast(msg, act) {
     if (!overlay) return;
     let t = overlay.querySelector('.lb-toast');
     if (!t) { t = document.createElement('div'); t.className = 'lb-toast'; t.setAttribute('role', 'status'); overlay.appendChild(t); }
-    t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600);
+    t.textContent = msg; t.classList.toggle('act', !!act);
+    if (act) { const b = document.createElement('button'); b.type = 'button'; b.className = 'lb-toast-btn'; b.textContent = act.label; b.onclick = () => { t.classList.remove('show'); act.fn(); }; t.appendChild(b); }
+    t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), act ? 6000 : 2600);
   }
 
   // ---------- Audio / wake lock ----------
@@ -2355,7 +2360,8 @@ Power Clean (Barbell)|Other|Barbell|`;
   on('exDown', t => { moveEx(+t.dataset.ei, 1); closeSheet(); touch(); renderEditor(); });
   on('exRemove', t => { E.doc.exercises.splice(+t.dataset.ei, 1); closeSheet(); touch(); renderEditor(); });
   // Replace exercise: a chooser, nothing changes until a pick is confirmed with Replace (Close = no change).
-  on('exReplace', t => { const i = +t.dataset.ei, from = E.doc.exercises[i].exId; closeSheet(); openPicker(ids => { const e = E.doc.exercises[i]; replaceInDoc(e, ids[0]); touch(); renderEditor(); toast('Replaced with ' + getEx(ids[0]).name + (replaceScope(E.mode).short ? ' · ' + replaceScope(E.mode).short : '')); }, true, { ei: i, from }); });
+  on('exReplace', t => { const i = +t.dataset.ei, from = E.doc.exercises[i].exId; closeSheet(); openPicker(ids => { const e = E.doc.exercises[i], was = clone(e), doc = E.doc; replaceInDoc(e, ids[0]); touch(); renderEditor();
+    toast('Replaced with ' + getEx(ids[0]).name + (replaceScope(E.mode).short ? ' · ' + replaceScope(E.mode).short : ''), { label: 'Undo', fn: () => { if (!E || E.doc !== doc) return; doc.exercises[i] = was; touch(); renderEditor(); toast('Back to ' + getEx(was.exId).name); } }); }, true, { ei: i, from }); });
   // Swap the exercise in one row. Reps stay as targets; weights are cleared because they do not carry over
   // between lifts or equipment (the new lift's own last numbers show as hints). Sets/history elsewhere untouched.
   function replaceInDoc(e, id) {
@@ -2378,17 +2384,31 @@ Power Clean (Barbell)|Other|Barbell|`;
     const v = f[0] === 'w' ? (s.w !== '' && s.w != null ? fmtN(num(s.w), 1) + ' ' + h.e.unit + ' × ' + (s.r || '?') : '') : f[0] === 'r' ? (s.r ? s.r + ' reps' : '') : f[0] === 'sec' ? (s.sec ? s.sec + ' s' : '') : (s.min ? s.min + ' min' : '');
     return v ? 'Your last: ' + v + ' · ' + relDay(h.w.start) : '';
   }
+  // "Busy today" hides a lift from suggestions for today only; "Don't suggest" until undone. Both stay pickable below.
+  const subsBusyToday = () => { const b = S.settings.subsBusy; return b && b.date === isoDate(Date.now()) ? b.names || [] : []; };
+  function setSubsPref(kind, name, on) {
+    if (kind === 'busy') { const cur = subsBusyToday().filter(n => n !== name); if (on) cur.push(name); noteSetting('subsBusy', cur.length ? { date: isoDate(Date.now()), names: cur } : null); }
+    else { const cur = (S.settings.subsHidden || []).filter(n => n !== name); if (on) cur.push(name); noteSetting('subsHidden', cur); }
+  }
   function suggestHtml(ctx) {
     const SUBS = global.ExerciseSubs; if (!SUBS || !ctx || !ctx.from) return '';
     const fromEx = getEx(ctx.from), others = E && E.doc ? E.doc.exercises.filter((x, k) => k !== ctx.ei).map(x => getEx(x.exId).name) : [];
-    const r = SUBS.suggest(fromEx.name, { exclude: others, known: allExercises().filter(x => sessions(x.id).length).map(x => x.name), available: n => !!LIB[slug(n)] });
+    const busy = subsBusyToday(), hidden = S.settings.subsHidden || [];
+    const r = SUBS.suggest(fromEx.name, { exclude: others.concat(busy, hidden), known: allExercises().filter(x => sessions(x.id).length).map(x => x.name), available: n => !!LIB[slug(n)] });
     const picked = topSheet() ? topSheet().o.picked : [];
+    const chips = (list, kind, label) => list.length ? '<p class="lb-muted small lb-sugg-off">' + label + ' ' + list.map(n => '<button class="lb-chipx" data-a="subUndo" data-k="' + kind + '" data-n="' + esc(n) + '" aria-label="Suggest ' + esc(n) + ' again">' + esc(n) + ' ✕</button>').join(' ') + '</p>' : '';
     return '<section class="lb-sugg" aria-label="Suggested by Mizan"><div class="lb-eyebrow">Suggested by Mizan</div>' +
       r.items.map(x => { const id = slug(x.name), ex = getEx(id), last = lastLine(id);
-        return '<button class="lb-exrow lb-sugrow' + (picked.includes(id) ? ' picked' : '') + '" data-a="pickToggle" data-id="' + id + '">' + exThumb(ex) + '<span class="lb-exname"><b>' + esc(ex.name) + '</b><small class="lb-why">' + esc(x.why) + '</small>' + (last ? '<small>' + esc(last) + '</small>' : '') + '</span></button>'; }).join('') +
+        return '<div class="lb-sugitem"><button class="lb-exrow lb-sugrow' + (picked.includes(id) ? ' picked' : '') + '" data-a="pickToggle" data-id="' + id + '">' + exThumb(ex) + '<span class="lb-exname"><b>' + esc(ex.name) + '</b>' + (x.relation === 'related' ? '<small class="lb-trade">Different movement, same focus</small>' : '') + '<small class="lb-why">' + esc(x.why) + '</small>' + (last ? '<small>' + esc(last) + '</small>' : '') + '</span></button>' +
+          '<div class="lb-sugacts"><button class="lb-link small" data-a="subBusy" data-n="' + esc(x.name) + '">Busy today</button><button class="lb-link small" data-a="subHide" data-n="' + esc(x.name) + '">Don\'t suggest</button></div></div>'; }).join('') +
       (r.gap ? '<p class="lb-muted small lb-sugg-gap">' + esc(r.gap) + '</p>' : '') +
+      chips(busy, 'busy', 'Busy today:') + chips(hidden, 'hide', 'Not suggested:') +
       '</section><div class="lb-eyebrow lb-sugg-all">All exercises</div>';
   }
+  function rerenderPicker() { const sh = topSheet(); if (sh && sh.o.picker) { const y = sh.el.querySelector('.lb-sheet-body') && sh.el.querySelector('.lb-sheet-body').scrollTop; sh.render(); const b = sh.el.querySelector('.lb-sheet-body'); if (b && y) b.scrollTop = y; } }
+  on('subBusy', t => { const n = t.dataset.n; setSubsPref('busy', n, true); rerenderPicker(); toast(n + ' is busy today: not suggested until tomorrow', { label: 'Undo', fn: () => { setSubsPref('busy', n, false); rerenderPicker(); } }); });
+  on('subHide', t => { const n = t.dataset.n; setSubsPref('hide', n, true); rerenderPicker(); toast(n + ' won\'t be suggested again. It stays in the full list', { label: 'Undo', fn: () => { setSubsPref('hide', n, false); rerenderPicker(); } }); });
+  on('subUndo', t => { setSubsPref(t.dataset.k === 'busy' ? 'busy' : 'hide', t.dataset.n, false); rerenderPicker(); });
   on('addEx', () => openPicker(ids => { ids.forEach(id => E.doc.exercises.push({ exId: id, unit: defUnit(id), notes: '', sets: [0, 1, 2].slice(0, getEx(id).cat === 'Cardio' ? 1 : 3).map(() => ({ t: 'n', w: '', r: '', km: '', min: '', sec: '', done: false })) })); touch(); renderEditor(); setTimeout(() => { const b = liveEl.querySelector('.lb-live-body'); b.scrollTop = b.scrollHeight; }, 30); }));
   function openPicker(done, single, ctx) {
     exFilter.q = '';
@@ -3057,6 +3077,13 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-sugrow .lb-exname small{display:block;white-space:normal;line-height:1.3}
 .lb-sugrow .lb-why{color:var(--lb-ink);opacity:.8}
 .lb-sugg-gap{margin:6px 0 10px}
+.lb-sugitem{border-bottom:1px solid var(--lb-line)} .lb-sugitem:last-of-type{border-bottom:0}
+.lb-sugitem .lb-exrow{border-bottom:0}
+.lb-sugacts{display:flex;gap:16px;justify-content:flex-end;padding:0 4px 6px}
+.lb-sugacts .lb-link{min-height:32px;color:var(--lb-muted)}
+.lb-trade{color:var(--lb-warn)!important;font-weight:700}
+.lb-sugg-off{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.lb-chipx{border:1px solid var(--lb-line);background:var(--lb-surface);color:var(--lb-ink);border-radius:999px;padding:4px 10px;font:inherit;font-size:.8rem;cursor:pointer;min-height:32px}
 .lb-gym-pr{background:var(--lb-good);color:#fff;border-radius:12px;padding:12px 14px;font-weight:800;text-align:center;animation:lb-pop .35s ease-out}.pr-celebrate b{display:block;font-size:1rem}.pr-celebrate-lines{display:block;margin-top:4px;font-weight:600;font-size:.88rem;opacity:.95}.pr-celebrate-lines>span{display:block}.pr-celebrate small{opacity:.8;font-weight:500}
 @keyframes lb-pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}
 .lb-live.gym .lb-rest:not(.full){padding-top:12px}
@@ -3072,6 +3099,8 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-prlist{list-style:none;padding:0;margin:0} .lb-prlist li{padding:6px 0;border-bottom:1px solid var(--lb-line)}
 .lb-toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);background:var(--lb-ink);color:var(--lb-surface);padding:10px 16px;border-radius:999px;font-weight:600;font-size:.9rem;opacity:0;transition:opacity .2s,transform .2s;z-index:40;max-width:calc(100% - 32px);text-align:center;pointer-events:none}
 .lb-toast.show{opacity:1;transform:translate(-50%,0)}
+.lb-toast.act.show{pointer-events:auto;display:flex;align-items:center;gap:12px;text-align:left}
+.lb-toast-btn{border:0;background:none;color:var(--lb-accent);font:inherit;font-weight:800;padding:4px 2px;cursor:pointer;white-space:nowrap}
 .lb [hidden],.lb-overlay [hidden],.lb-overlay[hidden]{display:none!important}
 html.lb-noscroll,html.lb-noscroll body{overflow:hidden}
 @media (prefers-reduced-motion:reduce){.lb *,.lb-overlay *{transition:none!important;animation:none!important}}
@@ -3113,7 +3142,7 @@ html.lb-noscroll,html.lb-noscroll body{overflow:hidden}
   const api = { mount, refresh, saveStatus, retrySaves, importStrong, parseStrong, buildProgram, toShellRecord, applyVoice, settings, setSettings, previewRest, restStyles: REST_STYLES, restNotifyLooks: REST_NOTIFY, workoutInfo, library: LIB, rotation: ROTATION, mainLifts: MAIN_LIFTS, show(k) { tab = k; renderMain(); },
     parseRest, setRestOf, fillRemaining, pickPrev, planNext, freshStart, journalStore, sortTpls,
     mergeSettings, gym: { setProgress, gymOrder, nextPending, nextExIndex, resumePoint, restAfter, compareSets, weightStep, bumpVal, snapStep, stepWeight, warmSets, loadableUp, adjustRest },
-    swipe: { swipeDecision }, reorder: { dropIndex, moveItem }, replace: { replaceInDoc, replaceScope, suggestHtml } };
+    swipe: { swipeDecision }, reorder: { dropIndex, moveItem }, replace: { replaceInDoc, replaceScope, suggestHtml, setSubsPref, subsBusyToday } };
   global.WorkoutLogger = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 

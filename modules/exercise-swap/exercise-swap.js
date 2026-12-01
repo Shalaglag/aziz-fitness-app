@@ -254,7 +254,7 @@ Hanging Leg Raise|Core|Reps only|Hanging Leg Raise|`;
       const libName = (self && self.lib) || name, exclude = (o.exclude || []).map(n => (lookup(n) && lookup(n).lib) || n);
       SUBS.suggest(libName, { exclude, hurt: n => !!hurtInfo(state, n), known: [] }).items.forEach(x => {
         const e = lookup(x.name) || { name: x.name, muscle: self ? self.muscle : '', equip: x.eq, lib: x.name, plan: false };
-        const before = list.length; push(e, 'Suggested by Mizan'); if (list.length > before) list[list.length - 1].reason = x.why;
+        const before = list.length; push(e, 'Suggested by Mizan'); if (list.length > before) list[list.length - 1].reason = (x.relation === 'related' ? 'Different movement, same focus. ' : '') + x.why;
       });
     }
     (SWAPS[canonical(name)] || []).forEach((n, i) => { const e = lookup(n); if (e) push(e, i === 0 ? 'Best match' : 'Backup ' + i); });
