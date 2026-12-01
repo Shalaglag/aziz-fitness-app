@@ -97,3 +97,27 @@ test('replacing in the logger clears weights, keeps reps, and labels the scope',
   assert(/saved template/.test(R.replaceScope('template').line) && /already logged stay/.test(R.replaceScope('template').line));
   assert(/past workout only/.test(R.replaceScope('edit').line));
 });
+
+test('a pick that changes the movement is marked as a trade-off, not like-for-like', () => {
+  const r = S.suggest('Romanian Deadlift (Barbell)').items;
+  assert(r.every(x => x.relation === 'related'));
+  const o = X.options('Romanian Deadlift (Barbell)');
+  assert(/^Different movement, same focus\./.test(o[0].reason), o[0].reason);
+  assert(!/^Different movement/.test(X.options('Bench Press (Barbell)')[0].reason));
+});
+
+test('busy today and "don\'t suggest" hide a pick, keep it in the full list, and can be undone', () => {
+  const R = globalThis.WorkoutLogger.replace;
+  R.setSubsPref('busy', 'Bench Press (Smith Machine)', true);
+  R.setSubsPref('hide', 'Chest Press (Machine)', true);
+  assert.deepStrictEqual(R.subsBusyToday(), ['Bench Press (Smith Machine)']);
+  const s = globalThis.WorkoutLogger.settings();
+  assert.deepStrictEqual(s.subsHidden, ['Chest Press (Machine)']);
+  assert.strictEqual(s.subsBusy.date.length, 10, 'busy is dated, so it lapses tomorrow');
+  const top = S.suggest('Bench Press (Barbell)', { exclude: R.subsBusyToday().concat(s.subsHidden) }).items.map(x => x.name);
+  assert(!top.includes('Bench Press (Smith Machine)') && !top.includes('Chest Press (Machine)') && top.length === 3, top.join());
+  R.setSubsPref('busy', 'Bench Press (Smith Machine)', false);
+  R.setSubsPref('hide', 'Chest Press (Machine)', false);
+  assert.deepStrictEqual(R.subsBusyToday(), []);
+  assert.deepStrictEqual(globalThis.WorkoutLogger.settings().subsHidden, []);
+});

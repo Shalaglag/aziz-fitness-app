@@ -1141,6 +1141,17 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.ok(a.all > 300, "the full list stays below the suggestions: " + a.all);
       assert.ok(a.wide <= 1, "no sideways scroll");
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+      // Busy today hides the Smith bench from the picks (another fills in) and shows an undo chip; the chip brings it back.
+      const busy = await page.evaluate(async () => {
+        const sh = () => [...document.querySelectorAll(".lb-sheet")].pop(), ids = () => [...sh().querySelectorAll(".lb-sugrow")].map(r => r.dataset.id);
+        sh().querySelector('.lb-sugacts [data-a="subBusy"]').click(); await new Promise(r => setTimeout(r, 120));
+        const after = ids(), chip = sh().querySelector('.lb-chipx[data-k="busy"]'), inList = !!sh().querySelector('#lb-picklist [data-id="bench-press-smith-machine"]');
+        chip.click(); await new Promise(r => setTimeout(r, 120));
+        return { after, chip: !!chip, inList, back: ids(), saved: WorkoutLogger.settings().subsBusy };
+      });
+      assert.ok(!busy.after.includes("bench-press-smith-machine") && busy.after.length === 3, JSON.stringify(busy.after));
+      assert.ok(busy.chip && busy.inList, "busy lift keeps an undo chip and stays in the full list");
+      assert.strictEqual(busy.back[0], "bench-press-smith-machine"); assert.strictEqual(busy.saved, null);
       // Close = no change.
       await page.evaluate(() => [...document.querySelectorAll('.lb-sheet [data-a="closeSheet"]')].pop().click()); await page.waitForTimeout(150);
       const before = await page.evaluate(() => JSON.parse(localStorage.getItem("lb_active") || "null"));
@@ -1158,6 +1169,9 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.ok(after.picked >= 1, "the pick is highlighted before it is applied");
       assert.strictEqual(after.ex0, "bench-press-dumbbell");
       assert.ok(after.w.every(w => w === ""), "weights do not carry over: " + JSON.stringify(after.w));
+      // Undo on the toast puts the original lift and its numbers back.
+      const undone = await page.evaluate(async () => { document.querySelector(".lb-toast-btn").click(); await new Promise(r => setTimeout(r, 250)); const a = JSON.parse(localStorage.getItem("lb_active")); return a.exercises[0].exId; });
+      assert.strictEqual(undone, "bench-press-barbell");
       assert.deepStrictEqual(errors, []);
       await page.close();
     });
