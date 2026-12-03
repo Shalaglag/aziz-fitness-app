@@ -1313,6 +1313,7 @@ function render(){
   applyAccent(currentAccent());
   if(S.mode!=="loading"){ applyTheme(S.docs.prefs.main?.theme); applyNav(S.docs.prefs.main?.nav); if(S.docs.prefs.main?.uiScale!=null) applyScale(S.docs.prefs.main.uiScale); if(S.docs.prefs.main?.iconScale!=null) applyIcons(S.docs.prefs.main.iconScale); if(S.docs.prefs.main?.tapAnim) applyTap(S.docs.prefs.main.tapAnim); }
   if(window.AndroidShell && AndroidShell.visit) AndroidShell.visit(view.tab, window.scrollY);
+  if(window.WeighInRemind) safeMod("WeighInRemind",()=>WeighInRemind.onRender());
   document.querySelectorAll("#tabs button, #bottomNav button").forEach(b=>b.setAttribute("aria-current", b.dataset.tab===view.tab?"page":"false"));
   document.getElementById("dateLabel").textContent = fmt(view.date) + (view.date===TODAY?" · today":"");
   document.getElementById("goToday").hidden = view.date===TODAY;
@@ -2364,6 +2365,7 @@ function vSettings(){
   ${yourNumbersCard()}
   ${fold("fprefs2","Food preferences","Likes, never-pick", foodPrefsHtml())}
   ${cat("Reminders")}
+  ${window.WeighInRemind?safeMod("WeighInRemind",()=>WeighInRemind.html()):""}
   ${fold("rem","Phone calendar reminders","Workouts, meals, weigh-in", safeMod("CalendarReminders",()=>CalendarReminders.html(S.docs.prefs.main||{}, crCtx())))}
   ${cat("Connections")}
   ${window.AppUpdate?safe("app updates",()=>AppUpdate.cardHTML()):""}
@@ -2384,6 +2386,8 @@ function vSettings(){
 // In-app updates (modules/app-update): Settings card + Today banner; reads the public releases repo (no key), private release with a key as a fallback.
 if(window.AppUpdate){ try{ const st=document.createElement("style"); st.textContent=AppUpdate.css; document.head.appendChild(st); AppUpdate.bind({ render, toast }); }catch(e){} }
 if(window.AndroidShell) AndroidShell.init({ isHome:()=>view.tab==="today", setTab:(t,y)=>{ view.tab=t; try{localStorage.setItem("aziz-cut-tab",t)}catch(_){} render(); window.scrollTo(0,y||0); }, goHome:()=>{ view.tab="today"; try{localStorage.setItem("aziz-cut-tab","today")}catch(_){} render(); window.scrollTo(0,0); } });
+// Opt-in weigh-in reminders (modules/weigh-in-remind): OFF by default; no native call or permission prompt until switched on in Settings.
+if(window.WeighInRemind){ try{ const st=document.createElement("style"); st.textContent=WeighInRemind.css; document.head.appendChild(st); WeighInRemind.init({ weights:()=>S.docs.weights, put, remove, toast, render, today:()=>TODAY, ready:()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("weights")), defaultUnit:()=>{ try{ return window.WorkoutLogger&&WorkoutLogger.settings ? WorkoutLogger.settings().unit : "kg"; }catch(e){ return "kg"; } } }); }catch(e){} }
 if(window.RunTracker && RunTracker.recover) RunTracker.recover(rtCtx()).catch(()=>{}); // Android: a run the GPS service kept recording while the app was closed
 if(window.MusicControl){ MusicControl.init({ get:()=>S.docs.prefs.main?.music||null, set:m=>{ const p=clone(S.docs.prefs.main||{}); p.music=m; put("prefs","main",p,{quiet:true}); }, toast }); MusicControl.bind(document); window.addEventListener("mc:settings",()=>{ view.tab="settings"; render(); setTimeout(()=>{ const el=document.getElementById("musicUrl"); if(el){ el.scrollIntoView({block:"center"}); el.focus(); } },50); }); }
 function openDrawer(on){ const d=document.getElementById("drawer"); clearTimeout(d._closeT);
