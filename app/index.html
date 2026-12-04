@@ -66027,7 +66027,7 @@ function vFood(){
   const d=view.date, day=getDay(d), type=dayType(d), ses=sessionFor(d), look=foodLook();
   const training = type!=="friday" && !(ses && ses.session==="Rest");
   const meals = day.food.filter(i=>/Meal/.test(i.slot)), mealP=sum(meals).p;
-  const slots = FOOD_SLOTS.filter(s=>s!=="Breakfast" || type==="saturday" || day.food.some(i=>i.slot==="Breakfast")).concat([...new Set(day.food.map(i=>i.slot))].filter(s=>!FOOD_SLOTS.includes(s)));
+  const slots = FOOD_SLOTS.concat([...new Set(day.food.map(i=>i.slot))].filter(s=>!FOOD_SLOTS.includes(s)));
   const group = slot => { const items=day.food.filter(i=>i.slot===slot), k=sum(items.filter(i=>i.eaten)).kcal, kp=sum(items).kcal;
     return `<div class="mealgrp"><div class="mh"><span>${esc(slotLabel(slot))}</span><small>${items.length?`<b>${fkc(k)}</b> kcal${kp>k+0.5?` · ${fkc(kp-k)} planned`:""}`:""}</small></div>
       ${items.length?`<div class="items">${items.map(foodItemHtml).join("")}</div>`:""}

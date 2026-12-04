@@ -229,6 +229,8 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       const { page, errors } = await openApp(browser, PHONES[0], seed);
       await go(page, "food");
       assert.ok(await page.$(".fhero.fh-ring"), "Ring is the default look");
+      assert.ok(await page.$('.mealgrp:has(.mh span:text-is("Breakfast"))'), "Breakfast section shows every day, not only Saturdays");
+      assert.ok(await page.$('.mealgrp:has(.mh span:text-is("Meal 1"))'), "Meal 1 keeps its name");
       for (const [k, cls] of [["night", ".fh-night .fs-ring"], ["score", ".fh-score .sc-bar"], ["gauge", ".fh-gauge .gg"]]) {
         await page.evaluate(k => { S.docs.prefs.main = Object.assign({}, S.docs.prefs.main, { foodLook: k }); render(); }, k);
         assert.ok(await page.$(cls), k + " look renders");
