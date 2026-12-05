@@ -1122,6 +1122,32 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       });
     }
 
+    await t.test("weigh-in reminders: off by default with no native calls; on, off and a notification reply reach the weight log", async () => {
+      // Aziz, Dec 3: optional, OFF for new and existing users; no prompt or reminder until switched on in Settings.
+      for (const data of [null, seed]) {
+        const { page, errors } = await openApp(browser, PHONES[0], data);
+        await page.evaluate(() => { window.__wir = []; const rec = n => async o => { window.__wir.push([n, o]); return n === "requestNotify" ? { granted: true } : n === "take" ? { entries: window.__wirQ || [] } : {}; };
+          WeighInRemind._setPlugin({ configure: rec("configure"), requestNotify: rec("requestNotify"), take: rec("take"), forget: rec("forget"), setLogged: rec("setLogged") }); });
+        await go(page, "settings");
+        const off = await page.evaluate(() => ({ sw: document.querySelector('#wirCard [data-wir="toggle"]').getAttribute("aria-checked"), days: document.querySelectorAll('#wirCard [data-wir="day"]').length, calls: window.__wir.length }));
+        assert.deepStrictEqual(off, { sw: "false", days: 0, calls: 0 }, (data ? "existing" : "new") + " user: off, no native calls");
+        if (data) {
+          await page.click('#wirCard [data-wir="toggle"]'); await page.waitForTimeout(100);
+          const on = await page.evaluate(() => ({ sw: document.querySelector('#wirCard [data-wir="toggle"]').getAttribute("aria-checked"), days: [...document.querySelectorAll('#wirCard [data-wir="day"][aria-pressed="true"]')].map(b => b.textContent), calls: window.__wir.map(c => c[0]), wide: document.documentElement.scrollWidth - window.innerWidth }));
+          assert.deepStrictEqual([on.sw, on.days, on.calls.slice(0, 2)], ["true", ["Mon", "Thu"], ["requestNotify", "configure"]]);
+          assert.ok(on.wide <= 1, "card scrolls sideways");
+          // A reply saved by the phone while Mizan was closed lands in the log on the next sync.
+          const r = await page.evaluate(async () => { delete S.docs.weights[TODAY]; window.__wirQ = [{ id: "9-1", rid: "9", date: TODAY, kg: 93.5, value: 93.5, unit: "kg", at: Date.now(), undone: false }]; await WeighInRemind.sync(); return S.docs.weights[TODAY]; });
+          assert.strictEqual(r && r.kg, 93.5);
+          await page.click('#wirCard [data-wir="toggle"]'); await page.waitForTimeout(100);
+          const last = await page.evaluate(() => window.__wir.filter(c => c[0] === "configure").pop()[1]);
+          assert.strictEqual(last.on, false, "turning off cancels");
+        }
+        assert.deepStrictEqual(errors, []);
+        await page.close();
+      }
+    });
+
     await t.test("Replace exercise: a chooser with 'Suggested by Mizan' first, nothing changes until Replace, Close keeps the lift", async () => {
       // Aziz, Nov 30: "when i press replace exercise i can choose now"; top picks suggested by Mizan, then everything else.
       const { page, errors } = await openApp(browser, PHONES[0], seed);

@@ -47,6 +47,18 @@
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
         <!-- Rest-over ring at the rest's end, also with the phone locked (modules/android-shell RestRing.kt) -->
         <receiver android:name=".RestRingReceiver" android:exported="false" />
+        <!-- Opt-in weigh-in reminders (modules/weigh-in-remind): the alarm, the "Log weight" direct reply and Undo.
+             Not exported: only Mizan's own notifications reach it. -->
+        <receiver android:name=".WeighInReceiver" android:exported="false" />
+        <!-- Re-arms the weigh-in reminder after a reboot, an app update or a clock change, only if it was turned on -->
+        <receiver android:name=".WeighInBootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
         <!-- Outdoor run GPS that keeps recording with the screen locked (modules/run-tracker RunGpsService.kt) -->
         <service android:name=".RunGpsService" android:exported="false" android:foregroundServiceType="location" />
         <!-- Music controls: song name / cover / play state need a notification listener the user turns on
@@ -70,6 +82,8 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <!-- Android 13+: the rest bell is a timer the user starts, so it rings on time (granted at install; not a Play Store app) -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- Opt-in weigh-in reminders: re-arm the reminder after the phone restarts -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Voice logging (modules/voice-log SpeechPlugin): asked the first time the mic is tapped -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
