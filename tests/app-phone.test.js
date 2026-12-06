@@ -37,7 +37,9 @@ async function openTrain(page) {
 
 // Sections live in a side drawer (☰) since Oct 31: open it, then tap the section.
 // The bottom bar is the default since Nov 1; its More button opens the same drawer when ☰ is hidden.
-async function go(page, tab) { await page.evaluate(() => { const m = document.getElementById("menuBtn"); (getComputedStyle(m).display === "none" ? document.querySelector("#bottomNav button[data-more]") : m).click(); }); await page.click(tab === "settings" ? "#openSettings" : `#tabs button[data-tab="${tab}"]`); await page.waitForTimeout(150); }
+async function go(page, tab) { await page.evaluate(() => { const m = document.getElementById("menuBtn"); (getComputedStyle(m).display === "none" ? document.querySelector("#bottomNav button[data-more]") : m).click(); }); await page.click(tab === "settings" ? "#openSettings" : `#tabs button[data-tab="${tab}"]`); await page.waitForTimeout(150);
+  // Settings opens on a short list of pages (Dec 6); the older checks want every setting, so open the one-page view.
+  if (tab === "settings") { await page.evaluate(() => document.querySelector('#main [data-act="setpage"][data-p="all"]').click()); await page.waitForTimeout(100); } }
 
 const SHOTS = process.env.MIZAN_SHOTS || require("os").tmpdir();
 async function openApp(browser, phone, data, opts = {}) {
@@ -666,6 +668,7 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.strictEqual(await page.evaluate(() => document.getElementById("drawer").hidden), false, "More opens the menu");
       // The ☰ button is hidden in bottom mode, so Settings is reached through More.
       await page.click("#openSettings"); await page.waitForTimeout(150);
+      await page.click('#main .setnav [data-p="appearance"]'); await page.waitForTimeout(100);
       await page.click('[data-act="navset"][data-k="both"]'); await page.waitForTimeout(100);
       const both = await page.evaluate(() => ({ nav: document.documentElement.dataset.nav, menu: getComputedStyle(document.getElementById("menuBtn")).display, guide: getComputedStyle(document.querySelector('#bottomNav button[data-tab="guide"]')).display, more: getComputedStyle(document.querySelector('#bottomNav button[data-more]')).display }));
       assert.strictEqual(both.nav, "both"); assert.notStrictEqual(both.menu, "none", "menu button stays in Both mode"); assert.notStrictEqual(both.guide, "none"); assert.strictEqual(both.more, "none");
@@ -1146,6 +1149,53 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       // Closing and reopening animates again
       await page.click('[data-act="foodclose"]'); await page.click('button[data-act="foodadd"]'); await page.waitForTimeout(150);
       assert.strictEqual(await page.evaluate(() => document.getElementById("foodSheet").classList.contains("sw-keep")), false);
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
+
+    await t.test("settings: a short list of pages with search; every setting of the one-page view is on exactly one page", async () => {
+      // Aziz, Dec 6: "The settings page is way too long". Settings opens on a list of pages plus a search box.
+      const { page, errors } = await openApp(browser, PHONES[0], seed);
+      const openSettings = async () => { await page.evaluate(() => { const m = document.getElementById("menuBtn"); (getComputedStyle(m).display === "none" ? document.querySelector("#bottomNav button[data-more]") : m).click(); }); await page.click("#openSettings"); await page.waitForTimeout(150); };
+      await openSettings();
+      const names = () => page.evaluate(() => [...document.querySelectorAll("#main .set-row>span:first-child>span:first-child, #main h3, #main summary>span:first-child")].map(n => n.textContent.trim()).filter(Boolean));
+      const home = await page.evaluate(() => ({ pages: [...document.querySelectorAll("#main .setnav [data-p]")].map(b => b.dataset.p), rows: document.querySelectorAll("#main .set-row").length, search: !!document.getElementById("setq"), tall: document.documentElement.scrollHeight, dio: document.getElementById("dioHost").hidden, wide: document.documentElement.scrollWidth - window.innerWidth }));
+      assert.ok(home.pages.length >= 8 && home.pages.length <= 10, "pages: " + home.pages);
+      assert.deepStrictEqual([home.rows, home.search, home.dio], [0, true, true]);
+      assert.ok(home.tall < 1100, "the list is short (" + home.tall + "px)");
+      assert.ok(home.wide <= 1);
+      const onPages = [];
+      for (const id of home.pages) {
+        await page.click(`#main .setnav [data-p="${id}"]`); await page.waitForTimeout(80);
+        const r = await page.evaluate(() => ({ pg: view.setPage, text: document.getElementById("main").textContent.trim().length, dio: document.getElementById("dioHost").hidden, wide: document.documentElement.scrollWidth - window.innerWidth }));
+        assert.strictEqual(r.pg, id); assert.ok(r.text > 40, id + " page is empty"); assert.ok(r.wide <= 1, id + " scrolls sideways");
+        assert.strictEqual(r.dio, id !== "data", "backup card only on Data and backup");
+        onPages.push(...await names());
+        await page.click("#main .setback"); await page.waitForTimeout(60);
+        assert.strictEqual(await page.evaluate(() => view.setPage), null);
+      }
+      await page.evaluate(() => document.querySelector('#main [data-act="setpage"][data-p="all"]').click()); await page.waitForTimeout(100);
+      const all = (await names()).filter(n => n !== "Rest timer and sounds");
+      const missing = all.filter(n => !onPages.includes(n));
+      assert.deepStrictEqual(missing, [], "settings missing from the pages");
+      assert.ok(all.length > 30, "one-page view lists the settings (" + all.length + ")");
+      await page.click("#main .setback");
+      // search: finds a row, opens its page with the control there; a saved value survives the trip
+      await page.fill("#setq", "text si"); await page.waitForTimeout(100);
+      const hit = await page.evaluate(() => [...document.querySelectorAll("#main .setnav [data-find]")].map(b => [b.dataset.p, b.dataset.find]));
+      assert.deepStrictEqual(hit, [["appearance", "Text size"]]);
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), "setq", "typing keeps the search box focused");
+      await page.click("#main .setnav [data-find]"); await page.waitForTimeout(100);
+      assert.deepStrictEqual(await page.evaluate(() => [view.setPage, !!document.getElementById("uiScale")]), ["appearance", true]);
+      await page.click('#main [data-act="theme"][data-k="dark"]'); await page.waitForTimeout(100);
+      assert.strictEqual(await page.evaluate(() => S.docs.prefs.main.theme), "dark");
+      await page.click("#main .setback"); await page.fill("#setq", "zzzz"); await page.waitForTimeout(80);
+      assert.ok(await page.evaluate(() => /No setting matches/.test(document.getElementById("main").textContent)));
+      // the Android back button returns to the list first; leaving Settings resets it
+      await page.fill("#setq", ""); await page.click('#main .setnav [data-p="units"]');
+      assert.strictEqual(await page.evaluate(() => AndroidShell._handlers.some(h => h() === true) && view.setPage === null && view.tab === "settings"), true);
+      await page.click('#main .setnav [data-p="units"]'); await go(page, "today"); await openSettings();
+      assert.strictEqual(await page.evaluate(() => view.setPage), null);
       assert.deepStrictEqual(errors, []);
       await page.close();
     });
