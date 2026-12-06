@@ -458,6 +458,8 @@ input[type=number]{width:5.2em}
 .item .mac{font-family:var(--mono);font-size:.8rem;color:var(--muted);text-align:right;white-space:nowrap}
 .item.planned .nm b{font-weight:500;color:var(--muted)}
 .x{border:0;background:none;color:var(--muted);cursor:pointer;font-size:1.1rem;padding:2px 6px}
+/* Small text buttons keep their look but take a thumb-sized tap area. */
+.x,.unitbtn{position:relative}.x::after,.unitbtn::after{content:"";position:absolute;inset:-9px -7px}
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--good)}
 
 /* exercises */
@@ -506,7 +508,9 @@ tr.banned td{color:var(--muted);text-decoration:line-through}
 .lib .card ul{font-size:.92rem}
 .err-banner{background:var(--bad,#b3261e);color:#fff;padding:8px 14px;font-size:.9rem;display:flex;gap:10px;align-items:center;justify-content:space-between}.err-banner button{background:transparent;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;padding:2px 8px;cursor:pointer}
 .card.broken{border-style:dashed;opacity:.85}.card.broken details{font-size:.8rem}.card.broken pre{white-space:pre-wrap;font-size:.75rem;margin:0}
-.toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top,0px));background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;z-index:20;font-size:.9rem;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 24px)}
+/* Messages stack under each other (newest last) instead of being drawn on top of one another. */
+.toasts{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top,0px));z-index:20;display:flex;flex-direction:column;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 24px);pointer-events:none}
+.toast{background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:.9rem;display:flex;gap:12px;align-items:center;max-width:100%;pointer-events:auto;box-shadow:0 4px 14px rgba(0,0,0,.18)}
 .toast .undo{background:none;border:0;color:var(--accent,#7cc4ff);font:inherit;font-weight:700;padding:0;cursor:pointer}
 @media (prefers-reduced-motion:no-preference){.card{transition:border-color .15s}}
 /* ---- Calm layout (v35): collapsed rows, Strong-style set rows, settings, Lose It-style food ---- */
@@ -606,11 +610,11 @@ body:has(#timer:not([hidden])) .co-fab{display:none}
 /* Food (Lose It-style diary) */
 /* Food hero (Nov 2 redesign): calorie ring with remaining / eaten / target, three macro columns, Eaten|Remaining switch */
 .fsum{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:6px;text-align:center;padding:2px 0}
-.fsum .v{font-family:var(--display);font-weight:700;font-size:clamp(1.25rem,7vw,1.75rem);line-height:1;font-variant-numeric:tabular-nums}
+.fsum .v{font-family:var(--display);font-weight:700;font-size:clamp(1.1rem,5.6vw,1.75rem);line-height:1;font-variant-numeric:tabular-nums}
 .fsum .v.big{font-size:2.9rem}
 .fsum .v.over{color:var(--bad)}
 .fsum .label{display:block;margin-top:5px}
-.fs-ring{position:relative;width:min(150px,42vw);height:min(150px,42vw)}
+.fs-ring{position:relative;width:min(150px,38vw);height:min(150px,38vw)}
 .fs-ring svg{width:100%;height:100%;display:block}
 .fs-ring circle{fill:none;stroke-width:7}
 .fs-ring .ring-plan{stroke:var(--accent);opacity:.22;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:calc(100 - min(var(--value,0),100));transform:rotate(-90deg);transform-origin:center;transition:stroke-dashoffset var(--dur-fill) var(--ease-out)}
@@ -65251,9 +65255,10 @@ const DAYTYPE_LABEL = {training:"Training day (Sun–Thu)",saturday:"Saturday ·
 const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const r0 = n => Math.round(n), r1 = n => Math.round(n*10)/10;
 const uid = () => Math.random().toString(36).slice(2,9);
-function toast(msg){ const t=document.createElement("div"); t.className="toast"; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2600); }
+function toastHost(){ let h=document.getElementById("toasts"); if(!h){ h=document.createElement("div"); h.id="toasts"; h.className="toasts"; document.body.appendChild(h); } return h; }
+function toast(msg){ const h=toastHost(); msg=String(msg==null?"":msg); [...h.children].forEach(x=>{ if(!x.querySelector(".undo") && x.textContent===msg) x.remove(); }); const plain=[...h.children].filter(x=>!x.querySelector(".undo")); if(plain.length>=3) plain[0].remove(); const t=document.createElement("div"); t.className="toast"; t.setAttribute("role","status"); t.textContent=msg; h.appendChild(t); setTimeout(()=>t.remove(), Math.min(6000, 2600+Math.max(0,msg.length-40)*40)); }
 let undoToastEl=null;
-function undoToast(msg, onUndo, label, ms){ if(undoToastEl) undoToastEl.remove(); const t=document.createElement("div"); t.className="toast"; t.setAttribute("role","status"); const b=document.createElement("button"); b.type="button"; b.className="undo"; b.textContent=label||"Undo"; t.append(document.createTextNode(msg), b); document.body.appendChild(t); undoToastEl=t; const done=()=>{ clearTimeout(tm); t.remove(); if(undoToastEl===t) undoToastEl=null; }; const tm=setTimeout(done,ms||5000); b.onclick=()=>{ done(); try{ onUndo(); }catch(e){ toast("Could not undo: "+(e.message||e)); } }; }
+function undoToast(msg, onUndo, label, ms){ if(undoToastEl) undoToastEl.remove(); const t=document.createElement("div"); t.className="toast"; t.setAttribute("role","status"); const b=document.createElement("button"); b.type="button"; b.className="undo"; b.textContent=label||"Undo"; t.append(document.createTextNode(msg), b); toastHost().appendChild(t); undoToastEl=t; const done=()=>{ clearTimeout(tm); t.remove(); if(undoToastEl===t) undoToastEl=null; }; const tm=setTimeout(done,ms||5000); b.onclick=()=>{ done(); try{ onUndo(); }catch(e){ toast("Could not undo: "+(e.message||e)); } }; }
 function totalWater(day){ return window.WaterH ? WaterH.totalWater(day) : (day.water||0); }
 function getDay(d){ const day=Object.assign({date:d,food:[],water:0,supps:{},treadmill:false}, clone(S.docs.days[d])); try{ return window.SuppDrinks ? SuppDrinks.migrateDay(day, S.docs.prefs.main||{}) : day; }catch(e){ return day; } }
 function dayFluid(day){ try{ return window.SuppDrinks ? SuppDrinks.totalFluid(day) : totalWater(day); }catch(e){ return totalWater(day); } }
@@ -66185,7 +66190,7 @@ function usePick(i){
 /* ---------- PROGRESS ---------- */
 function weightChart(){
   const ws=weightsSorted(); if(!ws.length) return `<p class="muted">Log your first weigh-in on the Today tab.</p>`;
-  const W=640,H=220,L=44,R=12,T=14,B=28;
+  const W=360,H=190,L=30,R=10,T=12,B=26;
   const first=ws[0].date, last=ws[ws.length-1].date, span=Math.max(6,diffDays(first,last));
   const vals=ws.map(w=>w.kg); let lo=Math.floor(Math.min(...vals)-0.6), hi=Math.ceil(Math.max(...vals)+0.6);
   const x=d=>L+(diffDays(first,d)/span)*(W-L-R), y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
@@ -66198,11 +66203,11 @@ function weightChart(){
     <text x="${L}" y="${H-8}" font-size="11" fill="var(--muted)">${fmt(first,{month:"short",day:"numeric"})}</text>
     <text x="${W-R}" y="${H-8}" font-size="11" fill="var(--muted)" text-anchor="end">${fmt(addDays(first,span),{month:"short",day:"numeric"})}</text>
     ${ws.length>1?`<polyline points="${pts}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="3 3"/>`:""}
-    ${ws.map(w=>`<circle cx="${x(w.date)}" cy="${y(w.kg)}" r="3.5" fill="var(--muted)"/>`).join("")}
-    ${avgPts.includes(" ")?`<polyline points="${avgPts}" fill="none" stroke="var(--accent)" stroke-width="3"/>`:""}
-    <circle cx="${x(lastW.date)}" cy="${y(lastW.kg)}" r="5.5" fill="var(--accent)"/>
+    ${ws.map(w=>`<circle cx="${x(w.date)}" cy="${y(w.kg)}" r="2.4" fill="var(--muted)"/>`).join("")}
+    ${avgPts.includes(" ")?`<polyline points="${avgPts}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>`:""}
+    <circle cx="${x(lastW.date)}" cy="${y(lastW.kg)}" r="4.5" fill="var(--accent)"/>
   </svg>
-  <p class="muted" style="font-size:.82rem">Dots = daily weigh-ins. Blue line = 7-day average (shows once there are 7 readings in a week).</p></div>`;
+  <p class="muted" style="font-size:.82rem">Dots = daily weigh-ins. Thick line = 7-day average (shows once there are 7 readings in a week).</p></div>`;
 }
 function weightHero(){
   const ws=weightsSorted(), lastW=ws[ws.length-1];
@@ -66224,7 +66229,7 @@ function weightHero(){
       <div class="stat"><div class="v num">${wkNow?wkNow.avg.toFixed(1):"—"}</div><span class="label">Avg, last 7 days${wkNow?` (${wkNow.n})`:""}</span></div>
       <div class="stat"><div class="v num">${rate!==null?(rate>0?"+":"")+rate.toFixed(2):"—"}</div><span class="label">kg / week</span></div>
     </div>
-    ${rate!==null?`<p class="${rate<=-0.4&&rate>=-1?"muted":"note"}" style="font-size:.88rem">Expected at ${fkc(TARGET.kcal)} kcal: about −0.5 to −0.8 kg a week. ${rate>-0.3?"Slower than expected, but judge it over 2 weeks before changing calories.":rate<-1.0?"Faster than expected. Normal in week 1 (water and glycogen).":"Right on track."}</p>`:`<p class="muted" style="font-size:.88rem">Expected at ${fkc(TARGET.kcal)} kcal: about −0.5 to −0.8 kg a week. Week 1 usually drops faster from water and glycogen.</p>`}
+    ${rate!==null?`<p class="${rate<=-0.4&&rate>=-1?"muted":"note"}" style="font-size:.88rem">Expected at ${fkc(TARGET.kcal)} kcal: about −0.5 to −0.8 kg a week. ${rate>-0.3?"Slower than expected, but judge it over 2 weeks before changing calories.":rate<-1.0?"Faster than expected. Normal in week 1 (water and glycogen).":rate>-0.5?"Just under that pace. Give it 2 weeks before changing anything.":"Right on track."}</p>`:`<p class="muted" style="font-size:.88rem">Expected at ${fkc(TARGET.kcal)} kcal: about −0.5 to −0.8 kg a week. Week 1 usually drops faster from water and glycogen.</p>`}
     ${weightChart()}
     ${goalLine("html")}
     <details data-keep="wlog" ${view.open.wlog?"open":""}><summary>Weight log${TODAY<=addDays(STRICT.to,7)?" and 14-day tracking":""}</summary>

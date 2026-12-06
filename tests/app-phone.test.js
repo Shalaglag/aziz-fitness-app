@@ -64,6 +64,24 @@ async function openApp(browser, phone, data, opts = {}) {
 test("phone checks", { skip: !chromium && "playwright not installed" }, async t => {
   const browser = await chromium.launch();
   try {
+    await t.test("messages stack instead of covering each other, and the Food ring numbers stay clear of the ring", async () => {
+      const { page, errors } = await openApp(browser, PHONES[0], seed);
+      const r = await page.evaluate(() => {
+        document.querySelectorAll(".toast").forEach(t => t.remove());
+        toast("First message that is fairly long so it wraps on a small phone screen"); toast("Second message"); toast("Second message");
+        const b = [...document.querySelectorAll(".toast")].map(t => t.getBoundingClientRect());
+        return { n: b.length, gap: b[1].top - b[0].bottom, right: Math.max(...b.map(x => x.right)), left: Math.min(...b.map(x => x.left)), vw: innerWidth };
+      });
+      assert.strictEqual(r.n, 2, "the repeated message is shown once");
+      assert.ok(r.gap >= 0, "the second message sits below the first: " + r.gap);
+      assert.ok(r.left >= 0 && r.right <= r.vw, "messages stay on screen");
+      await go(page, "food");
+      const f = await page.evaluate(() => { const ring = document.querySelector(".fsum .fs-ring").getBoundingClientRect();
+        return [...document.querySelectorAll(".fsum .fs-side .v")].map(v => { const g = document.createRange(); g.selectNodeContents(v); const b = g.getBoundingClientRect(); return b.right <= ring.left + 1 || b.left >= ring.right - 1; }); });
+      assert.deepStrictEqual(f, [true, true], "Remaining and Target do not touch the ring at 360 px");
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
     await t.test("calorie target and eaten totals", async () => {
       const { page, errors } = await openApp(browser, PHONES[0], seed);
       const r = await page.evaluate(() => {
