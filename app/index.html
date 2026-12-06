@@ -65409,7 +65409,15 @@ const FIXED = [
   {key:"khubz",name:"Thin khubz, 1 loaf (~57 g)",kcal:145,p:7.2,c:28,f:0.5,slot:"Extra",est:true},
   // Legendary Foods (Dec 6 2026), label values per pack, not estimates.
   {key:"legpasta",name:"Legendary Protein Pasta+ Garlic Parmesan (83 g cup)",kcal:300,p:48,c:18,f:6,slot:"Extra"},
-  {key:"legchips",name:"Legendary Protein Chips Nacho Cheese (36 g bag)",kcal:160,p:20,c:4,f:8,slot:"Extra"}
+  {key:"legchips",name:"Legendary Protein Chips Nacho Cheese (36 g bag)",kcal:160,p:20,c:4,f:8,slot:"Extra"},
+  {key:"legrollcaramel",name:"Legendary Sweet Roll Caramel Sticky Bun (65 g)",kcal:200,p:20,c:23,f:9,slot:"Extra"},
+  {key:"legrollcinnamon",name:"Legendary Sweet Roll Cinnamon (63 g)",kcal:200,p:20,c:22,f:10,slot:"Extra"},
+  {key:"legrollchoc",name:"Legendary Sweet Roll Milk Chocolate (67 g)",kcal:210,p:20,c:24,f:11,slot:"Extra"},
+  {key:"legpastrybsc",name:"Legendary Pastry Brown Sugar Cinnamon (61 g)",kcal:180,p:20,c:22,f:9,slot:"Extra"},
+  {key:"legpastryblue",name:"Legendary Pastry Blueberry (61 g)",kcal:180,p:20,c:22,f:9,slot:"Extra"},
+  {key:"legpastrychoc",name:"Legendary Pastry Chocolate Cake (61 g)",kcal:180,p:20,c:23,f:8,slot:"Extra"},
+  {key:"legpastrystraw",name:"Legendary Pastry Strawberry (61 g)",kcal:180,p:20,c:22,f:9,slot:"Extra"},
+  {key:"legpastrysmores",name:"Legendary Pastry S'mores (57 g)",kcal:180,p:20,c:19,f:9,slot:"Extra"}
 ];
 const SNACKS = [
   ["Fruit","Chopped Pineapple",44,0,11,0],["Fruit","Fruit Salad",48,1,11,0],["Fruit","Mango",52,1,12,0],["Fruit","Pomegranate",60,1,14,0],["Fruit","Grapes",68,1,16,0],["Fruit","Dry Fruits",93,1,20,1],["Fruit","Green Apple",104,1,25,0],["Fruit","Banana",121,1,27,1],
@@ -66599,7 +66607,8 @@ function foodSheet(d, day, training){
         <div class="pad" role="group" aria-label="Number pad">${["1","2","3","4","5","6","7","8","9",".","0","del"].map(k=>`<button type="button" data-act="pad" data-k="${k}" class="${k==="del"?"pk-del":""}" aria-label="${k==="del"?"Delete":k}">${k==="del"?"⌫":k}</button>`).join("")}<button type="button" class="pk-next" data-act="padnext">Next</button><button class="pk-add" type="submit">${edit?"Save":"Add"}</button></div>
         ${edit?"":`<p class="muted" style="font-size:.82rem;margin:0;text-align:center">Not eaten yet? Leave "Eaten now" off and tick it later.</p>`}</form>
       ${edit||typeof MacroTarget==="undefined" ? "" : MacroTarget.html(d)}`; }
-  else if(tab==="quick") body = `<div class="card"><h3>Your usual</h3><div class="row"><button class="btn small" data-act="fixed">Add Adonis${training?" + Gatorade":""}</button>${FIXED.map(f=>`<button class="chip" data-act="quick" data-k="${f.key}">${esc(f.name.split(" (")[0].split(":")[0])}</button>`).join("")}</div></div>
+  else if(tab==="quick") body = `<div class="card"><h3>Your usual</h3><div class="row"><button class="btn small" data-act="fixed">Add Adonis${training?" + Gatorade":""}</button>${FIXED.filter(f=>!/^Legendary /.test(f.name)).map(f=>`<button class="chip" data-act="quick" data-k="${f.key}">${esc(f.name.split(" (")[0].split(":")[0])}</button>`).join("")}</div></div>
+      <div class="card"><h3>Legendary</h3><div class="row">${FIXED.filter(f=>/^Legendary /.test(f.name)).map(f=>`<button class="chip" data-act="quick" data-k="${f.key}">${esc(f.name.split(" (")[0].replace(/^Legendary /,""))}</button>`).join("")}</div></div>
       <div class="card"><div class="spread"><h3>Nutreeze snacks</h3><span class="muted" style="font-size:.85rem">Pick any 2</span></div>
       <div class="tablewrap"><table><thead><tr><th>Snack</th><th class="n">kcal</th><th class="n">P</th><th class="n">C</th><th class="n">F</th><th></th></tr></thead>
       <tbody>${SNACKS.map((s,i)=>`<tr class="${s[0]==="Banned"?"banned":""}"><td>${s[0]==="Banned"?"":mgBadge({kcal:s[2],p:s[3],c:s[4],f:s[5]},"snack")+" "}${s[1]}<br><small class="muted">${s[0]==="Banned"?"Never pick":s[0]}</small></td><td class="n">${s[2]}</td><td class="n">${s[3]}</td><td class="n">${s[4]}</td><td class="n">${s[5]}</td><td>${s[0]==="Banned"?"":`<button class="btn ghost small" data-act="snack" data-i="${i}">Add</button>`}</td></tr>`).join("")}</tbody></table></div>
