@@ -26,6 +26,7 @@
     { "file": "modules/goal-date/goal-date.js", "expose": ["GoalDate"] },
     { "file": "modules/steps/steps.js", "esm": "Steps" },
     { "file": "modules/steps/health-connect-steps.js", "expose": ["HealthConnectSteps"] },
+    { "file": "modules/health-connect-body/health-connect-body.js", "expose": ["HealthConnectBody"] },
     { "file": "modules/ramadan/ramadan.js", "expose": ["Ramadan"] },
     { "file": "modules/trend-tdee/trend-tdee.js", "expose": ["TrendTDEE"] },
     { "file": "modules/form-cues/exercise-form-guide.json", "json": "FORM_GUIDE" },
@@ -85,6 +86,8 @@
     { "file": "modules/friends/friends.js", "expose": ["Friends"] },
     { "file": "modules/android-shell/android-shell.js", "expose": ["AndroidShell"] },
     { "file": "modules/weigh-in-remind/weigh-in-remind.js", "expose": ["WeighInRemind"] },
+    { "file": "modules/weekly-summary/weekly-summary.js", "expose": ["WeeklySummary"] },
+    { "file": "modules/home-widget/home-widget.js", "expose": ["HomeWidgetBridge"] },
     { "file": "modules/app-update/app-update.js" }
   ]
 }

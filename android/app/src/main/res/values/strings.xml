@@ -4,4 +4,5 @@
     <string name="title_activity_main">Mizan</string>
     <string name="package_name">com.azizfitness.app</string>
     <string name="custom_url_scheme">com.azizfitness.app</string>
+    <string name="widget_today_description">Calories left, protein and water for today</string>
 </resources>

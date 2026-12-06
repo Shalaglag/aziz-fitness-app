@@ -44,6 +44,8 @@ async function openApp(browser, phone, data, opts = {}) {
   const page = await browser.newPage({ viewport: { width: phone.width, height: phone.height }, isMobile: true, hasTouch: true });
   // opts.fixedTime pins the page clock (Date only; timers keep running) for checks whose result depends on the weekday.
   if (opts.fixedTime) await page.clock.setFixedTime(opts.fixedTime);
+  // opts.init runs in the page before the app starts (for a pretend native plugin).
+  if (opts.init) await page.addInitScript(opts.init);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   await page.route(/^https:\/\/(fonts\.|www\.gstatic\.com)/, r => r.fulfill({ body: "" }));
@@ -79,6 +81,31 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       const f = await page.evaluate(() => { const ring = document.querySelector(".fsum .fs-ring").getBoundingClientRect();
         return [...document.querySelectorAll(".fsum .fs-side .v")].map(v => { const g = document.createRange(); g.selectNodeContents(v); const b = g.getBoundingClientRect(); return b.right <= ring.left + 1 || b.left >= ring.right - 1; }); });
       assert.deepStrictEqual(f, [true, true], "Remaining and Target do not touch the ring at 360 px");
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
+    await t.test("sleep and weight fill in from Samsung Health, typed numbers win, a removed weigh-in stays removed", async () => {
+      const init = () => {
+        const today = new Date(); const ms = (h, back = 0) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - back, h).getTime();
+        const SH = "com.sec.android.app.shealth";
+        window.Capacitor = { isNativePlatform: () => true, getPlatform: () => "android", Plugins: { HealthConnect: {
+          isAvailable: async () => ({ status: "available" }), hasStepsAccess: async () => ({ granted: false }), hasHydrationAccess: async () => ({ granted: false }),
+          hasBodyAccess: async () => ({ sleep: true, weight: true, granted: true }), requestBodyAccess: async () => ({ granted: true }),
+          readSleep: async () => ({ sessions: [{ startMs: ms(23, 1), endMs: ms(6), asleepMs: 6.5 * 3600000, origin: SH }] }),
+          readWeight: async () => ({ records: [{ timeMs: ms(6), kg: 89.6, origin: SH }] }), openSettings: async () => {} } } };
+      };
+      const noToday = today => { const d = seed(today); delete d.weights[today]; return d; };
+      const { page, errors } = await openApp(browser, PHONES[0], noToday, { init });
+      await page.waitForFunction(() => S.docs.weights[TODAY] && S.docs.days[TODAY].sleep != null, null, { timeout: 8000 });
+      const r = await page.evaluate(() => ({ w: S.docs.weights[TODAY], sleep: S.docs.days[TODAY].sleep, box: document.getElementById("sleepH").value, kg: document.getElementById("wkg").value, notes: [...document.querySelectorAll(".hcb-note")].map(n => n.textContent) }));
+      assert.strictEqual(r.w.kg, 89.6); assert.strictEqual(r.w.source, "health-connect"); assert.strictEqual(r.sleep, 6.5);
+      assert.strictEqual(r.box, "6.5"); assert.strictEqual(r.kg, "89.6");
+      assert.strictEqual(r.notes.filter(n => /From Samsung Health/.test(n)).length, 2);
+      // typing sleep by hand wins over the next sync; removing the synced weigh-in keeps it removed
+      await page.fill("#sleepH", "8"); await page.dispatchEvent("#sleepH", "change");
+      await page.click('[data-act="delweight"]');
+      const after = await page.evaluate(async () => { const r = await hcBody.syncNow(); return { r, sleep: S.docs.days[TODAY].sleep, w: S.docs.weights[TODAY] || null }; });
+      assert.strictEqual(after.sleep, 8); assert.strictEqual(after.w, null); assert.strictEqual(after.r.changed, 0);
       assert.deepStrictEqual(errors, []);
       await page.close();
     });

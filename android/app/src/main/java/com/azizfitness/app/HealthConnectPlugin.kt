@@ -9,7 +9,9 @@ import androidx.health.connect.client.changes.DeletionChange
 import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HydrationRecord
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.ChangesTokenRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -30,7 +32,8 @@ import java.time.ZoneId
 /**
  * Health Connect bridge for the Water card (modules/health-connect/health-connect.js) and the
  * Steps card (modules/steps/health-connect-steps.js).
- * Read-only: two permissions (READ_HYDRATION, READ_STEPS), no writes, no network.
+ * Sleep and weight (modules/health-connect-body/health-connect-body.js) use the same bridge.
+ * Read-only: four permissions (READ_HYDRATION, READ_STEPS, READ_SLEEP, READ_WEIGHT), no writes, no network.
  *
  * Registered in android/app/src/main/java/com/azizfitness/app/MainActivity.java (before super.onCreate).
  * The copy that is compiled lives next to MainActivity; this file is its source of truth and
@@ -44,6 +47,8 @@ class HealthConnectPlugin : Plugin() {
     private val scope = CoroutineScope(Dispatchers.IO)
     private val permissions = setOf(HealthPermission.getReadPermission(HydrationRecord::class))
     private val stepsPermissions = setOf(HealthPermission.getReadPermission(StepsRecord::class))
+    private val sleepPermissions = setOf(HealthPermission.getReadPermission(SleepSessionRecord::class))
+    private val weightPermissions = setOf(HealthPermission.getReadPermission(WeightRecord::class))
     private var permissionLauncher: ActivityResultLauncher<Set<String>>? = null
     private var pendingPermissionCall: PluginCall? = null
     private var pendingPermissions: Set<String> = permissions
@@ -85,6 +90,89 @@ class HealthConnectPlugin : Plugin() {
 
     @PluginMethod
     fun requestStepsAccess(call: PluginCall) = requestAccess(call, stepsPermissions, "requestStepsAccess")
+
+    /** hasBodyAccess() → {sleep, weight, granted}: the two are separate switches on the Health Connect sheet. */
+    @PluginMethod
+    fun hasBodyAccess(call: PluginCall) {
+        val c = client() ?: return call.resolve(JSObject().put("granted", false).put("sleep", false).put("weight", false))
+        scope.launch {
+            try {
+                val g = c.permissionController.getGrantedPermissions()
+                val s = g.containsAll(sleepPermissions)
+                val w = g.containsAll(weightPermissions)
+                call.resolve(JSObject().put("sleep", s).put("weight", w).put("granted", s && w))
+            } catch (e: Exception) { call.reject(e.message ?: "hasBodyAccess failed") }
+        }
+    }
+
+    /** One sheet for both; call hasBodyAccess afterwards to see which of the two was allowed. */
+    @PluginMethod
+    fun requestBodyAccess(call: PluginCall) = requestAccess(call, sleepPermissions + weightPermissions, "requestBodyAccess")
+
+    /**
+     * readSleep({startMs, endMs}) → {sessions:[{startMs, endMs, asleepMs, origin}]}.
+     * asleepMs leaves out the awake / out-of-bed stages when the writing app recorded stages
+     * (1 = awake, 3 = out of bed, 7 = awake in bed); without stages it is the whole session.
+     */
+    @PluginMethod
+    fun readSleep(call: PluginCall) {
+        val c = client() ?: return call.reject("Health Connect unavailable")
+        val end = Instant.ofEpochMilli(call.getLong("endMs") ?: System.currentTimeMillis())
+        val start = Instant.ofEpochMilli(call.getLong("startMs") ?: (end.toEpochMilli() - 14L * 86_400_000L))
+        scope.launch {
+            try {
+                val out = JSArray()
+                var pageToken: String? = null
+                do {
+                    val res = c.readRecords(
+                        ReadRecordsRequest(SleepSessionRecord::class, TimeRangeFilter.between(start, end), pageSize = 500, pageToken = pageToken)
+                    )
+                    res.records.forEach { r ->
+                        val whole = r.endTime.toEpochMilli() - r.startTime.toEpochMilli()
+                        val asleep = if (r.stages.isEmpty()) whole else r.stages
+                            .filter { it.stage != 1 && it.stage != 3 && it.stage != 7 }
+                            .sumOf { it.endTime.toEpochMilli() - it.startTime.toEpochMilli() }
+                        out.put(JSObject()
+                            .put("startMs", r.startTime.toEpochMilli())
+                            .put("endMs", r.endTime.toEpochMilli())
+                            .put("asleepMs", asleep)
+                            .put("origin", r.metadata.dataOrigin.packageName))
+                    }
+                    pageToken = res.pageToken
+                } while (pageToken != null)
+                call.resolve(JSObject().put("sessions", out))
+            } catch (e: SecurityException) { call.reject("permission denied: ${e.message}")
+            } catch (e: Exception) { call.reject(e.message ?: "readSleep failed") }
+        }
+    }
+
+    /** readWeight({startMs, endMs}) → {records:[{timeMs, kg, origin}]}. */
+    @PluginMethod
+    fun readWeight(call: PluginCall) {
+        val c = client() ?: return call.reject("Health Connect unavailable")
+        val end = Instant.ofEpochMilli(call.getLong("endMs") ?: System.currentTimeMillis())
+        val start = Instant.ofEpochMilli(call.getLong("startMs") ?: (end.toEpochMilli() - 14L * 86_400_000L))
+        scope.launch {
+            try {
+                val out = JSArray()
+                var pageToken: String? = null
+                do {
+                    val res = c.readRecords(
+                        ReadRecordsRequest(WeightRecord::class, TimeRangeFilter.between(start, end), pageSize = 500, pageToken = pageToken)
+                    )
+                    res.records.forEach { r ->
+                        out.put(JSObject()
+                            .put("timeMs", r.time.toEpochMilli())
+                            .put("kg", r.weight.inKilograms)
+                            .put("origin", r.metadata.dataOrigin.packageName))
+                    }
+                    pageToken = res.pageToken
+                } while (pageToken != null)
+                call.resolve(JSObject().put("records", out))
+            } catch (e: SecurityException) { call.reject("permission denied: ${e.message}")
+            } catch (e: Exception) { call.reject(e.message ?: "readWeight failed") }
+        }
+    }
 
     private fun hasAccess(call: PluginCall, wanted: Set<String>, name: String) {
         val c = client() ?: return call.resolve(JSObject().put("granted", false))

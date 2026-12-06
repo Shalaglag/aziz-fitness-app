@@ -1274,6 +1274,20 @@ try{
     }
   }
 }catch(e){ console.warn("HealthConnectSteps", e); }
+/* Sleep hours and the morning weigh-in through Health Connect (HealthConnectBody, same plugin); a no-op without it */
+let hcBody=null;
+try{
+  if(window.HealthConnectBody){
+    const plugin=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.HealthConnect)||null;
+    if(plugin && typeof plugin.readSleep==="function"){
+      hcBody=HealthConnectBody.create({plugin, getDay, getWeight:d=>S.docs.weights[d], put, storage:window.localStorage, onChange:()=>{ renderPending=true; }});
+      const hcbAuto=()=>{ hcBody.autoSync().then(r=>{ if(r && r.changed){ render(); const bits=[r.weightToday!=null?`${r.weightToday} kg`:"", r.sleepToday!=null?`${r.sleepToday} h sleep`:""].filter(Boolean); if(bits.length) toast(`From Samsung Health: ${bits.join(", ")}`); } else if(renderPending){ renderPending=false; render(); } }).catch(()=>{}); };
+      document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") hcbAuto(); });
+      window.addEventListener("pageshow",hcbAuto);
+      setTimeout(hcbAuto, 2600);
+    }
+  }
+}catch(e){ console.warn("HealthConnectBody", e); }
 /* WaterH via Fitbit: read the Google Health API water log (GoogleHealthWater); a no-op without the Capacitor plugin */
 let ghSync=null;
 try{
@@ -1311,6 +1325,9 @@ function tabMotion(from,to){
   const cls = TAB_ORDER.indexOf(to) < TAB_ORDER.indexOf(from) ? "tab-in-l" : "tab-in-r";
   [main, document.getElementById("lbHost")].forEach(el=>{ if(!el || el.hidden) return; el.classList.remove("tab-in-l","tab-in-r"); void el.offsetWidth; el.classList.add(cls); clearTimeout(el._tabT); el._tabT=setTimeout(()=>el.classList.remove(cls), 300); });
 }
+// Today's numbers for the home screen widget (HomeWidgetBridge sends them only when they change).
+function hwPush(){ const day=getDay(TODAY), e=sum((day.food||[]).filter(i=>i.eaten)), G=foodGoals(TODAY), s=sessionFor(TODAY);
+  HomeWidgetBridge.push({date:TODAY, kcalEaten:e.kcal, kcalTarget:G.kcal, protein:e.p, proteinGoal:G.pMin, waterMl:totalWater(day), waterGoalMl:s && s.session!=="Rest" && dayType(TODAY)!=="friday" ? 3500 : 3000}); }
 function render(){
   renderPending=false;
   applyTargets();
@@ -1319,6 +1336,7 @@ function render(){
   if(S.mode!=="loading"){ applyTheme(S.docs.prefs.main?.theme); applyNav(S.docs.prefs.main?.nav); if(S.docs.prefs.main?.uiScale!=null) applyScale(S.docs.prefs.main.uiScale); if(S.docs.prefs.main?.iconScale!=null) applyIcons(S.docs.prefs.main.iconScale); if(S.docs.prefs.main?.tapAnim) applyTap(S.docs.prefs.main.tapAnim); }
   if(window.AndroidShell && AndroidShell.visit) AndroidShell.visit(view.tab, window.scrollY);
   if(window.WeighInRemind) safeMod("WeighInRemind",()=>WeighInRemind.onRender());
+  if(window.HomeWidgetBridge && S.mode!=="loading") safeMod("HomeWidgetBridge",()=>{ hwPush(); return ""; });
   document.querySelectorAll("#tabs button, #bottomNav button").forEach(b=>b.setAttribute("aria-current", b.dataset.tab===view.tab?"page":"false"));
   document.getElementById("dateLabel").textContent = fmt(view.date) + (view.date===TODAY?" · today":"");
   document.getElementById("goToday").hidden = view.date===TODAY;
@@ -1666,7 +1684,7 @@ function vToday(){
         ${window.SuppDrinks?"":SUPPS.map(([k,l])=>`<label class="item" style="grid-template-columns:auto 1fr"><input type="checkbox" data-act="supp" data-k="${k}" ${day.supps[k]?"checked":""}><span>${l}</span></label>`).join("")}
         ${training?`<label class="item" style="grid-template-columns:auto 1fr"><input type="checkbox" data-act="tread" ${day.treadmill?"checked":""}><span>30 min treadmill after lifting</span></label>`:""}
         <label class="item" style="grid-template-columns:auto 1fr"><input type="number" id="sleepH" step="0.5" min="0" max="16" value="${day.sleep??""}" style="width:4.5em" aria-label="Hours slept last night"><span>Hours slept last night</span></label>
-      </div>`;
+      </div>${hcBody?safeMod("HealthConnectBody",()=>hcBody.sleepNote(day)):""}`;
   return `
   ${ddGlance(d)}
   ${window.AppUpdate?AppUpdate.bannerHTML():""}
@@ -1686,6 +1704,7 @@ function vToday(){
         ${w?`<button class="btn ghost small" type="button" data-act="delweight">Remove</button>`:""}
       </form>
       ${w?`<p class="muted" style="font-size:.88rem">${prev?`<span class="num">${(w.kg-prev.kg>0?"+":"")+(w.kg-prev.kg).toFixed(1)}</span> kg vs last weigh-in`:"First weigh-in"}${a7?` · 7-day avg <span class="num">${a7.toFixed(1)}</span>`:""} · <button class="unitbtn" style="text-transform:none" data-act="gotab" data-tab="progress">Progress</button></p>`:`<p class="muted" style="font-size:.9rem">Weigh after the bathroom, before food or water. The weekly average is what counts.</p>`}
+      ${hcBody?safeMod("HealthConnectBody",()=>hcBody.weightNote(w)):""}
       ${goalLine("compact")}
       ${dayType(d)==="saturday"?`<p class="note">Saturday weigh-ins often run high after Friday's salty shrimp. Don't react to it.</p>`:""}
     </div>
@@ -2371,6 +2390,8 @@ function vSettings(){
   ${fold("fprefs2","Food preferences","Likes, never-pick", foodPrefsHtml())}
   ${cat("Reminders")}
   ${window.WeighInRemind?safeMod("WeighInRemind",()=>WeighInRemind.html()):""}
+  ${window.WeeklySummary?safeMod("WeeklySummary",()=>WeeklySummary.html()):""}
+  ${window.HomeWidgetBridge?safeMod("HomeWidgetBridge",()=>HomeWidgetBridge.html()):""}
   ${fold("rem","Phone calendar reminders","Workouts, meals, weigh-in", safeMod("CalendarReminders",()=>CalendarReminders.html(S.docs.prefs.main||{}, crCtx())))}
   ${cat("Connections")}
   ${window.AppUpdate?safe("app updates",()=>AppUpdate.cardHTML()):""}
@@ -2380,7 +2401,7 @@ function vSettings(){
     <p class="muted" style="font-size:.85rem">Status: <span id="syncCopy">${esc(document.getElementById("sync").textContent)}</span>. Changing any setting never deletes your history.</p>
     ${window.SyncStatus?`<div class="row"><button class="btn ghost small" data-act="syncsheet">Sync &amp; backup status</button></div>`:""}
   </div>
-  ${fold("hcset","Health Connect","Steps and water from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML()))}
+  ${fold("hcset","Health Connect","Steps, water, sleep and weight from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML())+(hcBody?safeMod("HealthConnectBody",()=>hcBody.guideHTML()):""))}
   <div class="card"><h3>Friends and sharing</h3><p class="muted" style="font-size:.9rem">Invite family and friends, compare steps and pick exactly what they may see. Everything is private until you switch it on.</p><div class="row"><button class="btn small" data-act="gotab" data-tab="friends">Open Friends</button></div></div>
   ${cat("Data and backup")}
   ${strongCard()}
@@ -2392,6 +2413,8 @@ function vSettings(){
 if(window.AppUpdate){ try{ const st=document.createElement("style"); st.textContent=AppUpdate.css; document.head.appendChild(st); AppUpdate.bind({ render, toast }); }catch(e){} }
 if(window.AndroidShell) AndroidShell.init({ isHome:()=>view.tab==="today", setTab:(t,y)=>{ view.tab=t; try{localStorage.setItem("aziz-cut-tab",t)}catch(_){} render(); window.scrollTo(0,y||0); }, goHome:()=>{ view.tab="today"; try{localStorage.setItem("aziz-cut-tab","today")}catch(_){} render(); window.scrollTo(0,0); } });
 // Opt-in weigh-in reminders (modules/weigh-in-remind): OFF by default; no native call or permission prompt until switched on in Settings.
+if(window.HomeWidgetBridge){ try{ HomeWidgetBridge.init({ toast, onStatus:()=>{ if(view.tab==="settings") render(); } }); }catch(e){ console.warn("HomeWidget", e); } }
+if(window.WeeklySummary){ try{ WeeklySummary.init({ docs:()=>S.docs, toast, render, openProgress:()=>{ try{ const b=document.querySelector('#tabs button[data-tab="progress"]'); if(b) b.click(); }catch(e){} } }); }catch(e){ console.warn("WeeklySummary", e); } }
 if(window.WeighInRemind){ try{ const st=document.createElement("style"); st.textContent=WeighInRemind.css; document.head.appendChild(st); WeighInRemind.init({ weights:()=>S.docs.weights, put, remove, toast, render, today:()=>TODAY, ready:()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("weights")), defaultUnit:()=>{ try{ return window.WorkoutLogger&&WorkoutLogger.settings ? WorkoutLogger.settings().unit : "kg"; }catch(e){ return "kg"; } } }); }catch(e){} }
 if(window.RunTracker && RunTracker.recover) RunTracker.recover(rtCtx()).catch(()=>{}); // Android: a run the GPS service kept recording while the app was closed
 if(window.MusicControl){ MusicControl.init({ get:()=>S.docs.prefs.main?.music||null, set:m=>{ const p=clone(S.docs.prefs.main||{}); p.music=m; put("prefs","main",p,{quiet:true}); }, toast }); MusicControl.bind(document); window.addEventListener("mc:settings",()=>{ view.tab="settings"; render(); setTimeout(()=>{ const el=document.getElementById("musicUrl"); if(el){ el.scrollIntoView({block:"center"}); el.focus(); } },50); }); }
@@ -2544,7 +2567,7 @@ main.addEventListener("click",e=>{
   else if(a==="gofood"){ view.tab="food"; render(); window.scrollTo(0,0); }
   else if(a==="setses"){ const idx=+el.dataset.idx, list=sessionChoices(); if(!list[idx]) return; const w=clone(S.docs.workouts[d]); put("workouts",d,{date:d,sets:{},...w,session:list[idx],idx}); }
   else if(a==="water"){ const day=getDay(d); day.water=Math.max(0,(day.water||0)+(+el.dataset.ml)); flash("water"); saveDay(day); }
-  else if(a==="delweight"){ const old=S.docs.weights[d]; remove("weights",d); if(old) undoToast("Weigh-in removed", ()=>put("weights",d,old)); }
+  else if(a==="delweight"){ const old=S.docs.weights[d]; remove("weights",d); const hcw=!!(old&&hcBody&&old.source==="health-connect"); if(hcw) hcBody.dismissWeight(d); if(old) undoToast("Weigh-in removed", ()=>{ if(hcw) hcBody.restoreWeight(d); put("weights",d,old); }); }
   else if(a==="timer"){ startTimer(+el.dataset.s); }
   else if(a==="addset"){ const n=el.dataset.n; const w=Object.assign({date:d,sets:{}},clone(S.docs.workouts[d])); const ses=sessionFor(d); if(!w.session){w.session=ses.session;w.idx=ses.idx;} const base=PROGRAM[w.session].find(x=>x[0]===n); const arr=w.sets[n]||[]; while(arr.length<(base?base[3]:0)) arr.push({}); arr.push({}); w.sets[n]=arr; put("workouts",d,w); }
   else if(a==="fixed"){ const day=getDay(d); const type=dayType(d), ses=sessionFor(d); const training=type!=="friday"&&!(ses&&ses.session==="Rest"); const keys=training?["adonis","gatorade"]:["adonis"]; let out=day; keys.forEach(k=>{ const f=fixedItem(k); if(out.food.some(i=>i.name===f.name || (k==="gatorade" && i.drink && i.drink.key==="gatorade"))) return; if(k==="gatorade" && window.SuppDrinks){ const r=SuppDrinks.planDrink(out,"gatorade",S.docs.prefs.main||{},{uid}); if(r.day){ out=r.day; return; } } out.food.push({id:uid(),eaten:false,...f}); }); saveDay(out); }
@@ -2577,6 +2600,8 @@ main.addEventListener("click",e=>{
   else if(a==="hcperm"){ if(!hcSync) return; hcSync.requestAccess().then(ok=>{ render(); if(ok) hcSync.syncNow({reason:"manual"}).then(()=>render()); else toast("Hydration access not granted"); }); }
   else if(a==="hcsettings"){ if(hcSync) hcSync.openSettings(); }
   else if(a==="hcstepssync"){ if(!hcSteps) return; el.disabled=true; hcSteps.syncNow({reason:"manual"}).then(r=>{ render(); toast(r.error ? `Health Connect: ${r.error}` : r.today!=null ? `Steps today: ${r.today.toLocaleString("en-US")}${r.changed?"":" (no change)"}` : `Health Connect: no step data for today yet`); }); }
+  else if(a==="hcbodyperm"){ if(!hcBody) return; hcBody.requestAccess().then(ok=>{ render(); if(ok) hcBody.syncNow({reason:"manual"}).then(r=>{ render(); toast(r&&r.error?`Health Connect: ${r.error}`:r&&r.changed?"Filled in from Samsung Health":"Connected. Last night's sleep fills in once Samsung Health has it."); }); else toast("Access not granted"); }); }
+  else if(a==="hcbodysync"){ if(!hcBody) return; el.disabled=true; hcBody.syncNow({reason:"manual"}).then(r=>{ render(); toast(r.error?`Health Connect: ${r.error}`:r.changed?`Filled in ${r.changed} day${r.changed===1?"":"s"} from Samsung Health`:"Nothing new from Samsung Health"); }); }
   else if(a==="hcstepsperm"){ if(!hcSteps) return; hcSteps.requestAccess().then(ok=>{ render(); if(ok) hcSteps.syncNow({reason:"manual"}).then(()=>render()); else toast("Steps access not granted"); }); }
   else if(a==="hcstepssettings"){ if(hcSteps) hcSteps.openSettings(); }
   else if(a==="ghconnect"){ if(!ghSync) return; el.disabled=true; ghSync.connect().then(r=>{ render(); toast(r.error ? `Fitbit: ${r.error}` : `Fitbit connected · ${r.imported||0} water log${r.imported===1?"":"s"} imported`); }); }
@@ -2604,7 +2629,7 @@ main.addEventListener("change",e=>{
     if(k==="restSec"||k==="restCompound"){ const p=clone(S.docs.prefs.main); p.restSec=v; put("prefs","main",p); }
     if(k!=="restSec" && window.WorkoutLogger&&WorkoutLogger.setSettings) WorkoutLogger.setSettings({[k]:v});
     el.value=Math.floor(v/60)+":"+String(v%60).padStart(2,"0"); return; }
-  if(el.id==="sleepH"){ const day=getDay(d); const v=parseFloat(el.value); if(isFinite(v)&&v>=0&&v<=16) day.sleep=v; else delete day.sleep; saveDay(day,{quiet:true}); renderPending=true; return; }
+  if(el.id==="sleepH"){ const day=getDay(d); const v=parseFloat(el.value); if(isFinite(v)&&v>=0&&v<=16) day.sleep=v; else delete day.sleep; if(hcBody) day.sleepSrc={source:"manual"}; saveDay(day,{quiet:true}); renderPending=true; return; }
   if(el.id==="restSoundFile" && el.files && el.files[0]){ if(!window.GymSounds||!GymSounds.setCustom) return; GymSounds.prime(); GymSounds.setCustom(el.files[0]).then(info=>{ if(window.WorkoutLogger&&WorkoutLogger.setSettings) WorkoutLogger.setSettings({restSound:"custom"}); GymSounds.play("custom"); toast("Rest will end with "+info.name); render(); }, err=>toast(err.message||"That sound could not be added")); el.value=""; return; }
     if(el.id==="waterhFile" && el.files && el.files[0]){ const fr=new FileReader(); fr.onload=()=>applyWaterHText(String(fr.result)); fr.readAsText(el.files[0]); return; }
   if(el.dataset.act==="eat"){ const day=getDay(d); const it=day.food.find(i=>i.id===el.dataset.id); if(it) it.eaten=el.checked; flash("food"); saveDay(day); if(el.checked && window.FitMotion){ const c=main.querySelector(`[data-act="eat"][data-id="${el.dataset.id}"]`); if(c) FitMotion.pop(c); } }
