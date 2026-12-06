@@ -9059,6 +9059,243 @@ window.HealthConnectSteps = (() => {
 if (typeof module !== "undefined" && module.exports) module.exports = HealthConnectSteps;
 </script>
 <script>
+/* Health Connect → sleep hours and morning weight, no typing.
+ *
+ * Flow: Samsung Health / Galaxy Watch / a smart scale's app → Android Health Connect
+ * (SleepSessionRecord, WeightRecord) → this module. Read only, no network. The native side is the
+ * shared plugin (modules/health-connect/android/HealthConnectPlugin.kt): hasBodyAccess(),
+ * requestBodyAccess(), readSleep({startMs,endMs}), readWeight({startMs,endMs}). Without the plugin
+ * (web copy, iPhone) every call is a no-op and the two boxes stay hand-typed.
+ *
+ * What it writes (only what the person has not typed themselves):
+ *   days/{date}.sleep = hours (one decimal), days/{date}.sleepSrc = {source:"health-connect", at, origin}
+ *     - the night belongs to the day you woke up; naps and split nights that end that day are added;
+ *       two apps recording the same night (phone + watch) are not added: the app with the most sleep wins.
+ *     - a day whose hours were typed by hand (sleep set and no sleepSrc, or sleepSrc.source "manual") is never touched.
+ *   weights/{date} = {date, kg, source:"health-connect", origin, at}
+ *     - the first weigh-in of the day (the morning one); a date that already has a hand-typed weigh-in
+ *       is never touched; a synced one the person removed stays removed (localStorage list).
+ *
+ * Device-local state in localStorage "aziz-hc-body": {lastSyncAt, lastError, lastResult, removed:{date:1}}.
+ */
+window.HealthConnectBody = (() => {
+  const KEY = "aziz-hc-body";
+  const SOURCE = "health-connect";
+  const LOOKBACK_DAYS = 14;
+  const AUTO_MIN_GAP_MS = 60 * 1000;
+  const MIN_SESSION_MS = 10 * 60 * 1000;   // shorter "sleep" is a watch glitch
+  const MAX_SLEEP_H = 16, MIN_KG = 30, MAX_KG = 300;
+
+  const z = n => String(n).padStart(2, "0");
+  const localDate = d => `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+  const r1 = n => Math.round(n * 10) / 10;
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const APP_NAMES = { "com.sec.android.app.shealth": "Samsung Health", "com.samsung.android.wear.shealth": "Galaxy Watch", "com.google.android.apps.fitness": "Google Fit", "com.fitbit.FitbitMobile": "Fitbit", "com.google.android.apps.healthdata": "Health Connect", "com.garmin.android.apps.connectmobile": "Garmin Connect", "com.xiaomi.wearable": "Mi Fitness", "com.withings.wiscale2": "Withings", "com.renpho.health": "Renpho" };
+  const appName = pkg => APP_NAMES[pkg] || String(pkg || "").split(".").slice(-1)[0] || "Health Connect";
+
+  function readState(storage) { try { const j = storage && storage.getItem(KEY); return j ? JSON.parse(j) : {}; } catch (e) { return {}; } }
+  function writeState(storage, st) { try { storage && storage.setItem(KEY, JSON.stringify(st)); } catch (e) {} }
+  function errorText(e) {
+    const m = String((e && e.message) || e || "");
+    if (/permission|denied|SecurityException/i.test(m)) return "Health Connect access was denied. Tap Allow access, or open Health Connect → App permissions.";
+    if (/not.?installed|unavailable|SDK_UNAVAILABLE/i.test(m)) return "Health Connect is not installed on this phone.";
+    return m || "Sync failed.";
+  }
+
+  // Pure: sessions → {date: {hours, origin}}. The night counts for the local day it ended on.
+  function sleepByDay(sessions) {
+    const per = {};
+    for (const s of sessions || []) {
+      const start = +s.startMs, end = +s.endMs;
+      if (!isFinite(start) || !isFinite(end) || end - start < MIN_SESSION_MS) continue;
+      const asleep = isFinite(+s.asleepMs) && +s.asleepMs > 0 ? Math.min(+s.asleepMs, end - start) : end - start;
+      const date = localDate(new Date(end)), o = s.origin || "";
+      ((per[date] = per[date] || {})[o] = (per[date][o] || 0) + asleep);
+    }
+    const out = {};
+    for (const date of Object.keys(per)) {
+      const best = Object.entries(per[date]).sort((a, b) => b[1] - a[1])[0];
+      const hours = r1(best[1] / 3600000);
+      if (hours > 0 && hours <= MAX_SLEEP_H) out[date] = { hours, origin: best[0] };
+    }
+    return out;
+  }
+
+  // Pure: records → {date: {kg, origin}}, the first reading of each local day.
+  function weightByDay(records) {
+    const out = {};
+    for (const r of (records || []).slice().sort((a, b) => a.timeMs - b.timeMs)) {
+      const kg = r1(+r.kg);
+      if (!isFinite(+r.timeMs) || !(kg >= MIN_KG && kg <= MAX_KG)) continue;
+      const date = localDate(new Date(+r.timeMs));
+      if (!out[date]) out[date] = { kg, origin: r.origin || "" };
+    }
+    return out;
+  }
+
+  // Pure: the day doc after a synced night. Same object back when nothing changes.
+  function applySleep(day, row, now = new Date()) {
+    const src = day && day.sleepSrc;
+    const typed = day && day.sleep != null && !(src && src.source === SOURCE);
+    if (typed || (src && src.source === "manual")) return day;
+    if (src && src.source === SOURCE && day.sleep === row.hours) return day;
+    return Object.assign({}, day, { sleep: row.hours, sleepSrc: { source: SOURCE, at: now.toISOString(), origin: row.origin } });
+  }
+
+  // Pure: the weights doc to save for a date, or null to leave it alone.
+  function applyWeight(cur, date, row, removed, now = new Date()) {
+    if (removed && removed[date]) return null;
+    if (cur && cur.source !== SOURCE) return null;        // typed by hand
+    if (cur && cur.kg === row.kg) return null;             // unchanged
+    return { date, kg: row.kg, source: SOURCE, origin: row.origin, at: now.toISOString() };
+  }
+
+  const isSyncedSleep = day => !!(day && day.sleepSrc && day.sleepSrc.source === SOURCE && day.sleep != null);
+  const isSyncedWeight = w => !!(w && w.source === SOURCE);
+
+  function create({ plugin, getDay, getWeight, put, storage, now = () => new Date(), onChange } = {}) {
+    let st = readState(storage);
+    let hc = { status: null, sleep: null, weight: null };
+    let busy = null, lastAuto = 0;
+    const save = () => writeState(storage, st);
+    const emit = () => { try { onChange && onChange(status()); } catch (e) {} };
+
+    function status() {
+      let state;
+      if (!plugin || typeof plugin.readSleep !== "function" && typeof plugin.hasBodyAccess !== "function") state = "no-plugin";
+      else if (hc.status === "not_installed") state = "not-installed";
+      else if (hc.status === "not_supported") state = "not-supported";
+      else if (hc.sleep === false && hc.weight === false) state = "needs-permission";
+      else if (hc.sleep || hc.weight) state = st.lastError ? "error" : "ready";
+      else state = "unknown";
+      return { state, busy: !!busy, sleep: hc.sleep === true, weight: hc.weight === true, lastSyncAt: st.lastSyncAt || null, lastError: st.lastError || null, lastResult: st.lastResult || null };
+    }
+
+    async function probe() {
+      if (!plugin) return status();
+      try {
+        const a = await plugin.isAvailable();
+        hc.status = (a && a.status) || "not_supported";
+        if (hc.status === "available") { const p = await plugin.hasBodyAccess(); hc.sleep = !!(p && p.sleep); hc.weight = !!(p && p.weight); }
+      } catch (e) { hc.status = "not_supported"; st.lastError = errorText(e); }
+      return status();
+    }
+
+    async function requestAccess() {
+      if (!plugin) return false;
+      await probe();
+      if (hc.status !== "available") return false;
+      try { await plugin.requestBodyAccess(); } catch (e) { st.lastError = errorText(e); save(); }
+      await probe(); emit();
+      return hc.sleep === true || hc.weight === true;
+    }
+
+    async function openSettings() { if (plugin) { try { await plugin.openSettings(); } catch (e) {} } }
+
+    async function run(reason) {
+      const t = now(), today = localDate(t);
+      await probe();
+      if (hc.status !== "available") return { mode: "skipped", error: hc.status === "not_installed" ? "not-installed" : "not-supported" };
+      if (!hc.sleep && !hc.weight && reason === "manual") await requestAccess();
+      if (!hc.sleep && !hc.weight) return { mode: "skipped", error: "needs-permission" };
+      const range = { startMs: new Date(t.getFullYear(), t.getMonth(), t.getDate() - (LOOKBACK_DAYS - 1)).getTime() - 12 * 3600000, endMs: t.getTime() };
+      const res = { mode: "read", sleepDays: 0, weightDays: 0, sleepToday: null, weightToday: null };
+      try {
+        if (hc.sleep) {
+          const nights = sleepByDay(((await plugin.readSleep(range)) || {}).sessions);
+          for (const date of Object.keys(nights)) {
+            if (date > today) continue;
+            const before = getDay(date), after = applySleep(before, nights[date], t);
+            if (after !== before) { res.sleepDays++; put("days", date, after, { quiet: true }); }
+            if (date === today && isSyncedSleep(after)) res.sleepToday = after.sleep;
+          }
+        }
+        if (hc.weight) {
+          const days = weightByDay(((await plugin.readWeight(range)) || {}).records);
+          for (const date of Object.keys(days)) {
+            if (date > today) continue;
+            const doc = applyWeight(getWeight(date), date, days[date], st.removed, t);
+            if (doc) { res.weightDays++; put("weights", date, doc, { quiet: true }); if (date === today) res.weightToday = doc.kg; }
+          }
+        }
+      } catch (e) {
+        st.lastError = errorText(e); st.lastSyncAt = t.toISOString(); save();
+        return { mode: "read", error: st.lastError };
+      }
+      res.changed = res.sleepDays + res.weightDays;
+      st.lastError = null; st.lastSyncAt = t.toISOString(); st.lastResult = Object.assign({ reason }, res); save();
+      return res;
+    }
+
+    async function syncNow({ reason = "manual" } = {}) {
+      if (!plugin) return { mode: "skipped", error: "no-plugin" };
+      if (busy) return busy;
+      busy = run(reason).finally(() => { busy = null; emit(); });
+      emit();
+      return busy;
+    }
+    async function autoSync() {
+      if (!plugin) return { mode: "skipped", error: "no-plugin" };
+      const t = now().getTime();
+      if (t - lastAuto < AUTO_MIN_GAP_MS) return { mode: "skipped", error: "throttled" };
+      lastAuto = t;
+      return syncNow({ reason: "auto" });
+    }
+
+    // The person removed a synced weigh-in: do not bring it back on the next sync.
+    function dismissWeight(date) { st.removed = Object.assign({}, st.removed, { [date]: 1 }); const keep = Object.keys(st.removed).sort().slice(-60); st.removed = Object.fromEntries(keep.map(k => [k, 1])); save(); }
+    function restoreWeight(date) { if (st.removed && st.removed[date]) { delete st.removed[date]; save(); } }
+
+    const fmtTime = iso => { if (!iso) return "never"; const d = new Date(iso), n = now(); const tm = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); return d.toDateString() === n.toDateString() ? tm : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${tm}`; };
+
+    // One muted line under the sleep box / the weigh-in box on Today.
+    function sleepNote(day) {
+      const s = status();
+      if (s.state === "no-plugin" || s.state === "not-supported") return "";
+      if (isSyncedSleep(day)) return `<p class="muted hcb-note" style="font-size:.82rem;margin:4px 0 0">From ${esc(appName(day.sleepSrc.origin))}. Type over it to change it.</p>`;
+      if (!s.sleep && s.state !== "not-installed") return `<p class="muted hcb-note" style="font-size:.82rem;margin:4px 0 0"><button class="unitbtn" style="text-transform:none" data-act="hcbodyperm">Fill this in from Samsung Health</button></p>`;
+      return "";
+    }
+    function weightNote(w) {
+      const s = status();
+      if (s.state === "no-plugin" || s.state === "not-supported") return "";
+      if (isSyncedWeight(w)) return `<p class="muted hcb-note" style="font-size:.82rem;margin:4px 0 0">From ${esc(appName(w.origin))}. Update to change it.</p>`;
+      return "";   // no prompt here: most people type their weight; the switch lives in Settings › Health Connect
+    }
+
+    // Settings → Health Connect.
+    function guideHTML() {
+      const s = status();
+      if (s.state === "no-plugin") return "";
+      const on = [s.sleep && "sleep", s.weight && "weight"].filter(Boolean).join(" and ");
+      const head = s.state === "not-installed" ? "Health Connect is not installed on this phone."
+        : s.state === "not-supported" ? "Health Connect is not supported on this phone."
+        : s.state === "error" ? `Health Connect: ${esc(s.lastError)}`
+        : on ? `On for ${on}. Last sync ${fmtTime(s.lastSyncAt)}.` : "Off. Tap Allow access to turn it on.";
+      return `<details><summary>Sleep and weight from the phone (Health Connect)</summary>
+        <p class="muted" style="font-size:.85rem;margin:6px 0">${head}</p>
+        <div class="row">
+          ${s.sleep && s.weight ? "" : `<button class="btn small" data-act="hcbodyperm">Allow access</button>`}
+          ${s.sleep || s.weight ? `<button class="btn ghost small" data-act="hcbodysync" ${s.busy ? "disabled" : ""}>Sync now</button>` : ""}
+          ${s.state === "not-installed" ? "" : `<button class="btn ghost small" data-act="hcstepssettings">Health Connect settings</button>`}
+        </div>
+        <ol class="muted" style="font-size:.85rem;padding-left:18px;margin:6px 0;display:flex;flex-direction:column;gap:4px">
+          <li><b>Let Samsung Health share them.</b> Samsung Health → Settings → <b>Health Connect</b> → turn on <i>Sleep</i> and <i>Weight</i>. A smart scale works when its app writes weight to Samsung Health or Health Connect.</li>
+          <li>Here, tap <b>Allow access</b> and allow <i>Sleep</i> and <i>Weight</i> (read only). You can allow just one.</li>
+          <li>After that last night's hours and the morning's first weigh-in fill in each time you open the app. The last ${LOOKBACK_DAYS} days are checked.</li>
+          <li><b>Your own numbers win.</b> Anything you typed is never replaced, and a synced weigh-in you remove stays removed.</li>
+        </ol>
+      </details>`;
+    }
+
+    return { status, probe, requestAccess, openSettings, syncNow, autoSync, dismissWeight, restoreWeight, sleepNote, weightNote, guideHTML, state: () => Object.assign({}, st) };
+  }
+
+  return { KEY, SOURCE, LOOKBACK_DAYS, sleepByDay, weightByDay, applySleep, applyWeight, isSyncedSleep, isSyncedWeight, create, appName };
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = HealthConnectBody;
+</script>
+<script>
 /* Ramadan mode for the Aziz Cut Tracker.
  * Plain JS, no imports, no network. Prayer times are computed on the device
  * (sun position), so it works offline. Defaults are Kuwait City, UTC+3, no DST.
@@ -64645,6 +64882,202 @@ window.WeighInRemind = (() => {
 if (typeof module !== "undefined" && module.exports) module.exports = WeighInRemind;
 </script>
 <script>
+/* Weekly summary notification: one line once a week (default Saturday 9:00) with the week's change in
+ * average weight, workouts done and days of food logged. Off by default; the switch is in Settings › Reminders.
+ *
+ * No native code of its own: it uses Capacitor's LocalNotifications (already in the app) to schedule ONE
+ * notification for the next chosen day and time. The text is worked out from the app's own data and the
+ * notification is re-scheduled (same id, so replaced) each time the app opens or its data changes, so the
+ * line is as fresh as the last time Mizan was open. Tapping it opens Mizan on Progress.
+ * The weight itself is never put in the notification (lock screen); only the week's change is.
+ *
+ * Settings per phone: localStorage "mizan-weekly-summary" = {on, day (0 = Sunday … 6), time "HH:MM"}.
+ * API: settings(), save(s), build(docs, today), nextFire(s, now), html(), init(ctx), sync(), handle(el), _setPlugin(fake).
+ * ctx: {docs, today, toast, render, openProgress}.
+ */
+window.WeeklySummary = (() => {
+  const KEY = "mizan-weekly-summary", NOTE_ID = 7201, CHANNEL = "weekly_summary_v1";
+  const DEFAULTS = { on: false, day: 6, time: "09:00" };
+  const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  let ctx = null, fake, lastKey = "", channelMade = false;
+
+  const plugin = () => fake !== undefined ? fake : (typeof window !== "undefined" && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications) || null;
+  const native = () => fake !== undefined ? !!fake : !!(typeof window !== "undefined" && window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  const available = () => !!plugin() && native();
+  const store = () => { try { return typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { return null; } };
+
+  function settings() {
+    let o = {}; try { o = JSON.parse((store() && store().getItem(KEY)) || "{}") || {}; } catch (e) {}
+    const day = Number.isInteger(o.day) && o.day >= 0 && o.day <= 6 ? o.day : DEFAULTS.day;
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(o.time || "") ? o.time : DEFAULTS.time;
+    return { on: o.on === true, day, time };
+  }
+  function save(s) { try { store() && store().setItem(KEY, JSON.stringify(s)); } catch (e) {} return s; }
+
+  const z = n => String(n).padStart(2, "0");
+  const iso = d => `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+  const addDays = (date, n) => { const d = new Date(date + "T12:00:00"); d.setDate(d.getDate() + n); return iso(d); };
+
+  /** Next chosen weekday and time strictly after `now` (local time). */
+  function nextFire(s, now = new Date()) {
+    const [h, m] = s.time.split(":").map(Number);
+    for (let i = 0; i <= 7; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, h, m, 0, 0);
+      if (d.getDay() === s.day && d > now) return d;
+    }
+    return null;
+  }
+
+  /** Pure: the last 7 days ending `today` against the 7 before. → {title, body, parts} */
+  function build(docs, today) {
+    docs = docs || {};
+    const range = (end) => Array.from({ length: 7 }, (_, i) => addDays(end, -i));
+    const cur = range(today), prev = range(addDays(today, -7));
+    const avg = dates => { const v = dates.map(d => docs.weights && docs.weights[d] && +docs.weights[d].kg).filter(x => x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const a1 = avg(cur), a0 = avg(prev);
+    const eaten = d => ((docs.days && docs.days[d] && docs.days[d].food) || []).filter(f => f && f.eaten);
+    const logged = cur.filter(d => eaten(d).length);
+    const kcal = logged.length ? Math.round(logged.reduce((s, d) => s + eaten(d).reduce((t, f) => t + (+f.kcal || 0), 0), 0) / logged.length) : null;
+    const workouts = cur.filter(d => { const w = docs.workouts && docs.workouts[d]; return w && w.sets && Object.values(w.sets).some(a => Array.isArray(a) && a.length); }).length;
+    const parts = [];
+    if (a1 != null && a0 != null) { const diff = Math.round((a1 - a0) * 10) / 10; parts.push(diff === 0 ? "Weight steady this week" : `${diff < 0 ? "Down" : "Up"} ${Math.abs(diff).toFixed(1)} kg on last week's average`); }
+    else if (a1 != null) parts.push("First week of weigh-ins logged");
+    parts.push(`${workouts} workout${workouts === 1 ? "" : "s"}`);
+    parts.push(`food logged ${logged.length} of 7 days${kcal ? `, about ${kcal.toLocaleString("en-US")} kcal a day` : ""}`);
+    return { title: "Your week in Mizan", body: parts.join(" · ") + ". Tap for the full report.", workouts, loggedDays: logged.length, kcal, diff: a1 != null && a0 != null ? Math.round((a1 - a0) * 10) / 10 : null };
+  }
+
+  async function ensureChannel(ln) {
+    if (channelMade || !ln.createChannel) return; channelMade = true;
+    try { await ln.createChannel({ id: CHANNEL, name: "Weekly summary", description: "One line a week about your progress", importance: 3, visibility: 0 }); } catch (e) {}
+  }
+  async function cancel() { const ln = plugin(); if (!ln) return; try { await ln.cancel({ notifications: [{ id: NOTE_ID }] }); } catch (e) {} lastKey = ""; }
+
+  /** Schedules (or replaces) the one pending notification. Never asks for permission by itself. */
+  async function sync(force) {
+    const s = settings(), ln = plugin();
+    if (!s.on || !available() || !ctx) return false;
+    const at = nextFire(s, new Date()); if (!at) return false;
+    // The text describes the 7 days that end on the day it is shown.
+    const msg = build(ctx.docs(), iso(at));
+    const key = at.getTime() + "|" + msg.body;
+    if (!force && key === lastKey) return true;
+    try {
+      const p = await ln.checkPermissions(); if (p && p.display !== "granted") return false;
+      await ensureChannel(ln);
+      await ln.schedule({ notifications: [{ id: NOTE_ID, title: msg.title, body: msg.body, channelId: CHANNEL, schedule: { at, allowWhileIdle: true }, extra: { mizan: "weekly-summary" } }] });
+      lastKey = key; return true;
+    } catch (e) { return false; }
+  }
+
+  async function turnOn() {
+    const ln = plugin(); if (!available()) return false;
+    try { let p = await ln.checkPermissions(); if (p.display !== "granted") p = await ln.requestPermissions(); if (p.display !== "granted") { ctx && ctx.toast && ctx.toast("Notifications are off for Mizan, so the weekly summary stays off."); return false; } } catch (e) { return false; }
+    save(Object.assign(settings(), { on: true }));
+    return sync(true);
+  }
+  async function turnOff() { save(Object.assign(settings(), { on: false })); await cancel(); }
+
+  function html() {
+    const s = settings();
+    const row = (t, sub, ctl) => `<div class="set-row"><span><span>${t}</span>${sub ? `<small>${sub}</small>` : ""}</span>${ctl}</div>`;
+    if (!available()) return `<div class="card" id="wsCard"><h3>Weekly summary</h3><p class="muted" style="font-size:.9rem">Off. One notification a week with your weight change, workouts and food logging. Works in the Mizan Android app.</p></div>`;
+    const sw = `<button class="switch" role="switch" aria-checked="${s.on}" data-ws="toggle" aria-label="Weekly summary"></button>`;
+    if (!s.on) return `<div class="card" id="wsCard"><h3>Weekly summary</h3><div class="set-list">${row("Send it", "Off. Turn on for one line a week: weight change, workouts done, days of food logged.", sw)}</div></div>`;
+    return `<div class="card" id="wsCard"><h3>Weekly summary</h3><div class="set-list">
+      ${row("Send it", `On · ${DAYS[s.day]}s at ${s.time}`, sw)}
+      ${row("Day", "", `<select data-ws="day" aria-label="Summary day">${DAYS.map((d, i) => `<option value="${i}" ${i === s.day ? "selected" : ""}>${d}</option>`).join("")}</select>`)}
+      ${row("Time", "Your phone's local time", `<input type="time" data-ws="time" value="${s.time}" aria-label="Summary time">`)}
+    </div><p class="muted" style="font-size:.82rem;margin:8px 4px 0">It shows the change in your weekly average, never your weight itself. It is as fresh as the last time you opened Mizan.</p></div>`;
+  }
+
+  async function handle(el) {
+    const a = el.dataset.ws, s = settings();
+    if (a === "toggle") { if (s.on) await turnOff(); else await turnOn(); }
+    else if (a === "day") { const d = +el.value; if (d >= 0 && d <= 6) { save(Object.assign(s, { day: d })); await sync(true); } }
+    else if (a === "time") { if (/^([01]\d|2[0-3]):[0-5]\d$/.test(el.value)) { save(Object.assign(s, { time: el.value })); await sync(true); } }
+    ctx && ctx.render && ctx.render();
+  }
+
+  function init(c) {
+    ctx = c;
+    if (typeof document === "undefined") return;
+    document.addEventListener("click", e => { const el = e.target.closest && e.target.closest('[data-ws="toggle"]'); if (el) handle(el); });
+    document.addEventListener("change", e => { const el = e.target.closest && e.target.closest('[data-ws="day"],[data-ws="time"]'); if (el) handle(el); });
+    const ln = plugin();
+    if (ln && ln.addListener) { try { ln.addListener("localNotificationActionPerformed", ev => { const n = ev && ev.notification; if (n && (n.id === NOTE_ID || (n.extra && n.extra.mizan === "weekly-summary")) && ctx.openProgress) ctx.openProgress(); }); } catch (e) {} }
+    setTimeout(() => { sync(); }, 4000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sync(); });
+  }
+
+  return { KEY, NOTE_ID, CHANNEL, settings, save, build, nextFire, sync, html, handle, init, _setPlugin: f => { fake = f; lastKey = ""; channelMade = false; }, _setCtx: c => { ctx = c; } };
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = WeeklySummary;
+</script>
+<script>
+/* Home screen widget bridge: today's calories left, protein and water on the Android home screen.
+ *
+ * The widget is native (android/HomeWidget.kt + res/layout/widget_today.xml). This module only hands it the
+ * day's numbers through the `HomeWidget` plugin whenever they change, and offers an "Add to home screen"
+ * button in Settings. Without the plugin (web copy, iPhone) everything is a no-op.
+ *
+ * API: numbers(input) (pure), push(input) → Promise<bool sent>, html(), init(ctx), handle(el), _setPlugin(fake).
+ * input: {date, kcalEaten, kcalTarget, protein, proteinGoal, waterMl, waterGoalMl}. ctx: {toast, render}.
+ */
+window.HomeWidgetBridge = (() => {
+  let fake, last = "", count = null, canPin = null, ctx = null;
+  const plugin = () => fake !== undefined ? fake : (typeof window !== "undefined" && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.HomeWidget) || null;
+  const int = (v, max) => Math.max(0, Math.min(max, Math.round(+v || 0)));
+
+  /** Pure: whole, clamped numbers the native side can draw as they are. */
+  function numbers(i) {
+    i = i || {};
+    return { date: /^\d{4}-\d{2}-\d{2}$/.test(i.date || "") ? i.date : "", kcalEaten: int(i.kcalEaten, 20000), kcalTarget: int(i.kcalTarget, 20000),
+      protein: int(i.protein, 1000), proteinGoal: int(i.proteinGoal, 1000), waterMl: int(i.waterMl, 20000), waterGoalMl: int(i.waterGoalMl, 20000) };
+  }
+
+  /** Sends the numbers only when they differ from the last send. */
+  async function push(input) {
+    const p = plugin(); if (!p || !p.update) return false;
+    const n = numbers(input); if (!n.date || !n.kcalTarget) return false;
+    const key = JSON.stringify(n); if (key === last) return false;
+    last = key;
+    try { const r = await p.update(n); if (r && typeof r.count === "number") count = r.count; return true; } catch (e) { last = ""; return false; }
+  }
+
+  async function refreshStatus() {
+    const p = plugin(); if (!p || !p.status) return;
+    try { const r = await p.status(); count = r.count; canPin = !!r.canPin; } catch (e) {}
+  }
+
+  function html() {
+    if (!plugin()) return "";
+    const on = count > 0;
+    return `<div class="card" id="hwCard"><h3>Home screen widget</h3>
+      <p class="muted" style="font-size:.9rem">${on ? "On your home screen. It shows calories left, protein and water, and updates whenever you log something." : "Calories left, protein and water on your home screen, without opening Mizan."}</p>
+      ${on ? "" : `<div class="row">${canPin === false ? "" : `<button class="btn small" type="button" data-hw="pin">Add to home screen</button>`}</div>
+      <p class="muted" style="font-size:.82rem;margin:8px 0 0">Or: hold an empty spot on the home screen → Widgets → Mizan.</p>`}</div>`;
+  }
+
+  async function handle(el) {
+    const p = plugin(); if (!p || el.dataset.hw !== "pin") return;
+    try { const r = await p.requestPin(); if (!(r && r.asked) && ctx && ctx.toast) ctx.toast("Hold an empty spot on the home screen, tap Widgets, then Mizan."); } catch (e) { ctx && ctx.toast && ctx.toast("Hold an empty spot on the home screen, tap Widgets, then Mizan."); }
+  }
+
+  function init(c) {
+    ctx = c;
+    if (typeof document === "undefined" || !plugin()) return;
+    document.addEventListener("click", e => { const el = e.target.closest && e.target.closest("[data-hw]"); if (el) handle(el); });
+    const check = () => refreshStatus().then(() => { if (ctx && ctx.onStatus) ctx.onStatus(); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+    check();
+  }
+
+  return { numbers, push, html, handle, init, refreshStatus, _setPlugin: f => { fake = f; last = ""; count = null; canPin = null; } };
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = HomeWidgetBridge;
+</script>
+<script>
 /*
  * AppUpdate: an "Update" button inside the Android app.
  *
@@ -65346,6 +65779,20 @@ try{
     }
   }
 }catch(e){ console.warn("HealthConnectSteps", e); }
+/* Sleep hours and the morning weigh-in through Health Connect (HealthConnectBody, same plugin); a no-op without it */
+let hcBody=null;
+try{
+  if(window.HealthConnectBody){
+    const plugin=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.HealthConnect)||null;
+    if(plugin && typeof plugin.readSleep==="function"){
+      hcBody=HealthConnectBody.create({plugin, getDay, getWeight:d=>S.docs.weights[d], put, storage:window.localStorage, onChange:()=>{ renderPending=true; }});
+      const hcbAuto=()=>{ hcBody.autoSync().then(r=>{ if(r && r.changed){ render(); const bits=[r.weightToday!=null?`${r.weightToday} kg`:"", r.sleepToday!=null?`${r.sleepToday} h sleep`:""].filter(Boolean); if(bits.length) toast(`From Samsung Health: ${bits.join(", ")}`); } else if(renderPending){ renderPending=false; render(); } }).catch(()=>{}); };
+      document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") hcbAuto(); });
+      window.addEventListener("pageshow",hcbAuto);
+      setTimeout(hcbAuto, 2600);
+    }
+  }
+}catch(e){ console.warn("HealthConnectBody", e); }
 /* WaterH via Fitbit: read the Google Health API water log (GoogleHealthWater); a no-op without the Capacitor plugin */
 let ghSync=null;
 try{
@@ -65383,6 +65830,9 @@ function tabMotion(from,to){
   const cls = TAB_ORDER.indexOf(to) < TAB_ORDER.indexOf(from) ? "tab-in-l" : "tab-in-r";
   [main, document.getElementById("lbHost")].forEach(el=>{ if(!el || el.hidden) return; el.classList.remove("tab-in-l","tab-in-r"); void el.offsetWidth; el.classList.add(cls); clearTimeout(el._tabT); el._tabT=setTimeout(()=>el.classList.remove(cls), 300); });
 }
+// Today's numbers for the home screen widget (HomeWidgetBridge sends them only when they change).
+function hwPush(){ const day=getDay(TODAY), e=sum((day.food||[]).filter(i=>i.eaten)), G=foodGoals(TODAY), s=sessionFor(TODAY);
+  HomeWidgetBridge.push({date:TODAY, kcalEaten:e.kcal, kcalTarget:G.kcal, protein:e.p, proteinGoal:G.pMin, waterMl:totalWater(day), waterGoalMl:s && s.session!=="Rest" && dayType(TODAY)!=="friday" ? 3500 : 3000}); }
 function render(){
   renderPending=false;
   applyTargets();
@@ -65391,6 +65841,7 @@ function render(){
   if(S.mode!=="loading"){ applyTheme(S.docs.prefs.main?.theme); applyNav(S.docs.prefs.main?.nav); if(S.docs.prefs.main?.uiScale!=null) applyScale(S.docs.prefs.main.uiScale); if(S.docs.prefs.main?.iconScale!=null) applyIcons(S.docs.prefs.main.iconScale); if(S.docs.prefs.main?.tapAnim) applyTap(S.docs.prefs.main.tapAnim); }
   if(window.AndroidShell && AndroidShell.visit) AndroidShell.visit(view.tab, window.scrollY);
   if(window.WeighInRemind) safeMod("WeighInRemind",()=>WeighInRemind.onRender());
+  if(window.HomeWidgetBridge && S.mode!=="loading") safeMod("HomeWidgetBridge",()=>{ hwPush(); return ""; });
   document.querySelectorAll("#tabs button, #bottomNav button").forEach(b=>b.setAttribute("aria-current", b.dataset.tab===view.tab?"page":"false"));
   document.getElementById("dateLabel").textContent = fmt(view.date) + (view.date===TODAY?" · today":"");
   document.getElementById("goToday").hidden = view.date===TODAY;
@@ -65738,7 +66189,7 @@ function vToday(){
         ${window.SuppDrinks?"":SUPPS.map(([k,l])=>`<label class="item" style="grid-template-columns:auto 1fr"><input type="checkbox" data-act="supp" data-k="${k}" ${day.supps[k]?"checked":""}><span>${l}</span></label>`).join("")}
         ${training?`<label class="item" style="grid-template-columns:auto 1fr"><input type="checkbox" data-act="tread" ${day.treadmill?"checked":""}><span>30 min treadmill after lifting</span></label>`:""}
         <label class="item" style="grid-template-columns:auto 1fr"><input type="number" id="sleepH" step="0.5" min="0" max="16" value="${day.sleep??""}" style="width:4.5em" aria-label="Hours slept last night"><span>Hours slept last night</span></label>
-      </div>`;
+      </div>${hcBody?safeMod("HealthConnectBody",()=>hcBody.sleepNote(day)):""}`;
   return `
   ${ddGlance(d)}
   ${window.AppUpdate?AppUpdate.bannerHTML():""}
@@ -65758,6 +66209,7 @@ function vToday(){
         ${w?`<button class="btn ghost small" type="button" data-act="delweight">Remove</button>`:""}
       </form>
       ${w?`<p class="muted" style="font-size:.88rem">${prev?`<span class="num">${(w.kg-prev.kg>0?"+":"")+(w.kg-prev.kg).toFixed(1)}</span> kg vs last weigh-in`:"First weigh-in"}${a7?` · 7-day avg <span class="num">${a7.toFixed(1)}</span>`:""} · <button class="unitbtn" style="text-transform:none" data-act="gotab" data-tab="progress">Progress</button></p>`:`<p class="muted" style="font-size:.9rem">Weigh after the bathroom, before food or water. The weekly average is what counts.</p>`}
+      ${hcBody?safeMod("HealthConnectBody",()=>hcBody.weightNote(w)):""}
       ${goalLine("compact")}
       ${dayType(d)==="saturday"?`<p class="note">Saturday weigh-ins often run high after Friday's salty shrimp. Don't react to it.</p>`:""}
     </div>
@@ -66443,6 +66895,8 @@ function vSettings(){
   ${fold("fprefs2","Food preferences","Likes, never-pick", foodPrefsHtml())}
   ${cat("Reminders")}
   ${window.WeighInRemind?safeMod("WeighInRemind",()=>WeighInRemind.html()):""}
+  ${window.WeeklySummary?safeMod("WeeklySummary",()=>WeeklySummary.html()):""}
+  ${window.HomeWidgetBridge?safeMod("HomeWidgetBridge",()=>HomeWidgetBridge.html()):""}
   ${fold("rem","Phone calendar reminders","Workouts, meals, weigh-in", safeMod("CalendarReminders",()=>CalendarReminders.html(S.docs.prefs.main||{}, crCtx())))}
   ${cat("Connections")}
   ${window.AppUpdate?safe("app updates",()=>AppUpdate.cardHTML()):""}
@@ -66452,7 +66906,7 @@ function vSettings(){
     <p class="muted" style="font-size:.85rem">Status: <span id="syncCopy">${esc(document.getElementById("sync").textContent)}</span>. Changing any setting never deletes your history.</p>
     ${window.SyncStatus?`<div class="row"><button class="btn ghost small" data-act="syncsheet">Sync &amp; backup status</button></div>`:""}
   </div>
-  ${fold("hcset","Health Connect","Steps and water from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML()))}
+  ${fold("hcset","Health Connect","Steps, water, sleep and weight from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML())+(hcBody?safeMod("HealthConnectBody",()=>hcBody.guideHTML()):""))}
   <div class="card"><h3>Friends and sharing</h3><p class="muted" style="font-size:.9rem">Invite family and friends, compare steps and pick exactly what they may see. Everything is private until you switch it on.</p><div class="row"><button class="btn small" data-act="gotab" data-tab="friends">Open Friends</button></div></div>
   ${cat("Data and backup")}
   ${strongCard()}
@@ -66464,6 +66918,8 @@ function vSettings(){
 if(window.AppUpdate){ try{ const st=document.createElement("style"); st.textContent=AppUpdate.css; document.head.appendChild(st); AppUpdate.bind({ render, toast }); }catch(e){} }
 if(window.AndroidShell) AndroidShell.init({ isHome:()=>view.tab==="today", setTab:(t,y)=>{ view.tab=t; try{localStorage.setItem("aziz-cut-tab",t)}catch(_){} render(); window.scrollTo(0,y||0); }, goHome:()=>{ view.tab="today"; try{localStorage.setItem("aziz-cut-tab","today")}catch(_){} render(); window.scrollTo(0,0); } });
 // Opt-in weigh-in reminders (modules/weigh-in-remind): OFF by default; no native call or permission prompt until switched on in Settings.
+if(window.HomeWidgetBridge){ try{ HomeWidgetBridge.init({ toast, onStatus:()=>{ if(view.tab==="settings") render(); } }); }catch(e){ console.warn("HomeWidget", e); } }
+if(window.WeeklySummary){ try{ WeeklySummary.init({ docs:()=>S.docs, toast, render, openProgress:()=>{ try{ const b=document.querySelector('#tabs button[data-tab="progress"]'); if(b) b.click(); }catch(e){} } }); }catch(e){ console.warn("WeeklySummary", e); } }
 if(window.WeighInRemind){ try{ const st=document.createElement("style"); st.textContent=WeighInRemind.css; document.head.appendChild(st); WeighInRemind.init({ weights:()=>S.docs.weights, put, remove, toast, render, today:()=>TODAY, ready:()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("weights")), defaultUnit:()=>{ try{ return window.WorkoutLogger&&WorkoutLogger.settings ? WorkoutLogger.settings().unit : "kg"; }catch(e){ return "kg"; } } }); }catch(e){} }
 if(window.RunTracker && RunTracker.recover) RunTracker.recover(rtCtx()).catch(()=>{}); // Android: a run the GPS service kept recording while the app was closed
 if(window.MusicControl){ MusicControl.init({ get:()=>S.docs.prefs.main?.music||null, set:m=>{ const p=clone(S.docs.prefs.main||{}); p.music=m; put("prefs","main",p,{quiet:true}); }, toast }); MusicControl.bind(document); window.addEventListener("mc:settings",()=>{ view.tab="settings"; render(); setTimeout(()=>{ const el=document.getElementById("musicUrl"); if(el){ el.scrollIntoView({block:"center"}); el.focus(); } },50); }); }
@@ -66616,7 +67072,7 @@ main.addEventListener("click",e=>{
   else if(a==="gofood"){ view.tab="food"; render(); window.scrollTo(0,0); }
   else if(a==="setses"){ const idx=+el.dataset.idx, list=sessionChoices(); if(!list[idx]) return; const w=clone(S.docs.workouts[d]); put("workouts",d,{date:d,sets:{},...w,session:list[idx],idx}); }
   else if(a==="water"){ const day=getDay(d); day.water=Math.max(0,(day.water||0)+(+el.dataset.ml)); flash("water"); saveDay(day); }
-  else if(a==="delweight"){ const old=S.docs.weights[d]; remove("weights",d); if(old) undoToast("Weigh-in removed", ()=>put("weights",d,old)); }
+  else if(a==="delweight"){ const old=S.docs.weights[d]; remove("weights",d); const hcw=!!(old&&hcBody&&old.source==="health-connect"); if(hcw) hcBody.dismissWeight(d); if(old) undoToast("Weigh-in removed", ()=>{ if(hcw) hcBody.restoreWeight(d); put("weights",d,old); }); }
   else if(a==="timer"){ startTimer(+el.dataset.s); }
   else if(a==="addset"){ const n=el.dataset.n; const w=Object.assign({date:d,sets:{}},clone(S.docs.workouts[d])); const ses=sessionFor(d); if(!w.session){w.session=ses.session;w.idx=ses.idx;} const base=PROGRAM[w.session].find(x=>x[0]===n); const arr=w.sets[n]||[]; while(arr.length<(base?base[3]:0)) arr.push({}); arr.push({}); w.sets[n]=arr; put("workouts",d,w); }
   else if(a==="fixed"){ const day=getDay(d); const type=dayType(d), ses=sessionFor(d); const training=type!=="friday"&&!(ses&&ses.session==="Rest"); const keys=training?["adonis","gatorade"]:["adonis"]; let out=day; keys.forEach(k=>{ const f=fixedItem(k); if(out.food.some(i=>i.name===f.name || (k==="gatorade" && i.drink && i.drink.key==="gatorade"))) return; if(k==="gatorade" && window.SuppDrinks){ const r=SuppDrinks.planDrink(out,"gatorade",S.docs.prefs.main||{},{uid}); if(r.day){ out=r.day; return; } } out.food.push({id:uid(),eaten:false,...f}); }); saveDay(out); }
@@ -66649,6 +67105,8 @@ main.addEventListener("click",e=>{
   else if(a==="hcperm"){ if(!hcSync) return; hcSync.requestAccess().then(ok=>{ render(); if(ok) hcSync.syncNow({reason:"manual"}).then(()=>render()); else toast("Hydration access not granted"); }); }
   else if(a==="hcsettings"){ if(hcSync) hcSync.openSettings(); }
   else if(a==="hcstepssync"){ if(!hcSteps) return; el.disabled=true; hcSteps.syncNow({reason:"manual"}).then(r=>{ render(); toast(r.error ? `Health Connect: ${r.error}` : r.today!=null ? `Steps today: ${r.today.toLocaleString("en-US")}${r.changed?"":" (no change)"}` : `Health Connect: no step data for today yet`); }); }
+  else if(a==="hcbodyperm"){ if(!hcBody) return; hcBody.requestAccess().then(ok=>{ render(); if(ok) hcBody.syncNow({reason:"manual"}).then(r=>{ render(); toast(r&&r.error?`Health Connect: ${r.error}`:r&&r.changed?"Filled in from Samsung Health":"Connected. Last night's sleep fills in once Samsung Health has it."); }); else toast("Access not granted"); }); }
+  else if(a==="hcbodysync"){ if(!hcBody) return; el.disabled=true; hcBody.syncNow({reason:"manual"}).then(r=>{ render(); toast(r.error?`Health Connect: ${r.error}`:r.changed?`Filled in ${r.changed} day${r.changed===1?"":"s"} from Samsung Health`:"Nothing new from Samsung Health"); }); }
   else if(a==="hcstepsperm"){ if(!hcSteps) return; hcSteps.requestAccess().then(ok=>{ render(); if(ok) hcSteps.syncNow({reason:"manual"}).then(()=>render()); else toast("Steps access not granted"); }); }
   else if(a==="hcstepssettings"){ if(hcSteps) hcSteps.openSettings(); }
   else if(a==="ghconnect"){ if(!ghSync) return; el.disabled=true; ghSync.connect().then(r=>{ render(); toast(r.error ? `Fitbit: ${r.error}` : `Fitbit connected · ${r.imported||0} water log${r.imported===1?"":"s"} imported`); }); }
@@ -66676,7 +67134,7 @@ main.addEventListener("change",e=>{
     if(k==="restSec"||k==="restCompound"){ const p=clone(S.docs.prefs.main); p.restSec=v; put("prefs","main",p); }
     if(k!=="restSec" && window.WorkoutLogger&&WorkoutLogger.setSettings) WorkoutLogger.setSettings({[k]:v});
     el.value=Math.floor(v/60)+":"+String(v%60).padStart(2,"0"); return; }
-  if(el.id==="sleepH"){ const day=getDay(d); const v=parseFloat(el.value); if(isFinite(v)&&v>=0&&v<=16) day.sleep=v; else delete day.sleep; saveDay(day,{quiet:true}); renderPending=true; return; }
+  if(el.id==="sleepH"){ const day=getDay(d); const v=parseFloat(el.value); if(isFinite(v)&&v>=0&&v<=16) day.sleep=v; else delete day.sleep; if(hcBody) day.sleepSrc={source:"manual"}; saveDay(day,{quiet:true}); renderPending=true; return; }
   if(el.id==="restSoundFile" && el.files && el.files[0]){ if(!window.GymSounds||!GymSounds.setCustom) return; GymSounds.prime(); GymSounds.setCustom(el.files[0]).then(info=>{ if(window.WorkoutLogger&&WorkoutLogger.setSettings) WorkoutLogger.setSettings({restSound:"custom"}); GymSounds.play("custom"); toast("Rest will end with "+info.name); render(); }, err=>toast(err.message||"That sound could not be added")); el.value=""; return; }
     if(el.id==="waterhFile" && el.files && el.files[0]){ const fr=new FileReader(); fr.onload=()=>applyWaterHText(String(fr.result)); fr.readAsText(el.files[0]); return; }
   if(el.dataset.act==="eat"){ const day=getDay(d); const it=day.food.find(i=>i.id===el.dataset.id); if(it) it.eaten=el.checked; flash("food"); saveDay(day); if(el.checked && window.FitMotion){ const c=main.querySelector(`[data-act="eat"][data-id="${el.dataset.id}"]`); if(c) FitMotion.pop(c); } }

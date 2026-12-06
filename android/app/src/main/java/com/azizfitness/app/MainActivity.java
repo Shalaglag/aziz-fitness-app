@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BarcodeScanPlugin.class);
         registerPlugin(FileSavePlugin.class);
         registerPlugin(WeighInPlugin.class);
+        registerPlugin(HomeWidgetPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
