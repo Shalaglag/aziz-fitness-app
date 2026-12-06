@@ -268,6 +268,15 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       await page.click('button[data-act="foodtab"][data-k="add"]'); await page.waitForTimeout(150);
       assert.strictEqual(await page.$eval("#fname", e => e.value), "", "a fresh sheet starts empty, not with the old draft");
       await page.click('[data-act="foodclose"]');
+      // Legendary products (Aziz's iHerb order, Dec 6) are one-tap chips beside Adonis on the Quick tab, with label numbers.
+      await page.click('.mealgrp [data-act="foodadd"]');
+      await page.waitForSelector('#foodSheet[role="dialog"]');
+      await page.click('button[data-act="foodtab"][data-k="quick"]'); await page.waitForTimeout(150);
+      assert.strictEqual(await page.$eval('[data-act="quick"][data-k="legchips"]', e => e.textContent), "Legendary Protein Chips Nacho Cheese");
+      await page.click('[data-act="quick"][data-k="legpasta"]'); await page.waitForTimeout(200);
+      const leg = await page.evaluate(() => getDay(TODAY).food.find(i => /^Legendary Protein Pasta\+/.test(i.name)));
+      assert.deepStrictEqual([leg.kcal, leg.p, leg.c, leg.f, !!leg.est], [300, 48, 18, 6, false]);
+      await page.evaluate(() => { const b = document.querySelector('[data-act="foodclose"]'); if (b) b.click(); });
       assert.deepStrictEqual(errors, []);
       await page.close();
     });
