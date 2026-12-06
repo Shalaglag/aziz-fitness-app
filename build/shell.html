@@ -595,6 +595,23 @@ body:has(#timer:not([hidden])) .co-fab{display:none}
 .switch{width:46px;height:28px;border-radius:999px;border:0;background:var(--surface-3);position:relative;cursor:pointer;flex:none;padding:0}
 .switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform var(--dur-ui)}
 .switch[aria-checked="true"]{background:var(--good)} .switch[aria-checked="true"]::after{transform:translateX(18px)}
+.setnav{padding:4px 16px}
+.setnav>button{display:flex;align-items:center;gap:12px;width:100%;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;padding:9px 0;min-height:56px;cursor:pointer;font:inherit}
+.setnav>button:first-child{border-top:0}
+.setnav>button>span:nth-child(2){flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.setnav b{font-weight:600}
+.setnav small{color:var(--muted);font-size:.8rem}
+.setnav .ico{width:36px;height:36px;border-radius:11px;background:var(--sunk);color:var(--accent);display:grid;place-items:center;flex:none}
+.setnav .ico svg{width:20px;height:20px}
+.setnav .chev,.setback .chev{width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);flex:none}
+.setpg{display:contents}
+.setpg-workout>.card:first-child>h3:first-child,.setpg-rest>.card:first-child>h3:first-child,.setpg-units>.card:first-child>h3:first-child,.setpg-music>.card:first-child>h3:first-child,.setpg-account>.card:first-child>h3:first-child{display:none}
+.sethead{justify-content:flex-start}
+.sethead h1{font-size:1.6rem}
+.setback{border:0;background:var(--sunk);width:var(--tap,44px);height:var(--tap,44px);border-radius:50%;display:grid;place-items:center;cursor:pointer;flex:none}
+.setback .chev{transform:rotate(135deg);margin-left:4px;border-color:var(--ink)}
+.set-hit{animation:setHit 1.6s ease-out}
+@keyframes setHit{0%,40%{background:color-mix(in srgb,var(--accent) 22%,transparent);box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 22%,transparent);border-radius:8px}100%{background:transparent;box-shadow:0 0 0 6px transparent}}
 /* Guide */
 .jump{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 16px 4px;margin:0 -16px}
 .jump::-webkit-scrollbar{display:none}
@@ -1047,8 +1064,8 @@ function backupNudge(){
   </div>`;
 }
 function syncDataCard(){
-  const host=document.getElementById("dioHost"); host.hidden = view.tab!=="settings";
-  if(view.tab!=="settings" || S.mode==="loading" || !window.DataIO) return;
+  const host=document.getElementById("dioHost"); const dioShow = view.tab==="settings" && (view.setPage==="data" || view.setPage==="all"); host.hidden = !dioShow;
+  if(!dioShow || S.mode==="loading" || !window.DataIO) return;
   if(dioInst){ try{ dioInst.refresh(); }catch(e){} return; }
   loadLb();
   try{
@@ -1346,6 +1363,7 @@ function render(){
   // a module calling render, the deferred render after typing): remember which sheets are open and where they
   // were scrolled, then mark the re-created ones so their open animation is skipped.
   const openSheets={}; main.querySelectorAll(".sheet-wrap[id]").forEach(w=>{ const b=w.querySelector(".sheet-body"); openSheets[w.id]=b?b.scrollTop:0; });
+  if(view.tab!=="settings"){ view.setPage=null; view.setQ=""; }
   const tabFn = ({today:vToday,train:vTrain,food:vFood,progress:vProgress,friends:vFriends,guide:vGuide,settings:vSettings})[view.tab] || vToday;
   main.innerHTML = safe(view.tab+" tab", tabFn);
   main.querySelectorAll(".sheet-wrap[id]").forEach(w=>{ if(!(w.id in openSheets)) return; w.classList.add("sw-keep"); const b=w.querySelector(".sheet-body"); if(b && openSheets[w.id]) b.scrollTop=openSheets[w.id]; });
@@ -2345,9 +2363,10 @@ function vSettings(){
   const cloudReady = !window.claude && !!(window.CloudStore && CloudStore.configured && CloudStore.configured());
   const names = [...new Set(Object.values(PROGRAM).flat().map(e=>e[0]))].sort();
   const mmss=x=>Math.floor(x/60)+":"+String(x%60).padStart(2,"0"), restIn=(k,v,label)=>`<input style="width:6.5em;text-align:center;font-variant-numeric:tabular-nums" inputmode="text" enterkeyhint="done" placeholder="m:ss" value="${mmss(+v||0)}" data-rest-k="${k}" aria-label="${label}">`;
-  return `
-  ${tabHead("Settings", `<button class="btn ghost small" data-act="gotab" data-tab="today">Done</button>`)}
-  ${cat("Appearance")}
+  // Settings is a short list of pages plus a search box (Dec 6): each page holds the same cards the long page had.
+  const ico=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const PAGES=[
+    {id:"appearance", t:"Appearance", sub:"Theme, colour, text size, menu", kw:"dark light look font", ic:'<circle cx="12" cy="12" r="9"></circle><path d="M12 3v18M12 7a5 5 0 0 1 0 10"></path>', html:()=>`
   <div class="card"><div class="set-list">
     ${row("Navigation","Where the sections live",seg("navset",[["bottom","Bottom bar"],["drawer","Side menu"],["both","Both"]],m.nav||"bottom"))}
     ${(()=>{ const sc=uiScale(m.uiScale??1); return row("Text size",`Makes words, rows and boxes smaller or bigger · <b id="scaleVal">${Math.round(sc*100)}%</b>`,`<span class="row" style="gap:6px;justify-content:flex-end;flex-wrap:nowrap"><span aria-hidden="true" style="font-size:.8rem">A</span><input type="range" id="uiScale" min="0.8" max="1.3" step="0.05" value="${sc}" aria-label="Text size"><span aria-hidden="true" style="font-size:1.2rem">A</span><button type="button" class="btn ghost small" data-act="scalereset">Reset</button></span>`); })()}
@@ -2356,11 +2375,15 @@ function vSettings(){
     ${row("Theme","Auto follows your phone",seg("theme",[["system","Auto"],["light","Light"],["dark","Dark"]],theme))}
     ${row("Food look","The calorie card on Food. Ring is the default; Night, Board and Gauge are the other looks",seg("foodlook",FOOD_LOOKS,foodLook()))}
     ${row("App colour","Buttons, tabs and highlights across the whole app",`<span class="row swatches" role="group" aria-label="App colour">${ACCENTS.map(([k,l,c])=>`<button type="button" class="chip swatch" data-act="accent" data-k="${k}" aria-pressed="${currentAccent()===k}"><i style="background:${c}" aria-hidden="true"></i>${l}</button>`).join("")}</span>`)}
-  </div></div>
-  ${cat("Workouts and units")}
+  </div></div>`},
+    {id:"workout", t:"Workout", sub:"Train screen, live view, screen on", kw:"logger gym list quick log", ic:'<path d="M6.5 6.5v11M17.5 6.5v11M3 9.5v5M21 9.5v5M6.5 12h11"></path>', html:()=>`
   <div class="card"><h3>Workout</h3><div class="set-list">
     ${row("Train screen", full?"Templates, Start workout, history":"Today's plan with set rows", seg("tmode",[["full","Full logger"],["quick","Quick log"]],view.trainMode).replace(/data-k=/g,'data-m='))}
     ${lb?row("Live workout view","List is the Strong-style table; Gym is one set at a time with big buttons",seg("lbset",[["list","List"],["gym","Gym"]],lb.gym?"gym":"list",'data-s="gym"')):""}
+    ${lb?row("Keep the screen on","During a workout",sw("lbtog",lb.wake,"Keep the screen on during a workout",'data-s="wake"')):""}
+  </div></div>`},
+    {id:"rest", t:"Rest timer and sounds", sub:"Times, look, sounds, vibration", kw:"bell ding beep buzz countdown", ic:'<circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2M9 2h6"></path>', html:()=>`
+  <div class="card"><h3>Rest timer and sounds</h3><div class="set-list">
     ${lb?row("Rest after big lifts","Bench, rows, hack squat. Type any time: 1:45, 105 or 2m",restIn("restCompound",lb.restCompound,"Rest after big lifts")):row("Rest timer","Starts when you tick a set. Type any time: 1:45, 105 or 2m",restIn("restSec",restSec(),"Rest timer"))}
     ${lb?row("Rest after other lifts","Tap the time between sets in a workout to change one set",restIn("restIso",lb.restIso,"Rest after other lifts")):""}
     ${row("Start the timer after each set","",sw("restauto",m.restAuto!==false,"Start the rest timer after each set"))}
@@ -2370,31 +2393,32 @@ function vSettings(){
         +row("Anime-style pack","Original power-up and battle effects",`<span class="row" style="gap:6px;justify-content:flex-end">${GymSounds.REST_SOUNDS.filter(s=>s.pack==="anime").map(s=>chip(s.id,s.label)).join("")}</span>`)
         +row("Your own sound", mine?`${esc(mine.name)} · ${mine.seconds} s. Kept on this phone only. A locked phone rings the bell instead.`:"Any MP3, M4A or WAV on your phone, up to 3 MB. Kept on this phone only.",`<span class="row" style="gap:6px;justify-content:flex-end">${mine?chip("custom","Use my sound")+`<button type="button" class="btn ghost small" data-act="lbsndclear">Remove</button>`:""}<label class="btn ghost small" style="cursor:pointer">${mine?"Replace":"Add your own sound"}<input type="file" id="restSoundFile" accept="audio/*" hidden></label></span>`); })():""}
     ${lb&&window.GymSounds&&GymSounds.SET_SOUNDS?(()=>{ const cur=lb.setSound||"check"; return row("Sound when you tick a set","Check is your own sound. Tap one to hear it.",`<span class="row" style="gap:6px;justify-content:flex-end">${GymSounds.SET_SOUNDS.concat([{id:"off",label:"Off"}]).map(s=>`<button type="button" class="chip" data-act="lbpick" data-s="setSound" data-k="${s.id}" aria-pressed="${cur===s.id}">${esc(s.label)}</button>`).join("")}</span>`); })():""}
-    ${lb?row("Play a sound when rest ends","",sw("lbtog",lb.sound,"Play a sound when rest ends",'data-s="sound"'))+row("Vibrate when rest ends","",sw("lbtog",lb.vibrate,"Vibrate when rest ends",'data-s="vibrate"'))+row("Buzz at 3, 2, 1","One short buzz for each of the last three seconds",sw("lbtog",lb.countBuzz!==false,"Buzz at 3, 2 and 1 seconds left",'data-s="countBuzz"'))+row("Keep the screen on","During a workout",sw("lbtog",lb.wake,"Keep the screen on during a workout",'data-s="wake"')):""}
-  </div></div>
+    ${lb?row("Play a sound when rest ends","",sw("lbtog",lb.sound,"Play a sound when rest ends",'data-s="sound"'))+row("Vibrate when rest ends","",sw("lbtog",lb.vibrate,"Vibrate when rest ends",'data-s="vibrate"'))+row("Buzz at 3, 2, 1","One short buzz for each of the last three seconds",sw("lbtog",lb.countBuzz!==false,"Buzz at 3, 2 and 1 seconds left",'data-s="countBuzz"')):""}
+  </div></div>`},
+    {id:"units", t:"Units", sub:"kg or lb, per exercise", kw:"kilograms pounds weight", ic:'<path d="M12 3v18M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"></path>', html:()=>`
+  <div class="card"><h3>Units</h3><div class="set-list">
+    ${lb?row("Default unit","New exercises in the full logger",seg("lbset",[["kg","kg"],["lb","lb"]],lb.unit,'data-s="unit"')):""}
+    ${row("Per exercise","Full logger: ••• menu on the exercise → Switch to lb. The plan's exercises are below. History keeps the unit it was logged in.","")}
+  </div>
+  ${fold("units","Plan exercises",`${names.filter(n=>exUnit(n)==="lb").length} in lb`, `<div class="set-list" style="padding-top:4px">${names.map(n=>row(esc(n),"",seg("exunit",[["kg","kg"],["lb","lb"]],exUnit(n),`data-n="${esc(n)}"`))).join("")}</div>`)}
+  </div>`},
+    window.MusicControl&&{id:"music", t:"Music", sub:"YouTube Music controls, playlist", kw:"song play pause", ic:'<path d="M9 18V5l11-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="17" cy="16" r="3"></circle>', html:()=>`
   ${window.MusicControl?(()=>{ const mc=MusicControl.settings(); return `<div class="card"><h3>Music</h3><div class="set-list">
     ${row("Music controls","Play, pause and skip whatever is playing in YouTube Music (or any music app). Mizan never plays music itself.",sw("musictog",mc.on,"Music controls"))}
     ${mc.on?row("Where",'Strip: a slim bar under the header. Icon: a note button that opens a panel. Workout: only on the live workout screen, above the rest timer.',seg("musiclook",MusicControl.LOOKS.map(([k,l])=>[k,l.replace(/ .*/,"")]),mc.look)):""}
     ${mc.on?row("Show song and cover","Song name, artist, a small cover and the real play/pause state. Needs Android's notification access (one switch, asked once). Mizan reads only what is playing.",sw("musicmeta",mc.meta,"Show song name and cover")):""}
     ${mc.on?row("Workout playlist","Paste a YouTube Music playlist or song link. Opens in the YouTube Music app with one tap.",`<input type="url" id="musicUrl" data-music-url inputmode="url" enterkeyhint="done" placeholder="https://music.youtube.com/playlist?list=…" value="${esc(mc.playlist||"")}" style="width:min(100%,22em)" aria-label="Workout playlist link">`):""}
     ${mc.on?`<p class="note info" style="margin-top:8px">YouTube Music keeps playing while you use Mizan only with YouTube Music Premium or YouTube Premium. The free app stops when it leaves the screen.</p>`:""}
-  </div></div>`; })():""}
-  <div class="card"><h3>Units</h3><div class="set-list">
-    ${lb?row("Default unit","New exercises in the full logger",seg("lbset",[["kg","kg"],["lb","lb"]],lb.unit,'data-s="unit"')):""}
-    ${row("Per exercise","Full logger: ••• menu on the exercise → Switch to lb. The plan's exercises are below. History keeps the unit it was logged in.","")}
-  </div>
-  ${fold("units","Plan exercises",`${names.filter(n=>exUnit(n)==="lb").length} in lb`, `<div class="set-list" style="padding-top:4px">${names.map(n=>row(esc(n),"",seg("exunit",[["kg","kg"],["lb","lb"]],exUnit(n),`data-n="${esc(n)}"`))).join("")}</div>`)}
-  </div>
-  ${cat("Targets")}
+  </div></div>`; })():""}`},
+    {id:"targets", t:"Your numbers", sub:"Calories, protein, goal, food likes", kw:"targets kcal macros goal weight questionnaire plan likes never-pick", ic:'<circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><circle cx="12" cy="12" r="1"></circle>', html:()=>`
   ${yourNumbersCard()}
-  ${fold("fprefs2","Food preferences","Likes, never-pick", foodPrefsHtml())}
-  ${cat("Reminders")}
+  ${fold("fprefs2","Food preferences","Likes, never-pick", foodPrefsHtml())}`},
+    {id:"reminders", t:"Reminders", sub:"Weigh-in, weekly summary, widget", kw:"notification notifications home screen widget", ic:'<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2 2 0 0 0 4 0"></path>', html:()=>`
   ${window.WeighInRemind?safeMod("WeighInRemind",()=>WeighInRemind.html()):""}
   ${window.WeeklySummary?safeMod("WeeklySummary",()=>WeeklySummary.html()):""}
   ${window.HomeWidgetBridge?safeMod("HomeWidgetBridge",()=>HomeWidgetBridge.html()):""}
-  ${fold("rem","Phone calendar reminders","Workouts, meals, weigh-in", safeMod("CalendarReminders",()=>CalendarReminders.html(S.docs.prefs.main||{}, crCtx())))}
-  ${cat("Connections")}
-  ${window.AppUpdate?safe("app updates",()=>AppUpdate.cardHTML()):""}
+  ${fold("rem","Phone calendar reminders","Workouts, meals, weigh-in", safeMod("CalendarReminders",()=>CalendarReminders.html(S.docs.prefs.main||{}, crCtx())))}`},
+    {id:"account", t:"Account and sync", sub:"Sign-in, Health Connect, friends", kw:"google login cloud steps water sleep samsung health sharing", ic:'<circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path>', html:()=>`
   <div class="card"><h3>Account and sync</h3>
     <p class="muted" style="font-size:.9rem">${who?`Signed in as <b>${esc(who)}</b>. Everything syncs to your account; this phone keeps a copy for offline use.`:`Not signed in. Everything is saved on this phone${cloudReady?". Sign in or create a free account to keep it safe and sync across devices":""}.`}</p>
     ${!who&&cloudReady?`<div class="row"><button class="btn small" data-act="cloudsignin">Sign in or create account</button></div>`:""}
@@ -2402,11 +2426,47 @@ function vSettings(){
     ${window.SyncStatus?`<div class="row"><button class="btn ghost small" data-act="syncsheet">Sync &amp; backup status</button></div>`:""}
   </div>
   ${fold("hcset","Health Connect","Steps, water, sleep and weight from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML())+(hcBody?safeMod("HealthConnectBody",()=>hcBody.guideHTML()):""))}
-  <div class="card"><h3>Friends and sharing</h3><p class="muted" style="font-size:.9rem">Invite family and friends, compare steps and pick exactly what they may see. Everything is private until you switch it on.</p><div class="row"><button class="btn small" data-act="gotab" data-tab="friends">Open Friends</button></div></div>
-  ${cat("Data and backup")}
+  <div class="card"><h3>Friends and sharing</h3><p class="muted" style="font-size:.9rem">Invite family and friends, compare steps and pick exactly what they may see. Everything is private until you switch it on.</p><div class="row"><button class="btn small" data-act="gotab" data-tab="friends">Open Friends</button></div></div>`},
+    {id:"data", t:"Data and backup", sub:"Backup file, restore, Strong import", kw:"export import csv json save copy photos archive delete", ic:'<path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path>', html:()=>`
   ${strongCard()}
-  <p class="muted" style="font-size:.85rem;margin:0 4px">Backups, restore and other imports are just below.</p>`;
+  <p class="muted" style="font-size:.85rem;margin:0 4px">Backups, restore and other imports are just below.</p>`},
+    window.AppUpdate&&{id:"updates", t:"App updates", sub:"Get the newest build", kw:"update version build apk", ic:'<path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"></path>', html:()=>`
+  ${window.AppUpdate?safe("app updates",()=>AppUpdate.cardHTML()):""}`}
+  ].filter(Boolean);
+  const pg=view.setPage, cur=PAGES.find(x=>x.id===pg);
+  if(cur) return `<div class="tabhead sethead"><button type="button" class="setback" data-act="setpage" data-p="" aria-label="Back to Settings"><i class="chev"></i></button><h1>${cur.t}</h1></div><div class="setpg setpg-${cur.id}">${safe(cur.t, cur.html)}</div>`;
+  if(pg==="all") return `<div class="tabhead sethead"><button type="button" class="setback" data-act="setpage" data-p="" aria-label="Back to Settings"><i class="chev"></i></button><h1>All settings</h1></div>${PAGES.map(x=>cat(x.t)+safe(x.t, x.html)).join("")}`;
+  const q=(view.setQ||"").trim().toLowerCase();
+  let list;
+  if(q){
+    // Search looks at every row title, card title and fold title of every page, plus a few extra words per page.
+    const hits=[], seen=new Set(), tpl=document.createElement("template");
+    PAGES.forEach(x=>{
+      if((x.t+" "+x.sub+" "+x.kw).toLowerCase().includes(q)) hits.push([x,null]);
+      try{ tpl.innerHTML=x.html(); }catch(e){ return; }
+      tpl.content.querySelectorAll(".set-row>span:first-child>span:first-child, h3, summary>span:first-child, [data-setname]").forEach(n=>{ const t=(n.dataset&&n.dataset.setname)||n.textContent.trim(); if(!t || t===x.t || !t.toLowerCase().includes(q) || seen.has(x.id+"|"+t)) return; seen.add(x.id+"|"+t); hits.push([x,t]); });
+    });
+    list = hits.length ? `<div class="card setnav">${hits.slice(0,40).map(([x,t])=>`<button type="button" data-act="setpage" data-p="${x.id}" ${t?`data-find="${esc(t)}"`:""}><span class="ico">${ico(x.ic)}</span><span><b>${esc(t||x.t)}</b><small>${t?"In "+x.t:x.sub}</small></span><i class="chev"></i></button>`).join("")}</div>` : `<p class="muted" style="text-align:center;margin:18px 0">No setting matches “${esc(view.setQ.trim())}”.</p>`;
+  } else {
+    list = `<div class="card setnav">${PAGES.map(x=>`<button type="button" data-act="setpage" data-p="${x.id}"><span class="ico">${ico(x.ic)}</span><span><b>${x.t}</b><small>${x.sub}</small></span><i class="chev"></i></button>`).join("")}</div>
+    <p class="muted" style="font-size:.85rem;text-align:center;margin:4px 0 0"><button type="button" class="unitbtn" style="text-transform:none" data-act="setpage" data-p="all">Show every setting on one page</button></p>`;
+  }
+  return `
+  ${tabHead("Settings", `<button class="btn ghost small" data-act="gotab" data-tab="today">Done</button>`)}
+  <input type="search" class="gsearch" id="setq" placeholder="Search settings" value="${esc(view.setQ||"")}" aria-label="Search settings" enterkeyhint="search">
+  ${list}`;
 }
+// Open a Settings page (null = the list). `find` is a row/card title from search: scroll to it and flash it once.
+function setPage(p, find){
+  view.setPage=p; view.setQ=""; render(); window.scrollTo(0,0);
+  if(!p || !find) return;
+  const n=[...main.querySelectorAll(".set-row>span:first-child>span:first-child, h3, summary>span:first-child, [data-setname]")].find(n=>((n.dataset&&n.dataset.setname)||n.textContent.trim())===find);
+  if(!n) return;
+  for(let d=n.closest("details"); d; d=d.parentElement&&d.parentElement.closest("details")){ d.open=true; if(d.dataset.keep) view.open[d.dataset.keep]=true; }
+  const box=n.closest(".set-row")||n.closest("details")||n.closest(".card")||n;
+  box.scrollIntoView({block:"center"}); box.classList.add("set-hit"); setTimeout(()=>box.classList.remove("set-hit"),1600);
+}
+if(window.AndroidShell && AndroidShell.onBack) AndroidShell.onBack(()=>{ if(view.tab==="settings" && (view.setPage || view.setQ)){ setPage(null); return true; } return false; });
 /* ===================== Events ===================== */
 // Android app (modules/android-shell): back button closes sheets, then returns to Today, then minimises.
 // In-app updates (modules/app-update): Settings card + Today banner; reads the public releases repo (no key), private release with a key as a fallback.
@@ -2417,7 +2477,7 @@ if(window.HomeWidgetBridge){ try{ HomeWidgetBridge.init({ toast, onStatus:()=>{ 
 if(window.WeeklySummary){ try{ WeeklySummary.init({ docs:()=>S.docs, toast, render, openProgress:()=>{ try{ const b=document.querySelector('#tabs button[data-tab="progress"]'); if(b) b.click(); }catch(e){} } }); }catch(e){ console.warn("WeeklySummary", e); } }
 if(window.WeighInRemind){ try{ const st=document.createElement("style"); st.textContent=WeighInRemind.css; document.head.appendChild(st); WeighInRemind.init({ weights:()=>S.docs.weights, put, remove, toast, render, today:()=>TODAY, ready:()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("weights")), defaultUnit:()=>{ try{ return window.WorkoutLogger&&WorkoutLogger.settings ? WorkoutLogger.settings().unit : "kg"; }catch(e){ return "kg"; } } }); }catch(e){} }
 if(window.RunTracker && RunTracker.recover) RunTracker.recover(rtCtx()).catch(()=>{}); // Android: a run the GPS service kept recording while the app was closed
-if(window.MusicControl){ MusicControl.init({ get:()=>S.docs.prefs.main?.music||null, set:m=>{ const p=clone(S.docs.prefs.main||{}); p.music=m; put("prefs","main",p,{quiet:true}); }, toast }); MusicControl.bind(document); window.addEventListener("mc:settings",()=>{ view.tab="settings"; render(); setTimeout(()=>{ const el=document.getElementById("musicUrl"); if(el){ el.scrollIntoView({block:"center"}); el.focus(); } },50); }); }
+if(window.MusicControl){ MusicControl.init({ get:()=>S.docs.prefs.main?.music||null, set:m=>{ const p=clone(S.docs.prefs.main||{}); p.music=m; put("prefs","main",p,{quiet:true}); }, toast }); MusicControl.bind(document); window.addEventListener("mc:settings",()=>{ view.tab="settings"; view.setPage="music"; render(); setTimeout(()=>{ const el=document.getElementById("musicUrl"); if(el){ el.scrollIntoView({block:"center"}); el.focus(); } },50); }); }
 function openDrawer(on){ const d=document.getElementById("drawer"); clearTimeout(d._closeT);
   if(!on){ if(d.hidden) return; d.classList.add("closing"); d._closeT=setTimeout(()=>{ d.hidden=true; d.classList.remove("closing"); }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200); return; }
   d.classList.remove("closing"); d.hidden=false; if(on){ document.getElementById("drawerFoot").textContent=document.getElementById("sync").textContent; const cur=d.querySelector('button[aria-current="page"]'); if(cur) cur.focus({preventScroll:true}); } }
@@ -2511,6 +2571,7 @@ main.addEventListener("click",e=>{
   // "Use without an account" was picked at first start: sign in now (each account holds only its own data), then reload so the phone's entries go up once.
   if(a==="cloudsignin"){ el.disabled=true; CloudStore.connect({mount:document.body,prompt:true}).then(db=>{ if(db) location.reload(); else el.disabled=false; }).catch(()=>{ toast("Couldn't reach the server. Try again when online."); el.disabled=false; }); return; }
   if(a==="backupsnooze"){ put("prefs","main",{...clone(S.docs.prefs.main), backupSnoozeUntil:addDays(TODAY,7)}); toast("Okay, I'll ask again in a week."); return; }
+  if(a==="setpage"){ setPage(el.dataset.p||null, el.dataset.find); return; }
   if(a==="gotab"){ view.tab=el.dataset.tab; try{localStorage.setItem("aziz-cut-tab",view.tab)}catch(_){} render(); window.scrollTo(0,0); return; }
   if(a==="ptab"){ view.pTab=el.dataset.k; render(); return; }
   if(a==="dd-day"){ view.tab="progress"; view.pTab="day"; render(); window.scrollTo(0,0); return; }
@@ -2649,7 +2710,8 @@ main.addEventListener("change",e=>{ if(e.target.id==="iconScale"){ const p=Objec
 main.addEventListener("input",e=>{ if(e.target.id==="uiScale"){ applyScale(e.target.value); const l=document.getElementById("scaleVal"); if(l) l.textContent=Math.round(uiScale(e.target.value)*100)+"%"; } });
 main.addEventListener("change",e=>{ if(e.target.id==="uiScale"){ const p=Object.assign({},clone(S.docs.prefs.main)); p.uiScale=uiScale(e.target.value); applyScale(p.uiScale); put("prefs","main",p); } });
 main.addEventListener("focusin",e=>{ const f=e.target.closest && e.target.closest(".fa-field"); if(f) f.parentElement.querySelectorAll(".fa-field").forEach(x=>x.classList.toggle("is-active",x===f)); });
-main.addEventListener("input",e=>{ if(/^f[kpcf]$/.test(e.target.id)) foodFormSync(); if(e.target.id==="libq"){ view.q=e.target.value; const pos=e.target.selectionStart; render(); const s=document.getElementById("libq"); s.focus(); try{s.setSelectionRange(pos,pos)}catch(_){} } });
+main.addEventListener("input",e=>{ if(/^f[kpcf]$/.test(e.target.id)) foodFormSync(); if(e.target.id==="setq"){ view.setQ=e.target.value; const pos=e.target.selectionStart; render(); const s=document.getElementById("setq"); if(s){ s.focus(); try{s.setSelectionRange(pos,pos)}catch(_){} } }
+  if(e.target.id==="libq"){ view.q=e.target.value; const pos=e.target.selectionStart; render(); const s=document.getElementById("libq"); s.focus(); try{s.setSelectionRange(pos,pos)}catch(_){} } });
 main.addEventListener("submit",e=>{
   e.preventDefault(); const f=e.target.dataset.form, d=view.date;
   if(f==="weight"){ const kg=parseFloat(document.getElementById("wkg").value); if(!(kg>30&&kg<250)){ toast("Enter your weight in kg, e.g. 91.4"); return; } const kg1=Math.round(kg*10)/10, out=weightOutlier(d,kg1);
