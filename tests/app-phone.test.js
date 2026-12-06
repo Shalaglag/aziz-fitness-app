@@ -272,7 +272,9 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       await page.click('.mealgrp [data-act="foodadd"]');
       await page.waitForSelector('#foodSheet[role="dialog"]');
       await page.click('button[data-act="foodtab"][data-k="quick"]'); await page.waitForTimeout(150);
-      assert.strictEqual(await page.$eval('[data-act="quick"][data-k="legchips"]', e => e.textContent), "Legendary Protein Chips Nacho Cheese");
+      assert.strictEqual(await page.$eval('[data-act="quick"][data-k="legchips"]', e => e.textContent), "Protein Chips Nacho Cheese");
+      assert.strictEqual(await page.$$eval('#foodSheet .card:has(h3:text-is("Legendary")) [data-act="quick"]', b => b.length), 10, "all ten Legendary foods sit in their own group");
+      assert.deepStrictEqual(await page.evaluate(() => { const f = fixedItem("legpastrysmores"); return [f.kcal, f.p, f.c, f.f]; }), [180, 20, 19, 9]);
       await page.click('[data-act="quick"][data-k="legpasta"]'); await page.waitForTimeout(200);
       const leg = await page.evaluate(() => getDay(TODAY).food.find(i => /^Legendary Protein Pasta\+/.test(i.name)));
       assert.deepStrictEqual([leg.kcal, leg.p, leg.c, leg.f, !!leg.est], [300, 48, 18, 6, false]);
