@@ -13,6 +13,8 @@ opening Mizan. Aziz's spec, Dec 3 2026.
   decimals). Invalid: the notification asks again. Valid: the entry is stored with `commit()`, and only after that
   succeeds the notification says **Weight saved** with **Undo** (for 10 minutes). The number never appears in a
   notification, so it never shows on the lock screen.
+- Tapping the reminder itself (not **Log weight**) opens Mizan on Today with the weight box focused
+  (`takeOpen()`, ctx `openWeight`). The reminder's text says to pull it down and tap **Log weight** to type in place.
 - Duplicates: one entry per reminder (a second send of the same reminder is ignored); the same number twice within
   2 minutes is one weigh-in; the day's reminder is skipped when today's weigh-in is already in the log.
 - The weight log is `weights/{date}` = `{date, kg}` (kg; lb is converted). Entries saved while Mizan is closed are

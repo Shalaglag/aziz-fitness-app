@@ -122,7 +122,7 @@ object WeighIn {
         if (prefs(ctx).getString("logged", "") == today()) return
         val rid = System.currentTimeMillis().toString()
         prefs(ctx).edit().putString("rid", rid).commit()
-        postAsk(ctx, rid, "Tap Log weight and type it in ${s.unit}.", false)
+        postAsk(ctx, rid, "Pull this down, tap Log weight and type it in ${s.unit} right here. Or tap to open Mizan at the weight box.", false)
     }
 
     // ---- validation (same rules as WeighInRemind.parseWeight) ----
@@ -199,9 +199,28 @@ object WeighIn {
         nm.createNotificationChannel(ch)
     }
 
-    private fun openPi(ctx: Context): PendingIntent {
-        val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        return PendingIntent.getActivity(ctx, NOTE_ID, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    const val EXTRA_OPEN = "weighin_open"
+
+    /** Tapping the notification opens Mizan; `weigh` = straight to the weight box on Today (the reminder), not for "Weight saved". */
+    private fun openPi(ctx: Context, weigh: Boolean): PendingIntent {
+        val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(EXTRA_OPEN, weigh)
+        return PendingIntent.getActivity(ctx, if (weigh) NOTE_ID else NOTE_ID + 3, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    /** The reminder itself was tapped: remember it until the web app asks (it may still be starting). */
+    fun markOpen(ctx: Context, intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN, false) != true) return
+        intent.removeExtra(EXTRA_OPEN)
+        prefs(ctx).edit().putLong("open", System.currentTimeMillis()).commit()
+        listener?.invoke()
+    }
+
+    /** True once per tap, and only for a tap in the last minute (not a stale one from days ago). */
+    fun takeOpen(ctx: Context): Boolean {
+        val at = prefs(ctx).getLong("open", 0L)
+        if (at == 0L) return false
+        prefs(ctx).edit().remove("open").commit()
+        return System.currentTimeMillis() - at < 60_000L
     }
 
     private fun show(ctx: Context, n: Notification) {
@@ -227,7 +246,8 @@ object WeighIn {
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle("Log your weight.")
             .setContentText(text)
-            .setContentIntent(openPi(ctx))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openPi(ctx, true))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(quiet)
@@ -247,7 +267,7 @@ object WeighIn {
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle("Weight saved")
             .setContentText("Added to today's weigh-in. Tap Undo if it was a typo.")
-            .setContentIntent(openPi(ctx))
+            .setContentIntent(openPi(ctx, false))
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)

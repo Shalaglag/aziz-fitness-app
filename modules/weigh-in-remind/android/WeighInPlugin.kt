@@ -21,7 +21,8 @@ import com.getcapacitor.annotation.PermissionCallback
  *   take() -> {entries}                replies saved from the notification, for the weight log
  *   forget({ids})                      entries the web app has settled
  *   setLogged({date})                  today's weigh-in is already in the log: skip today's reminder
- *   event "changed"                    a reply or Undo just happened while the app was alive
+ *   takeOpen() -> {open}               the reminder itself was tapped: show the weight box on Today (once)
+ *   event "changed"                    a reply, Undo or tap just happened while the app was alive
  * Source of truth for the copy in android/app/src/main/java (checked by modules/weigh-in-remind/weigh-in-remind.test.js).
  */
 @CapacitorPlugin(
@@ -30,7 +31,17 @@ import com.getcapacitor.annotation.PermissionCallback
 )
 class WeighInPlugin : Plugin() {
 
-    override fun load() { WeighIn.listener = { notifyListeners("changed", JSObject()) } }
+    override fun load() {
+        WeighIn.listener = { notifyListeners("changed", JSObject()) }
+        WeighIn.markOpen(context, activity?.intent)   // Mizan was closed and the reminder's tap started it
+    }
+
+    /** Mizan was already running and the reminder was tapped. */
+    override fun handleOnNewIntent(intent: android.content.Intent) { super.handleOnNewIntent(intent); WeighIn.markOpen(context, intent) }
+
+    /** takeOpen() -> {open}: true once after the reminder itself was tapped, so the web app shows the weight box. */
+    @PluginMethod
+    fun takeOpen(call: PluginCall) { call.resolve(JSObject().put("open", WeighIn.takeOpen(context))) }
 
     override fun handleOnDestroy() { WeighIn.listener = null }
 

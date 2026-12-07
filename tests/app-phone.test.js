@@ -1245,6 +1245,10 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
           // A reply saved by the phone while Mizan was closed lands in the log on the next sync.
           const r = await page.evaluate(async () => { delete S.docs.weights[TODAY]; window.__wirQ = [{ id: "9-1", rid: "9", date: TODAY, kg: 93.5, value: 93.5, unit: "kg", at: Date.now(), undone: false }]; await WeighInRemind.sync(); return S.docs.weights[TODAY]; });
           assert.strictEqual(r && r.kg, 93.5);
+          // Tapping the reminder itself lands on Today with the weight box focused.
+          const foc = await page.evaluate(async () => { let once = true; const pl = { configure: async () => ({}), requestNotify: async () => ({ granted: true }), take: async () => ({ entries: [] }), forget: async () => { }, setLogged: async () => { }, takeOpen: async () => { const o = once; once = false; return { open: o }; } }; const keep = window.__wir; WeighInRemind._setPlugin(Object.assign(pl, { configure: async o => { keep.push(["configure", o]); return {}; } })); await WeighInRemind.sync(); await new Promise(r => setTimeout(r, 200)); return { tab: view.tab, id: document.activeElement && document.activeElement.id }; });
+          assert.deepStrictEqual(foc, { tab: "today", id: "wkg" });
+          await go(page, "settings");
           await page.click('#wirCard [data-wir="toggle"]'); await page.waitForTimeout(100);
           const last = await page.evaluate(() => window.__wir.filter(c => c[0] === "configure").pop()[1]);
           assert.strictEqual(last.on, false, "turning off cancels");
