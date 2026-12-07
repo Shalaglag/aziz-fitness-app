@@ -66,6 +66,8 @@ Data shape is unchanged apart from the optional `rir` on sets and the optional `
 
 ## Host settings (v45)
 
+Rest time order: a set's own time, then the exercise's time in that workout/template (ready-made programs set one per exercise), then the exercise's saved default, then the Settings times (`restCompound` / `restIso`). `WorkoutLogger.restOwn()` → `{count, names}` of exercises with their own time in templates, saved defaults or the live workout; `WorkoutLogger.restUseSettings()` removes those so everything follows Settings (sets and history untouched; `restResetAt` keeps older workouts from bringing them back when repeated).
+
 `WorkoutLogger.settings()` returns a copy of the logger settings; `WorkoutLogger.setSettings({gym, unit, restCompound, restIso, sound, vibrate, wake, rpe, rir})` merges, saves to `lb_meta/settings` and re-renders the home screen. The app's Settings screen uses these. Gym mode is off by default since v45: live workouts open in the Strong-style List view.
 
 ## Host hooks (v47)
