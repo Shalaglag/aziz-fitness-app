@@ -605,6 +605,26 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       await page.close();
     });
 
+    await t.test("rest timer setting: exercises with their own rest time are listed in Settings and one tap puts them on the Settings times", async () => {
+      const { page, errors } = await openApp(browser, PHONES[0], seed);
+      await page.evaluate(() => { const t = { id: "upper", name: "Upper", folder: "My templates", order: 1, notes: "", exercises: [{ exId: "bench-press-barbell", unit: "kg", notes: "", rest: 60, sets: [{ t: "n", w: 60, r: 10 }, { t: "n", w: 60, r: 8, rest: 45 }] }, { exId: "bicep-curl-dumbbell", unit: "kg", notes: "", sets: [{ t: "n", w: 12, r: 10 }] }] }; localStorage.setItem("lb:lb_templates", JSON.stringify({ upper: t })); localStorage.setItem("aziz-cut-tmode", "full"); });
+      await page.reload(); await page.waitForFunction(() => document.querySelector("#main").children.length > 0);
+      await page.evaluate(() => { const b = document.querySelector('.gs-wrap [data-gs="skip"]'); if (b) b.click(); });
+      await go(page, "settings");
+      await page.waitForFunction(() => !!document.querySelector('[data-act="restown"]'));
+      assert.ok(/1 exercise keeps its own rest time/.test(await page.evaluate(() => document.getElementById("main").textContent)), "Settings names the exercise that ignores the times");
+      page.once("dialog", d => d.accept());
+      await page.evaluate(() => document.querySelector('[data-act="restown"]').click());
+      await page.waitForFunction(() => !document.querySelector('[data-act="restown"]'));
+      await page.waitForFunction(() => { const t = JSON.parse(localStorage.getItem("lb:lb_templates") || "{}").upper; return t && t.exercises[0].rest === undefined; });
+      const tpl = await page.evaluate(() => JSON.parse(localStorage.getItem("lb:lb_templates")).upper);
+      assert.deepStrictEqual(tpl.exercises[0].sets, [{ t: "n", w: 60, r: 10 }, { t: "n", w: 60, r: 8 }], "weights and reps are kept, only the rest times go");
+      assert.strictEqual(tpl.exercises.length, 2);
+      assert.strictEqual(await page.evaluate(() => WorkoutLogger.restOwn().count), 0);
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
+
     await t.test("ticking sets never hides a row: every template, every set (Aziz's bench warm-ups vanished after the 4th tick)", async () => {
       const { page, errors } = await openApp(browser, PHONES[0], seed);
       await openTrain(page);

@@ -679,6 +679,38 @@ Power Clean (Barbell)|Other|Barbell|`;
   const restLabel = s => s > 0 ? mmss(s) : 'Off';
   // Rest after one set: its own time (Strong-style, tap the line under the set) or the exercise's.
   const setRestOf = (e, s) => (s && s.rest) || restOf(e);
+  // Rest times saved on an exercise: ready-made programs put one on every exercise of their templates, "Use this every
+  // time" saves one on the exercise, and a set can have its own. Those win over the two Settings times, so changing
+  // Settings looked like it did nothing for "previous" exercises. restOwnIds lists them; clearRestIn removes them from
+  // one exercise list (true when something changed). Nothing else on the exercise or its sets is touched.
+  const hasOwnRest = e => !!(e && (e.rest || (e.sets || []).some(x => x && x.rest)));
+  function restOwnIds(templates, exercises, active) {
+    const ids = new Set(), scan = exs => (exs || []).forEach(e => { if (hasOwnRest(e)) ids.add(e.exId); });
+    Object.values(templates || {}).forEach(t => scan(t && t.exercises));
+    if (active) scan(active.exercises);
+    Object.values(exercises || {}).forEach(x => { if (x && x.rest) ids.add(x.id); });
+    return [...ids];
+  }
+  function clearRestIn(exs) {
+    let n = 0;
+    (exs || []).forEach(e => { if (e.rest) { delete e.rest; n++; } (e.sets || []).forEach(x => { if (x && x.rest) { delete x.rest; n++; } }); });
+    return n > 0;
+  }
+  // A finished workout from before "use the Settings times for everything" does not bring its old rest times back
+  // when it is repeated or saved as a template. The workout itself is left as it was logged.
+  const restStale = w => !!(w && S.settings.restResetAt && (w.start || 0) < S.settings.restResetAt);
+  const dropRest = e => { const c = Object.assign({}, e, { sets: (e.sets || []).map(x => { const y = Object.assign({}, x); delete y.rest; return y; }) }); delete c.rest; return c; };
+  function restOwn() { const ids = restOwnIds(S.data.templates, S.data.exercises, S.active); return { count: ids.length, names: ids.map(id => getEx(id).name).sort() }; }
+  function restUseSettings() {
+    const before = restOwn().count;
+    Object.values(S.data.templates).forEach(t => { if ((t.exercises || []).some(hasOwnRest)) { const c = clone(t); clearRestIn(c.exercises); put('templates', c); } });
+    Object.values(S.data.exercises).forEach(x => { if (x.rest) { const c = clone(x); delete c.rest; put('exercises', c); } });
+    if (S.active && clearRestIn(S.active.exercises)) { S.active.updated = Date.now(); saveActive(true); }
+    if (E && E.doc !== S.active && E.doc && E.doc.exercises && E.mode !== 'edit') clearRestIn(E.doc.exercises);
+    noteSetting('restResetAt', Date.now());
+    if (E) renderEditor(); else if (!sheets.length) renderMain();
+    return before;
+  }
   const defUnit = exId => getEx(exId).unit || S.settings.unit;
   const workouts = () => memo('ws', () => Object.values(S.data.workouts).filter(w => w.end).sort((a, b) => b.start - a.start));
   const templatesSorted = () => memo('ts', () => sortTpls(Object.values(S.data.templates)));
@@ -1076,7 +1108,7 @@ Power Clean (Barbell)|Other|Barbell|`;
   on('delW', t => { remove('workouts', t.dataset.id); closeSheet(); toast('Workout deleted'); });
   on('saveAsTpl', t => {
     const w = S.data.workouts[t.dataset.id];
-    const tpl = { id: uid(), name: w.name, folder: 'My templates', order: 99, notes: '', exercises: w.exercises.map(e => ({ exId: e.exId, unit: e.unit, notes: e.notes || '', rest: e.rest, ss: e.ss, sets: e.sets.map(s => { const c = clone(s); delete c.done; delete c.pr; return c; }) })) };
+    const tpl = { id: uid(), name: w.name, folder: 'My templates', order: 99, notes: '', exercises: (restStale(w) ? w.exercises.map(dropRest) : w.exercises).map(e => ({ exId: e.exId, unit: e.unit, notes: e.notes || '', rest: e.rest, ss: e.ss, sets: e.sets.map(s => { const c = clone(s); delete c.done; delete c.pr; return c; }) })) };
     put('templates', tpl); toast('Saved as template "' + tpl.name + '"');
   });
   function summaryText(w) {
@@ -1470,7 +1502,7 @@ Power Clean (Barbell)|Other|Barbell|`;
     const st = S.settings, tog = (k, l) => '<label class="lb-check"><input type="checkbox" data-ch="setTog" data-k="' + k + '"' + (st[k] ? ' checked' : '') + '> ' + l + '</label>';
     return '<label class="lb-field inline">Default unit<select class="lb-input" data-ch="setUnit"><option' + (st.unit === 'kg' ? ' selected' : '') + '>kg</option><option' + (st.unit === 'lb' ? ' selected' : '') + '>lb</option></select></label>' +
       '<label class="lb-field inline">Rest after big compounds (m:ss)<input class="lb-input num lb-restin" inputmode="text" placeholder="2:30" value="' + mmss(st.restCompound) + '" data-ch="setRest" data-k="restCompound"></label><label class="lb-field inline">Rest after other lifts (m:ss)<input class="lb-input num lb-restin" inputmode="text" placeholder="1:30" value="' + mmss(st.restIso) + '" data-ch="setRest" data-k="restIso"></label>' +
-      restLookHtml() +
+      restOwnHtml() + restLookHtml() +
       tog('sound', 'Play a sound when rest ends') + tog('vibrate', 'Vibrate when rest ends') + tog('countBuzz', 'Buzz at 3, 2 and 1 seconds left') + tog('wake', 'Keep the screen on during a workout') + tog('rpe', 'Show an RPE column') + tog('rir', 'Show an RIR column (reps in reserve)') + tog('gym', 'Open workouts in Gym mode (big buttons, one set at a time)');
   }
   function restLookHtml() {
@@ -1480,6 +1512,12 @@ Power Clean (Barbell)|Other|Barbell|`;
       '<div class="lb-field"><span>Sound when rest ends</span>' + chips('restSound', restSounds()) + '</div>' +
       '<div class="lb-field"><span>Sound when you tick a set</span>' + chips('setSound', setSounds()) + '</div>';
   }
+  function restOwnHtml() {
+    const o = restOwn(); if (!o.count) return '';
+    return '<div class="lb-field" id="lb-restown"><span>' + o.count + ' exercise' + (o.count > 1 ? 's keep their' : ' keeps its') + ' own rest time</span><small class="lb-muted">From your program or set by you: ' + esc(o.names.slice(0, 4).join(', ')) + (o.count > 4 ? ' and ' + (o.count - 4) + ' more' : '') + '. They ignore the two times above.</small><button class="lb-btn small" data-a="restOwnAsk">Use the times above for every exercise</button></div>';
+  }
+  on('restOwnAsk', () => openSheet({ title: 'Use these times everywhere?', body: () => '<p>' + restOwn().count + ' exercises will stop using their own rest time and follow the two times in Settings. Your workouts, weights and history stay exactly as they are.</p><div class="lb-row"><button class="lb-btn primary wide" data-a="restOwnGo">Yes, use the Settings times</button></div>' }));
+  on('restOwnGo', () => { const n = restUseSettings(); closeSheet(); rerenderTools(); toast(n + ' exercise' + (n === 1 ? '' : 's') + ' now follow' + (n === 1 ? 's' : '') + ' the Settings times'); });
   on('setPick', t => {
     const k = t.dataset.k, v = t.dataset.v;
     if (k === 'restStyle' && !REST_STYLES.some(r => r[0] === v)) return;
@@ -1645,7 +1683,7 @@ Power Clean (Barbell)|Other|Barbell|`;
   function newWorkoutFrom(tpl, from) {
     const w = { id: uid(), name: tpl ? tpl.name : (from ? from.name : workoutNameNow()), templateId: tpl ? tpl.id : from && from.templateId, templateName: tpl ? tpl.name : from && from.templateName, start: Date.now(), notes: '', exercises: [], updated: Date.now() };
     const src = tpl || from;
-    if (src) w.exercises = src.exercises.map(e => ({ exId: e.exId, unit: e.unit || defUnit(e.exId), notes: '', tplNote: e.notes || '', rest: e.rest, ss: e.ss, base: tpl ? e.sets.map(s => clone(s)) : null, sets: e.sets.map(s => Object.assign({ t: s.t, w: '', r: '', km: '', min: '', sec: '', done: false }, s.rest ? { rest: s.rest } : {})) }));
+    if (src) w.exercises = (!tpl && restStale(from) ? src.exercises.map(dropRest) : src.exercises).map(e => ({ exId: e.exId, unit: e.unit || defUnit(e.exId), notes: '', tplNote: e.notes || '', rest: e.rest, ss: e.ss, base: tpl ? e.sets.map(s => clone(s)) : null, sets: e.sets.map(s => Object.assign({ t: s.t, w: '', r: '', km: '', min: '', sec: '', done: false }, s.rest ? { rest: s.rest } : {})) }));
     // Host hook: opts.adaptStart({name, exercises:[{exId, name, sets}]}) may return {exercises:[{from, exId?, name, sets?, note?}], suffix?}
     // (the app uses it for its Travel workout and Short-on-time choices). Unknown names become custom exercises.
     if (tpl && S.opts && S.opts.adaptStart) {
@@ -3139,8 +3177,8 @@ html.lb-noscroll,html.lb-noscroll body{overflow:hidden}
   // Host settings screen: read the logger's settings and change some of them (gym, unit, rest) without opening its Tools tab.
   function settings() { return clone(S.settings); }
   function setSettings(patch) { Object.keys(patch || {}).forEach(k => noteSetting(k, patch[k])); if (!E && !sheets.length) renderMain(); return clone(S.settings); }
-  const api = { mount, refresh, saveStatus, retrySaves, importStrong, parseStrong, buildProgram, toShellRecord, applyVoice, settings, setSettings, previewRest, restStyles: REST_STYLES, restNotifyLooks: REST_NOTIFY, workoutInfo, library: LIB, rotation: ROTATION, mainLifts: MAIN_LIFTS, show(k) { tab = k; renderMain(); },
-    parseRest, setRestOf, fillRemaining, pickPrev, planNext, freshStart, journalStore, sortTpls,
+  const api = { mount, refresh, saveStatus, retrySaves, restOwn, restUseSettings, importStrong, parseStrong, buildProgram, toShellRecord, applyVoice, settings, setSettings, previewRest, restStyles: REST_STYLES, restNotifyLooks: REST_NOTIFY, workoutInfo, library: LIB, rotation: ROTATION, mainLifts: MAIN_LIFTS, show(k) { tab = k; renderMain(); },
+    parseRest, setRestOf, restOwnIds, clearRestIn, fillRemaining, pickPrev, planNext, freshStart, journalStore, sortTpls,
     mergeSettings, gym: { setProgress, gymOrder, nextPending, nextExIndex, resumePoint, restAfter, compareSets, weightStep, bumpVal, snapStep, stepWeight, warmSets, loadableUp, adjustRest },
     swipe: { swipeDecision }, reorder: { dropIndex, moveItem }, replace: { replaceInDoc, replaceScope, suggestHtml, setSubsPref, subsBusyToday } };
   global.WorkoutLogger = api;
