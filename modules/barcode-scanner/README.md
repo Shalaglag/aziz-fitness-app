@@ -47,6 +47,7 @@ document.head.append(Object.assign(document.createElement("style"), { textConten
 BarcodeFood.mount(document.getElementById("bfHost"), {
   onAdd: item => addFood(item),          // addFood adds the id; item.eaten overrides its default
   slot: "Snack",
+  state: view.foodSheet.bc,               // object the app keeps: the card survives the app re-rendering the sheet
   library: {                              // sync remembered products across phone and computer
     get: code => S.docs.barcodes?.[code] || null,
     put: (code, product) => put("barcodes", code, product, { quiet: true }),

@@ -163,3 +163,24 @@ test("Android: BarcodeScanPlugin copy, registration, dependency and module downl
   assert.match(app("build.gradle"), /play-services-code-scanner:/);
   assert.match(app("src/main/AndroidManifest.xml"), /com\.google\.mlkit\.vision\.DEPENDENCIES"\s+android:value="barcode_ui"/);
 });
+
+test("opts.state: a re-mount (the app re-rendering the sheet) keeps the scanned product, grams and slot", async () => {
+  const state = {}, lib = { get: () => null, put() {} }, added = [];
+  const el1 = fakeEl();
+  const m = B.mount(el1, { state, onAdd() {}, library: lib, fetch: () => res(F.full) });
+  await m.lookupCode("5449000000996");
+  assert.match(el1.innerHTML, /Coca-Cola/);
+  el1.on.input({ target: { dataset: { bf: "grams" }, value: "250" } });
+  const el2 = fakeEl();                                   // the sheet was rebuilt: a new host, same state object
+  B.mount(el2, { state, onAdd: i => added.push(i), library: lib, fetch: null });
+  assert.match(el2.innerHTML, /Coca-Cola/);
+  assert.match(el2.innerHTML, /value="250"/);
+  click(el2, "add");
+  assert.equal(added.length, 1); assert.equal(added[0].grams, 250);
+  const el3 = fakeEl();                                   // after adding, the next mount starts clean
+  B.mount(el3, { state, onAdd() {}, library: lib, fetch: null });
+  assert.doesNotMatch(el3.innerHTML, /Add to food/);
+  // a half-finished camera or lookup is not resumed
+  const el4 = fakeEl(); B.mount(el4, { state: { phase: "loading", code: "1" }, onAdd() {}, library: lib, fetch: null });
+  assert.match(el4.innerHTML, /Scan with camera|Type the numbers/);
+});
