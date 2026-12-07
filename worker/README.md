@@ -65,9 +65,25 @@ Errors: `not_signed_in` 401, `not_allowed` 403, `cap_reached` / `out_of_credit` 
 The key is only ever typed into Cloudflare's secret field. It is never in the repo, the APK, the app's data,
 browser storage or a chat.
 
+## ChatGPT plugin (Dec 7 2026)
+
+The same Worker serves the Mizan plugin in ChatGPT (a private ChatGPT Site that forwards its tools here). No Claude
+call, no spending, no new secret: `FIREBASE_API_KEY` in `wrangler.toml` is the public web key from `app/cloud-config.js`.
+
+| | | |
+|---|---|---|
+| `POST /v1/link/start` | owner | `{refreshToken}` → `{code, expiresInSec}`: a one-time pairing code (10 minutes, 5 tries). The refresh token is exchanged once and must belong to the caller. |
+| `GET /v1/link/status` · `POST /v1/link/revoke` | owner | `{linked, waiting, linkedAt, lastUsed, calls}` · forget the link |
+| `POST /v1/link/claim` | the code | `{code}` → `{token}` once; only the token's SHA-256 is kept. 20 guesses an hour at most. |
+| `GET /v1/gpt/tools` | no sign-in | the tool list (names, descriptions, JSON schemas; no data) |
+| `POST /v1/gpt/call` | link token | `{tool, args}` → `{ok, result}`; runs as the owner through Firestore REST with his ID token, so `firestore.rules` apply. 40 a minute, 600 a day. Errors: `not_linked` / `link_expired` 401, `invalid` / `unknown_exercise` / `below_floor` 400 (with `message`), `not_found` 404, `busy` 409. |
+
+Link state (refresh token, token hash, counters) is one record in the ledger's Durable Object. Design and the Site
+prompt: `docs/CHATGPT.md`. Extra checks: `node --test test/account.test.js`, `node test/e2e-link.mjs`.
+
 ## Tests
 
-- `npm test` (repo root) runs `worker/test/core.test.js`: token checks, owner list, body limits, the request
+- `npm test` (repo root) runs `worker/test/core.test.js` and `worker/test/account.test.js`: token checks, owner list, body limits, the request
   (model, effort, caching, history), Haiku prices, and the ledger (cap, 80 %, concurrency, lost answers,
   per-account limits, month rollover).
 - `cd worker && npm install && node test/e2e.mjs`: the Worker in the local Workers runtime against a mock

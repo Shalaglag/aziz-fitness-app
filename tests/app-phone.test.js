@@ -1343,6 +1343,36 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.deepStrictEqual(errors, []);
       await page.close();
     });
+
+    await t.test("Connect ChatGPT: needs sign-in; a code comes from the owner's own service call; Disconnect asks twice", async () => {
+      // Aziz, Dec 7: "integrate Mizan directly with ChatGPT". The card only pairs; the plugin itself lives in ChatGPT.
+      const { page, errors } = await openApp(browser, PHONES[0], seed);
+      const open = async () => { await go(page, "settings"); await page.evaluate(() => { const d = [...document.querySelectorAll("#main details")].find(x => /ChatGPT/.test(x.querySelector("summary").textContent)); d.open = true; d.scrollIntoView(); }); await page.waitForTimeout(250); };
+      await open();
+      assert.match(await page.evaluate(() => [...document.querySelectorAll("#main details")].find(x => /ChatGPT/.test(x.querySelector("summary").textContent)).textContent), /Sign in to your Mizan account first/);
+      assert.strictEqual(await page.evaluate(() => !!document.querySelector('[data-act="gptcode"]')), false);
+      const calls = [];
+      await page.route("https://mizan.test/v1/link/**", async route => { const r = route.request(), u = new URL(r.url()); calls.push({ path: u.pathname, auth: r.headers().authorization, body: r.postData() });
+        const body = u.pathname.endsWith("/status") ? { linked: false, waiting: false } : u.pathname.endsWith("/start") ? { code: "ABCD-2345", expiresInSec: 600 } : { linked: false, waiting: false };
+        await route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) }); });
+      await page.evaluate(() => { window.FITNESS_CLOUD_CONFIG = Object.assign({}, window.FITNESS_CLOUD_CONFIG, { coachEndpoint: "https://mizan.test" });
+        window.CloudStore = Object.assign(window.CloudStore || {}, { currentEmail: () => "aziz@example.com", idToken: () => Promise.resolve("ID.TOKEN"), refreshToken: () => "REFRESH-TOKEN" }); gptLink = { state: "idle" }; render(); });
+      await page.waitForTimeout(400);
+      assert.match(await page.evaluate(() => document.getElementById("gptStatus").textContent), /Not connected/);
+      await page.evaluate(() => document.querySelector('[data-act="gptcode"]').click()); await page.waitForTimeout(400);
+      assert.strictEqual(await page.evaluate(() => document.getElementById("gptCode").textContent), "ABCD-2345");
+      const start = calls.find(c => c.path === "/v1/link/start"); assert.strictEqual(start.auth, "Bearer ID.TOKEN"); assert.deepStrictEqual(JSON.parse(start.body), { refreshToken: "REFRESH-TOKEN" });
+      assert.strictEqual(await page.evaluate(() => JSON.stringify(localStorage).includes("REFRESH-TOKEN") || JSON.stringify(S.docs).includes("ABCD-2345")), false, "neither the sign-in nor the code is stored");
+      await page.evaluate(() => document.querySelector('[data-act="gptunlink"]').click()); await page.waitForTimeout(150);
+      assert.strictEqual(calls.some(c => c.path === "/v1/link/revoke"), false, "first tap only asks");
+      assert.match(await page.evaluate(() => document.querySelector('[data-act="gptunlink"]').textContent), /Tap again/);
+      await page.evaluate(() => document.querySelector('[data-act="gptunlink"]').click()); await page.waitForTimeout(400);
+      assert.strictEqual(calls.some(c => c.path === "/v1/link/revoke"), true);
+      assert.strictEqual(await page.evaluate(() => !!document.getElementById("gptCode")), false);
+      assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
   } finally {
     await browser.close();
   }
