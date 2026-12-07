@@ -253,3 +253,25 @@ test("Kotlin: saved is confirmed only after a successful commit, the number neve
   assert.match(p, /requestPermissionForAlias\("notifications"/);
   assert.match(kt("WeighInReceiver.kt"), /if \(WeighIn\.settings\(ctx\)\.on\) WeighIn\.schedule\(ctx\)/, "reboot re-arms only when on");
 });
+
+test("tapping the reminder itself opens the weight box once; a reply or a plain open does not", async () => {
+  const { W } = fresh({ "mizan-weighin-remind": JSON.stringify({ on: true }) });
+  const p = fakePlugin(); let open = true; p.takeOpen = async () => { const o = open; open = false; return { open: o }; };
+  W._setPlugin(p);
+  let opened = 0; const c = ctxFor({}, { openWeight: () => { opened++; } }); W.init(c);
+  await new Promise(r => setTimeout(r, 5));
+  assert.strictEqual(opened, 1);
+  await W.sync(); await W.sync();
+  assert.strictEqual(opened, 1, "only once per tap");
+});
+
+test("Kotlin: the reminder's tap carries the open flag, Weight saved does not, and the text says how to reply in place", () => {
+  const w = kt("WeighIn.kt"), p = kt("WeighInPlugin.kt");
+  const ask = w.slice(w.indexOf("fun postAsk("), w.indexOf("fun postSaved(")), saved = w.slice(w.indexOf("fun postSaved("));
+  assert.match(ask, /setContentIntent\(openPi\(ctx, true\)\)/);
+  assert.match(saved, /setContentIntent\(openPi\(ctx, false\)\)/);
+  assert.match(ask, /BigTextStyle/);
+  assert.match(w, /Pull this down, tap Log weight and type it in/);
+  assert.match(p, /override fun handleOnNewIntent/); assert.match(p, /WeighIn\.markOpen\(context, activity\?\.intent\)/);
+  assert.match(w, /fun takeOpen[\s\S]*remove\("open"\)/, "the tap is consumed once");
+});

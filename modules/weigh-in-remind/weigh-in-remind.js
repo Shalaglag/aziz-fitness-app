@@ -16,11 +16,11 @@
  *   WeighInRemind.nextFire(settings, nowMs) -> ms of the next reminder (local time) or 0
  *   WeighInRemind.applyEntries(entries, weights, state, io) -> {applied, reverted, changed}   (pure-ish, for tests)
  *   WeighInRemind.html() / css / bind(ctx) / init(ctx) / onRender()
- *       ctx: {weights:()=>S.docs.weights, put(col,id,data,opts), remove(col,id), ready:()=>bool, toast(msg), render(),
+ *       ctx: {openWeight() (show the weight box on Today), weights:()=>S.docs.weights, put(col,id,data,opts), remove(col,id), ready:()=>bool, toast(msg), render(),
  *             defaultUnit:()=>"kg"|"lb", today:()=>"YYYY-MM-DD"}
  *   WeighInRemind._setPlugin(fake)  test hook (also lets the whole-app test run without a phone)
  * Native plugin "WeighIn" (android/WeighInPlugin.kt): configure({on,days,hour,minute,unit}), requestNotify(),
- * take() -> {entries}, forget({ids}), setLogged({date}); event "changed".
+ * take() -> {entries}, takeOpen() -> {open}, forget({ids}), setLogged({date}); event "changed".
  */
 const WeighInRemind = (() => {
   const KEY = "mizan-weighin-remind", STATE = "mizan-weighin-applied";
@@ -146,6 +146,8 @@ const WeighInRemind = (() => {
     const p = plugin(); if (!p || !p.take) return;
     try { const r = await p.take(); pending = (r && r.entries) || []; } catch (e) { pending = null; }
     onRender();
+    // The reminder itself was tapped (not the Log weight reply): open the weight box on Today.
+    if (p.takeOpen) { try { const o = await p.takeOpen(); if (o && o.open && ctx && ctx.openWeight) ctx.openWeight(); } catch (e) { } }
   }
   function onRender() {
     if (!ctx || busy) return;
@@ -196,7 +198,7 @@ const WeighInRemind = (() => {
       ${row("Quick picks", "", `<span class="row" style="gap:6px;justify-content:flex-end"><button type="button" class="chip" data-wir="suggested" aria-pressed="${sug}">Mon + Thu 8:30</button><button type="button" class="chip" data-wir="daily" aria-pressed="${all}">Every day</button></span>`)}
       ${row("Time", "Your phone's local time", `<input type="time" class="wir-time" data-wir="time" value="${s.time}" aria-label="Reminder time">`)}
       ${row("Unit you type", "Saved to your weight log in kg", `<span class="seg" role="group"><button type="button" data-wir="unit" data-k="kg" aria-pressed="${u === "kg"}">kg</button><button type="button" data-wir="unit" data-k="lb" aria-pressed="${u === "lb"}">lb</button></span>`)}
-    </div><p class="muted" style="font-size:.82rem;margin:8px 4px 0">Tap <b>Log weight</b> on the notification, type the number and send. The number is never shown on the lock screen. If today's weigh-in is already logged, that day's reminder is skipped.</p></div>`;
+    </div><p class="muted" style="font-size:.82rem;margin:8px 4px 0">Pull the notification down, tap <b>Log weight</b>, type the number and send; it saves without opening Mizan. Tapping the notification itself opens Mizan at the weight box. The number is never shown on the lock screen. If today's weigh-in is already logged, that day's reminder is skipped.</p></div>`;
   }
 
   async function handle(el) {
