@@ -1142,6 +1142,16 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       await page.click('.fl-way[data-k="barcode"]'); await page.waitForTimeout(150);
       assert.ok(await page.$("#bcHost"), "Barcode shows the barcode card alone");
       await page.screenshot({ path: SHOTS + "/add-food-360px.png" }).catch(() => {});
+      // A scanned product survives the app re-rendering the sheet (a sync arriving), also while typing the grams (Dec 7).
+      await page.evaluate(() => { S.docs.barcodes["5449000000996"] = { code: "5449000000996", name: "Cola", brand: "", per100: { kcal: 42, p: 0, c: 10.6, f: 0 }, serving: null, missing: [], source: "off" }; });
+      await page.fill('#bcHost [data-bf="code"]', "5449000000996"); await page.click('#bcHost [data-bf="manual"] button'); await page.waitForTimeout(150);
+      await page.fill('#bcHost [data-bf="grams"]', "250");
+      await page.evaluate(() => render()); await page.waitForTimeout(100);
+      const bc = await page.evaluate(() => ({ grams: (document.querySelector('#bcHost [data-bf="grams"]') || {}).value, focus: document.activeElement && document.activeElement.dataset.bf }));
+      assert.deepStrictEqual(bc, { grams: "250", focus: "grams" }, "barcode card kept after a re-render");
+      await page.click('#bcHost [data-bf="add"]'); await page.waitForTimeout(200);
+      const bcRow = await page.evaluate(() => S.docs.days[TODAY].food.find(i => i.barcode === "5449000000996"));
+      assert.ok(bcRow && bcRow.grams === 250 && bcRow.kcal === 105, "scanned food added with the typed grams");
       assert.deepStrictEqual(errors, []);
       await page.close();
     });
