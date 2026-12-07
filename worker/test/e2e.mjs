@@ -70,7 +70,7 @@ const ask = (t, q, extra) => fetch(base + "/v1/chat", { method: "POST", headers:
 const lines = async r => (await r.text()).trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
 
 try {
-  await check("health says key and owner are set, no secrets", async () => { const j = await (await fetch(base + "/v1/health")).json(); assert.deepEqual(j, { ok: true, model: "claude-haiku-5-5", keySet: true, ownerSet: true }); });
+  await check("health says key and owner are set, no secrets", async () => { const j = await (await fetch(base + "/v1/health")).json(); assert.deepEqual(j, { ok: true, model: "claude-haiku-5-5", keySet: true, ownerSet: true, fdcKeySet: false, chatLink: true }); });
   await check("no token -> 401", async () => { const r = await fetch(base + "/v1/chat", { method: "POST", body: "{}" }); assert.equal(r.status, 401); });
   await check("forged token -> 401", async () => { const r = await ask(owner.slice(0, -4) + "AAAA", "hi"); assert.equal(r.status, 401); });
   await check("stranger's valid account -> 403 not_allowed, Claude never called", async () => { seen = []; const r = await ask(stranger, "hi"); assert.equal(r.status, 403); assert.equal((await r.json()).error, "not_allowed"); assert.equal(seen.length, 0); });

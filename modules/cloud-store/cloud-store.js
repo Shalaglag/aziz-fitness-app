@@ -223,12 +223,15 @@ const CloudStore = (() => {
   // Firebase ID token of the signed-in person (null when nobody is signed in). The coach endpoint
   // checks it server-side before calling Claude.
   function idToken() { return state.user && state.user.getIdToken ? state.user.getIdToken().catch(() => null) : Promise.resolve(null); }
+  // The account's Firebase refresh token, handed only to the Mizan service when the owner connects ChatGPT
+  // (Settings > Account and sync), so the service can act as this account under the same Firestore rules.
+  function refreshToken() { return state.user && typeof state.user.refreshToken === "string" ? state.user.refreshToken : null; }
   async function signOut() { if (state.auth) await state.auth.signOut(); state.user = null; }
   // The unscoped Firestore handle and uid, for the shared Friends collections (modules/friends), whose
   // access is enforced by firestore.rules. Null before sign-in.
   function raw() { return state.user && state.fs ? { fs: state.fs, uid: state.user.uid, email: state.user.email } : null; }
 
-  return { validConfig, configured, loadConfig, connect, localOnly, setLocalOnly, shouldAsk, LOCAL_ONLY_KEY, signOut, currentEmail, idToken, raw, authMessage, cancelled, signInWithGoogle, scoped, loadSdk, SDK, LOCAL_SDK, GOOGLE_PLUGIN };
+  return { validConfig, configured, loadConfig, connect, localOnly, setLocalOnly, shouldAsk, LOCAL_ONLY_KEY, signOut, currentEmail, idToken, refreshToken, raw, authMessage, cancelled, signInWithGoogle, scoped, loadSdk, SDK, LOCAL_SDK, GOOGLE_PLUGIN };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = CloudStore;

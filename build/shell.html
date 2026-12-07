@@ -2431,13 +2431,14 @@ function vSettings(){
   ${window.WeeklySummary?safeMod("WeeklySummary",()=>WeeklySummary.html()):""}
   ${window.HomeWidgetBridge?safeMod("HomeWidgetBridge",()=>HomeWidgetBridge.html()):""}
   ${fold("rem","Phone calendar reminders","Workouts, meals, weigh-in", safeMod("CalendarReminders",()=>CalendarReminders.html(S.docs.prefs.main||{}, crCtx())))}`},
-    {id:"account", t:"Account and sync", sub:"Sign-in, Health Connect, friends", kw:"google login cloud steps water sleep samsung health sharing", ic:'<circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path>', html:()=>`
+    {id:"account", t:"Account and sync", sub:"Sign-in, Health Connect, friends", kw:"google login cloud steps water sleep samsung health sharing chatgpt openai plugin assistant connect", ic:'<circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path>', html:()=>`
   <div class="card"><h3>Account and sync</h3>
     <p class="muted" style="font-size:.9rem">${who?`Signed in as <b>${esc(who)}</b>. Everything syncs to your account; this phone keeps a copy for offline use.`:`Not signed in. Everything is saved on this phone${cloudReady?". Sign in or create a free account to keep it safe and sync across devices":""}.`}</p>
     ${!who&&cloudReady?`<div class="row"><button class="btn small" data-act="cloudsignin">Sign in or create account</button></div>`:""}
     <p class="muted" style="font-size:.85rem">Status: <span id="syncCopy">${esc(document.getElementById("sync").textContent)}</span>. Changing any setting never deletes your history.</p>
     ${window.SyncStatus?`<div class="row"><button class="btn ghost small" data-act="syncsheet">Sync &amp; backup status</button></div>`:""}
   </div>
+  ${fold("gptlink","ChatGPT","Log food and workouts by chatting", gptLinkHtml(who))}
   ${fold("hcset","Health Connect","Steps, water, sleep and weight from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML())+(hcBody?safeMod("HealthConnectBody",()=>hcBody.guideHTML()):""))}
   <div class="card"><h3>Friends and sharing</h3><p class="muted" style="font-size:.9rem">Invite family and friends, compare steps and pick exactly what they may see. Everything is private until you switch it on.</p><div class="row"><button class="btn small" data-act="gotab" data-tab="friends">Open Friends</button></div></div>`},
     {id:"data", t:"Data and backup", sub:"Backup file, restore, Strong import", kw:"export import csv json save copy photos archive delete", ic:'<path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path>', html:()=>`
@@ -2581,6 +2582,12 @@ main.addEventListener("click",e=>{
   if(a==="dd-focus"){ const t=document.getElementById(el.dataset.target); if(t){ const f=t.closest("details"); if(f) f.open=true; t.scrollIntoView({behavior:"smooth",block:t.matches("input,button")?"center":"start"}); t.focus({preventScroll:true}); if(t.classList.contains("card")){ t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash"); } } return; }
   if(a==="backup"){ el.disabled=true; backupNow(); return; }
   if(a==="syncsheet"){ openSyncSheet(); return; }
+  if(a==="gptcode"){ const rt=window.CloudStore && CloudStore.refreshToken ? CloudStore.refreshToken() : null; if(!rt){ toast(GPT_ERR.not_signed_in); return; }
+    gptLink={...gptLink, busy:true, sure:false}; render();
+    gptLinkCall("/v1/link/start","POST",{refreshToken:rt}).then(j=>{ gptLink={...gptLink, state:"ready", busy:false, code:j.code, waiting:true}; }).catch(e=>{ gptLink={...gptLink, busy:false}; toast(gptErr(e)); }).then(scheduleRender); return; }
+  if(a==="gptunlink"){ if(!gptLink.sure){ gptLink={...gptLink, sure:true}; render(); setTimeout(()=>{ if(gptLink.sure){ gptLink={...gptLink, sure:false}; scheduleRender(); } },5000); return; }
+    gptLink={...gptLink, busy:true, sure:false}; render();
+    gptLinkCall("/v1/link/revoke","POST",{}).then(()=>{ gptLink={state:"ready", linked:false, waiting:false}; toast("ChatGPT disconnected."); }).catch(e=>{ gptLink={...gptLink, busy:false}; toast(gptErr(e)); }).then(scheduleRender); return; }
   // "Use without an account" was picked at first start: sign in now (each account holds only its own data), then reload so the phone's entries go up once.
   if(a==="cloudsignin"){ el.disabled=true; CloudStore.connect({mount:document.body,prompt:true}).then(db=>{ if(db) location.reload(); else el.disabled=false; }).catch(()=>{ toast("Couldn't reach the server. Try again when online."); el.disabled=false; }); return; }
   if(a==="backupsnooze"){ put("prefs","main",{...clone(S.docs.prefs.main), backupSnoozeUntil:addDays(TODAY,7)}); toast("Okay, I'll ask again in a week."); return; }
@@ -2801,6 +2808,33 @@ function proteinGapHtml(day){
   const x = window.SuggestWhy ? SuggestWhy.protein(r, {date:day.date||view.date, proteinMin:TARGET.pMin, items:day.food.length}) : null;
   if(x && swIgnored(x.key)) return "";
   return `<div class="note info" style="display:flex;flex-direction:column;gap:6px"><span>${esc(ProteinGap.summary(r))}</span>${can?`<div><button class="btn small" data-act="pgadd">Add to this day</button></div>`:""}${swWhy(()=>x, ()=>(can?`<button type="button" class="sw-btn" data-act="pgadd">Add to this day</button>`:"")+SuggestWhy.ignoreBtn(x.key, 1, "Ignore today"))}</div>`;
+}
+/* ChatGPT link (Settings > Account and sync > ChatGPT). The Mizan plugin in ChatGPT talks to the Mizan service
+ * (worker/src/link.js); this card pairs the two with a one-time code. "Get a code" sends this account's sign-in to
+ * the service (owner only), which answers with a code that works once, for 10 minutes. Disconnect forgets it. */
+let gptLink={state:"idle"};
+async function gptLinkCall(path, method, body){
+  const base=coachBase(); if(!base) throw new Error("no_endpoint");
+  const token = window.CloudStore && CloudStore.idToken ? await CloudStore.idToken().catch(()=>null) : null;
+  if(!token) throw new Error("not_signed_in");
+  const res=await fetch(base+path,{method, headers:{authorization:"Bearer "+token,"content-type":"application/json"}, body: body?JSON.stringify(body):undefined});
+  const j=await res.json().catch(()=>null); if(!res.ok || !j) throw new Error((j&&j.error)||"server_error");
+  return j;
+}
+const GPT_ERR={not_signed_in:"Sign in to your Mizan account first.", not_allowed:"This service only works for its owner's account.", no_endpoint:"The Mizan service isn't set up on this phone.", link_expired:"Your sign-in is too old for this. Sign out, sign in again, then retry.", not_configured:"The Mizan service needs its update first. Try again in a few minutes.", not_found:"The Mizan service needs its update first. Try again in a few minutes."};
+const gptErr=e=>GPT_ERR[e&&e.message] || (navigator.onLine===false ? "You're offline. Try again when connected." : "Couldn't reach the Mizan service. Try again.");
+function gptLinkLoad(){ if(gptLink.state!=="idle") return; gptLink={state:"loading"};
+  gptLinkCall("/v1/link/status","GET").then(j=>{ gptLink={state:"ready", ...j}; }).catch(e=>{ gptLink={state:"error", err:gptErr(e)}; }).then(scheduleRender); }
+function gptLinkHtml(who){
+  if(!who) return `<p class="muted" style="font-size:.9rem">Sign in to your Mizan account first. ChatGPT can only be connected to a signed-in account.</p>`;
+  const g=gptLink; if(g.state==="idle") gptLinkLoad();
+  const when=t=>t?new Date(t).toLocaleDateString("en-GB",{day:"numeric",month:"short"}):"";
+  const status = g.state==="loading"||g.state==="idle" ? "Checking…" : g.state==="error" ? esc(g.err) : g.linked ? `<b>Connected.</b> ${g.lastUsed?`Last used ${esc(when(g.lastUsed))}.`:"Not used yet."}` : "Not connected.";
+  return `<p class="muted" style="font-size:.9rem">Connect the Mizan plugin in your ChatGPT app, then ask it to log food, weigh-ins and workouts or read your day. It can only reach this account, it asks before deleting anything, and you can disconnect it here at any time.</p>
+    <p style="font-size:.9rem" id="gptStatus">${status}</p>
+    ${g.code?`<div class="card" style="text-align:center"><div class="label">One-time code · 10 minutes</div><div id="gptCode" style="font:700 1.9rem var(--mono);letter-spacing:.08em;padding:.3rem 0;user-select:all">${esc(g.code)}</div><p class="muted" style="font-size:.85rem;margin:0">In ChatGPT, say: <b>Connect Mizan with code ${esc(g.code)}</b></p></div>`:""}
+    <div class="row"><button class="btn small" data-act="gptcode" ${g.busy?"disabled":""}>${g.code?"Get a new code":g.linked?"Connect again":"Get a connection code"}</button>
+    ${g.linked||g.waiting||g.code?`<button class="btn ghost small" data-act="gptunlink" ${g.busy?"disabled":""}>${g.sure?"Tap again to disconnect":"Disconnect ChatGPT"}</button>`:""}</div>`;
 }
 // The Mizan service's BASE address (AI settings or cloud-config), without a pasted /v1/… suffix.
 // One door to the Mizan service's /v1/read for every image/description reader (menu, plate, label, describe).

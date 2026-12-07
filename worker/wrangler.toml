@@ -11,6 +11,9 @@ workers_dev = true
 [vars]
 FIREBASE_PROJECT_ID = "aziz-fitness"
 COACH_TZ = "Asia/Kuwait"
+# Firebase web API key (the same public value as app/cloud-config.js; not a secret). The ChatGPT link uses it to
+# renew the owner's sign-in; firestore.rules still limit every read and write to that account.
+FIREBASE_API_KEY = "AIzaSyB1xvB49LW6gyXM1U7Q1NIO3cKYDkNO_a8"
 
 [[durable_objects.bindings]]
 name = "LEDGER"

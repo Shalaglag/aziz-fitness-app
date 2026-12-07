@@ -17,6 +17,7 @@ under `users/{uid}/...`.
   (`android/GoogleSignInPlugin.kt`, Credential Manager) returns a Google ID token that signs the Firebase
   account in with `signInWithCredential`; on the website Firebase's `signInWithPopup` does it. Needs
   `FITNESS_CLOUD_CONFIG.googleClientId` (the Web client ID) on Android; setup in `docs/GOOGLE-SIGN-IN.md`.
+- `CloudStore.refreshToken()`: the signed-in account's Firebase refresh token (or null). Used only by Settings › ChatGPT to pair the Mizan service (`docs/CHATGPT.md`); never stored or logged by the app.
 - Firestore's offline cache (`enablePersistence`) keeps logging working at the gym with no signal and
   syncs when back online. `app/sw.js` caches the app itself so it opens offline.
 - `update()` on a missing doc is reported as `invalid_argument`, which the outbox (pending-writes)

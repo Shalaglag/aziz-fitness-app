@@ -17,7 +17,14 @@
  *        no spending; cached a day): {foods:[trimmed hits], totalHits, fdcKey:"own"|"demo", cached}
  *   GET  /v1/food?id=<fdcId>                                      owner only; one food's details with its portions
  *
- * Every request needs the Firebase ID token of a signed-in Mizan account (Authorization: Bearer …), and the
+ *   ChatGPT plugin (link.js, account.js; the plugin is a ChatGPT Site that forwards its tools here):
+ *   POST /v1/link/start  {refreshToken} -> {code}   owner only, from Mizan's Settings; a one-time pairing code
+ *   GET  /v1/link/status, POST /v1/link/revoke      owner only
+ *   POST /v1/link/claim  {code} -> {token}          the plugin trades the code for its link token (once)
+ *   GET  /v1/gpt/tools                              the tool list (names, descriptions, input schemas)
+ *   POST /v1/gpt/call    {tool, args}               link token only; runs one tool as the owner, through firestore.rules
+ *
+ * Every other request needs the Firebase ID token of a signed-in Mizan account (Authorization: Bearer …), and the
  * account must be listed in ALLOWED_EMAILS or ALLOWED_UIDS (both empty = nobody). The API key is the Worker
  * secret ANTHROPIC_API_KEY; it never leaves this service. Spending goes through one Durable Object (the
  * ledger), which reserves a high estimate before each call, refuses calls that would pass the cap, and swaps
@@ -29,6 +36,7 @@
  *   ALLOWED_UIDS       optional Firebase user ids instead of emails
  *   PER_MINUTE / PER_DAY  per-account question limits (default 6 / 60)
  *   SCANS_PER_DAY      per-account photo/label/description reads a day (default 40)
+ *   FIREBASE_API_KEY   the public Firebase web key (wrangler.toml); needed for the ChatGPT link (/v1/link/*, /v1/gpt/*)
  *   FDC_API_KEY        optional secret: a free api.data.gov key for USDA food search (without it DEMO_KEY: 30/hour, 50/day)
  * The monthly cap starts at $100 (Aziz, Nov 2; his prepaid credit is $100 in total, not monthly) and is changed from the app (Ask Claude → spending).
  */
@@ -36,7 +44,10 @@ import Anthropic from "@anthropic-ai/sdk";
 import { MODEL, LIMITS, JWKS_URL, err, verifyIdToken, isAllowed, readBody, buildRequest, promptChars, estimateUsd,
   ledgerReserve, ledgerSettle, ledgerSetCap, ledgerTidy, ledgerSummary, foldEvent, round6,
   readImageBody, buildReadRequest, readEstimateUsd, readTidyBody, buildTidyRequest, tidyEstimateUsd,
-  FDC, foodsQuery, fdcSearchRequest, fdcCacheKey, trimFdcSearch, trimFdcFood, foodIdQuery, fdcFoodRequest, fdcFoodCacheKey } from "./core.js";
+  FDC, foodsQuery, fdcSearchRequest, fdcCacheKey, trimFdcSearch, trimFdcFood, foodIdQuery, fdcFoodRequest, fdcFoodCacheKey, localDate } from "./core.js";
+import { newCode, newToken, normCode, sha256, linkStart, linkClaim, linkUse, linkStatus } from "./link.js";
+import { userStore, exchangeRefreshToken } from "./firestore.js";
+import { toolList, runTool } from "./account.js";
 
 const CORS = {
   "access-control-allow-origin": "*", // bearer tokens only, no cookies: any page still needs the owner's sign-in
@@ -197,13 +208,56 @@ async function tidy(req, env, who) {
   return json(200, { text: msg.stop_reason === "max_tokens" ? "" : text, costUsd: s ? s.usd : null, month: s ? s.summary : null });
 }
 
+// ---- ChatGPT plugin: pairing and account tools (see link.js, account.js) -------------------------------------
+const bearer = req => { const a = req.headers.get("authorization") || ""; return a.startsWith("Bearer ") ? a.slice(7).trim() : ""; };
+async function smallBody(req, max) {
+  if (+(req.headers.get("content-length") || 0) > max) throw err("too_large", 413);
+  const t = await req.text(); if (t.length > max) throw err("too_large", 413);
+  try { const j = JSON.parse(t || "{}"); return j && typeof j === "object" ? j : {}; } catch (e) { throw err("bad_request", 400); }
+}
+async function linkRoutes(url, req, env) {
+  const book = ledger(env), now = Date.now();
+  if (url.pathname === "/v1/link/start" && req.method === "POST") {
+    const who = await owner(req, env);
+    const b = await smallBody(req, 8192);
+    // The refresh token must belong to the signed-in owner: it is exchanged once and the account compared.
+    const fresh = await exchangeRefreshToken({ apiKey: env.FIREBASE_API_KEY, refreshToken: String(b.refreshToken || ""), base: env.SECURETOKEN_URL });
+    if (fresh.uid !== who.uid) throw err("not_allowed", 403);
+    const code = newCode();
+    await book.linkStart({ uid: who.uid, email: who.email, refreshToken: fresh.refreshToken, codeHash: await sha256(normCode(code)), now });
+    return json(200, { code, expiresInSec: 600 });
+  }
+  if (url.pathname === "/v1/link/status" && req.method === "GET") { const who = await owner(req, env); return json(200, await book.linkStatus({ uid: who.uid })); }
+  if (url.pathname === "/v1/link/revoke" && req.method === "POST") { const who = await owner(req, env); await book.linkRevoke({ uid: who.uid }); return json(200, { linked: false, waiting: false }); }
+  if (url.pathname === "/v1/link/claim" && req.method === "POST") {
+    const b = await smallBody(req, 1024);
+    const code = normCode(b.code); if (code.length !== 8) return json(400, { error: "wrong_code" });
+    const token = newToken();
+    const r = await book.linkClaim({ codeHash: await sha256(code), tokenHash: await sha256(token), now });
+    return r.ok ? json(200, { token }) : json(r.status || 400, { error: r.error });
+  }
+  if (url.pathname === "/v1/gpt/tools" && req.method === "GET") return json(200, { tools: toolList() });
+  if (url.pathname === "/v1/gpt/call" && req.method === "POST") {
+    const token = bearer(req); if (!token) throw err("not_linked", 401);
+    const b = await smallBody(req, 64 * 1024);
+    const acc = await book.linkAccess({ tokenHash: await sha256(token), now, day: localDate(now, tz(env)), apiKey: env.FIREBASE_API_KEY });
+    if (!acc.ok) return json(acc.status || 401, { error: acc.error });
+    if (!isAllowed(acc, env)) return json(403, { error: "not_allowed" });
+    const store = userStore({ projectId: env.FIREBASE_PROJECT_ID, uid: acc.uid, idToken: acc.idToken, base: env.FIRESTORE_URL });
+    const result = await runTool(store, String(b.tool || ""), b.args, { now, tz: tz(env), fetch, fdcKey: env.FDC_API_KEY });
+    return json(200, { ok: true, result });
+  }
+  return null;
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     googleKeys.url = env.FIREBASE_JWKS_URL || null; // test override only; production uses Google's keys
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     try {
-      if (url.pathname === "/v1/health" && req.method === "GET") return json(200, { ok: true, model: MODEL, keySet: !!env.ANTHROPIC_API_KEY, ownerSet: !!(env.ALLOWED_EMAILS || env.ALLOWED_UIDS), fdcKeySet: !!env.FDC_API_KEY });
+      if (url.pathname === "/v1/health" && req.method === "GET") return json(200, { ok: true, model: MODEL, keySet: !!env.ANTHROPIC_API_KEY, ownerSet: !!(env.ALLOWED_EMAILS || env.ALLOWED_UIDS), fdcKeySet: !!env.FDC_API_KEY, chatLink: !!env.FIREBASE_API_KEY });
+      if (url.pathname.startsWith("/v1/link/") || url.pathname.startsWith("/v1/gpt/")) { const r = await linkRoutes(url, req, env); if (r) return r; }
       if (url.pathname === "/v1/foods" && req.method === "GET") { await owner(req, env); return await fdcProxy(env, ctx, foodsQuery(url.searchParams), fdcSearchRequest, fdcCacheKey, trimFdcSearch); }
       if (url.pathname === "/v1/food" && req.method === "GET") { await owner(req, env); return await fdcProxy(env, ctx, foodIdQuery(url.searchParams), fdcFoodRequest, fdcFoodCacheKey, j => ({ food: trimFdcFood(j) })); }
       if (url.pathname === "/v1/usage" && req.method === "GET") { await owner(req, env); return json(200, await ledger(env).summary({ now: Date.now(), tz: tz(env) })); }
@@ -218,7 +272,7 @@ export default {
       if (url.pathname === "/v1/tidy" && req.method === "POST") return await tidy(req, env, await owner(req, env));
       return json(404, { error: "not_found" });
     } catch (e) {
-      if (e && e.code) return json(e.status || 400, { error: e.code, uid: e.uid || undefined });
+      if (e && e.code) return json(e.status || 400, { error: e.code, uid: e.uid || undefined, message: e.message && e.message !== e.code ? e.message : undefined, unknown: e.unknown || undefined });
       console.log("coach error", e && e.name);
       return json(500, { error: "server_error" });
     }
@@ -234,5 +288,23 @@ export class CoachLedger extends DurableObject {
   async settle(req) { const r = ledgerSettle(await this.ctx.storage.get("ledger"), req); await this.ctx.storage.put("ledger", r.state); delete r.state; return r; }
   async setCap(req) { const r = ledgerSetCap(await this.ctx.storage.get("ledger"), req.capUsd, req.now, req.tz); await this.ctx.storage.put("ledger", r.state); delete r.state; return r; }
   async summary(req) { const s = await this.load(req.now, req.tz); await this.ctx.storage.put("ledger", s); return ledgerSummary(s); }
+  // The ChatGPT link (link.js) lives beside the ledger so pairing, limits and token refresh happen one call at a time.
+  async linkStart(req) { await this.ctx.storage.put("chatlink", linkStart(await this.ctx.storage.get("chatlink"), req)); return true; }
+  async linkStatus(req) { return linkStatus(await this.ctx.storage.get("chatlink"), req.uid); }
+  async linkRevoke(req) { const s = await this.ctx.storage.get("chatlink"); if (s && s.uid === req.uid) await this.ctx.storage.delete("chatlink"); return true; }
+  async linkClaim(req) { const r = linkClaim(await this.ctx.storage.get("chatlink"), req); if (r.state) await this.ctx.storage.put("chatlink", r.state); return { ok: r.ok, error: r.error, status: r.status }; }
+  async linkAccess(req) {
+    const r = linkUse(await this.ctx.storage.get("chatlink"), req);
+    if (!r.ok) { if (r.state) await this.ctx.storage.put("chatlink", r.state); return { ok: false, error: r.error, status: r.status }; }
+    const s = r.state;
+    if (!s.idToken || !(s.idExp > req.now)) {
+      try { const t = await exchangeRefreshToken({ apiKey: req.apiKey, refreshToken: s.refreshToken, base: this.env.SECURETOKEN_URL });
+        if (t.uid !== s.uid) { await this.ctx.storage.delete("chatlink"); return { ok: false, error: "link_expired", status: 401 }; }
+        s.idToken = t.idToken; s.idExp = t.expiresAt; s.refreshToken = t.refreshToken; }
+      catch (e) { await this.ctx.storage.put("chatlink", s); return { ok: false, error: (e && e.code) || "auth_unavailable", status: (e && e.status) || 503 }; }
+    }
+    await this.ctx.storage.put("chatlink", s);
+    return { ok: true, uid: s.uid, email: s.email, idToken: s.idToken };
+  }
 }
 export { round6 };
