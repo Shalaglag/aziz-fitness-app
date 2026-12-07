@@ -2873,7 +2873,11 @@ function mountFoodSearch(){
 }
 function mountBarcode(){
   const el=document.getElementById("bcHost"); if(!el || !window.BarcodeFood) return;
+  // The sheet is rebuilt on every render (a sync, a timer), so the card's state lives on the sheet object:
+  // a scanned product stays until it is added or the sheet is opened afresh (Aziz, Dec 7: "i cant scan").
+  const fs=view.foodSheet; if(fs && !fs.bc) fs.bc={};
   try{ BarcodeFood.mount(el,{
+    state: fs ? fs.bc : undefined,
     slot:(view.foodSheet&&view.foodSheet.slot)||"Extra",
     onAdd:item=>addFood(item),
     library:{ get: code=>S.docs.barcodes?.[code], put:(code,prod)=>put("barcodes",code,prod,{quiet:true}) }

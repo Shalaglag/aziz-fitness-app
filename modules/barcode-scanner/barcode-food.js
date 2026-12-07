@@ -18,6 +18,8 @@
  *     opts.slot              preselected slot. Default "Snack".
  *     opts.library           {get(code)->product|null, put(code, product)} for remembered and hand-entered products.
  *                            Default: localStorage key "barcodeFood.library". Pass a db-backed one to sync.
+ *     opts.state             an object the app keeps; the card stores its state there so a re-mount (the app re-renders
+ *                            the sheet on every sync) shows the same scanned product, grams and slot. Default: none.
  *     opts.fetch             fetch to use for lookups. Default window.fetch. Pass null to skip the network.
  *
  * Numbers are rounded the way the app shows them: kcal whole, macros to 0.1 g.
@@ -176,7 +178,10 @@ const BarcodeFood = (() => {
     const slots = opts.slots || ["Breakfast", "Meal 1", "Meal 2", "Snack", "Extra"];
     const lib = opts.library || lsLibrary();
     const fetchFn = "fetch" in opts ? opts.fetch : (typeof fetch === "function" ? fetch.bind(window) : null);
-    const st = { phase: "idle", code: "", product: null, msg: "", grams: "", slot: opts.slot || "Snack", eaten: true };
+    // opts.state: an object the app keeps between mounts. The app re-renders the sheet whenever anything syncs,
+    // which mounts this card again; without it a scanned product vanished before it could be added.
+    const st = Object.assign(opts.state || {}, Object.assign({ phase: "idle", code: "", product: null, msg: "", grams: "", slot: opts.slot || "Snack", eaten: true, focus: "" }, opts.state || {}));
+    if (st.phase === "camera" || st.phase === "loading" || (st.phase === "found" && !st.product)) st.phase = "idle";
     let stream = null, raf = 0, alive = true;
 
     function stopCam() {
@@ -206,6 +211,10 @@ const BarcodeFood = (() => {
       const msg = st.msg ? `<p class="${st.phase === "error" ? "note" : "muted"} bf-small">${esc(st.msg)}</p>` : "";
       el.innerHTML = `<div class="bf">${st.phase === "camera" ? "" : scan + manual}${msg}${body}</div>`;
       if (st.phase === "camera") startVideo();
+      if (st.focus === "grams" && st.phase === "found") {
+        const g = el.querySelector('[data-bf="grams"]');
+        if (g && typeof g.focus === "function") { try { g.focus({ preventScroll: true }); const n = g.value.length; g.type = "text"; g.setSelectionRange(n, n); g.type = "number"; } catch (_) {} }
+      }
     }
 
     function foundView() {
@@ -365,6 +374,11 @@ const BarcodeFood = (() => {
       if (out) out.innerHTML = totalText(toFoodItem(st.product, { grams: st.grams }));
     }
 
+    // Remember that the grams box is being typed in, so a re-mount mid-typing keeps the keyboard up.
+    function onFocusIn(e) { st.focus = e.target && e.target.dataset && e.target.dataset.bf === "grams" ? "grams" : ""; }
+    function onFocusOut() { setTimeout(() => { if (alive && el.isConnected && !el.querySelector('[data-bf="grams"]:focus')) st.focus = ""; }, 0); }
+    el.addEventListener("focusin", onFocusIn);
+    el.addEventListener("focusout", onFocusOut);
     el.addEventListener("click", onClick);
     el.addEventListener("input", onInput);
     el.addEventListener("change", onChange);
@@ -372,7 +386,7 @@ const BarcodeFood = (() => {
     view();
     return {
       lookupCode: go,
-      destroy() { alive = false; stopCam(); el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange); el.removeEventListener("submit", onSubmit); el.innerHTML = ""; },
+      destroy() { alive = false; stopCam(); el.removeEventListener("focusin", onFocusIn); el.removeEventListener("focusout", onFocusOut); el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange); el.removeEventListener("submit", onSubmit); el.innerHTML = ""; },
     };
   }
 
