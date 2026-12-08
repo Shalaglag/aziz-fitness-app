@@ -21,6 +21,8 @@ const WINDOWS = [7, 14, 30, 90];
 const r1 = v => Math.round(+v * 10) / 10;
 const r2 = v => Math.round(+v * 100) / 100;
 const r50 = v => Math.round(+v / 50) * 50;
+/** Hours as "6 h 20 m": Aziz reads sleep in hours and minutes, not decimals. */
+export const hm = h => { if (h == null || !Number.isFinite(+h)) return null; const m = Math.round(+h * 60); return Math.floor(m / 60) + " h " + (m % 60) + " m"; };
 const num = v => typeof v === "number" && Number.isFinite(v) ? v : (typeof v === "string" && v !== "" && Number.isFinite(+v) ? +v : null);
 const mean = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
 const addDays = (iso, n) => new Date(Date.parse(iso + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
@@ -249,6 +251,7 @@ export function activityTools(h) {
     const d = await store.get("prefs", "activity"); const p = (d && d.data) || {};
     const g = p.granted || {};
     const out = { enabled: !!p.enabled, last_successful_sync: p.lastSyncAt ? new Date(p.lastSyncAt).toISOString() : null, last_error: p.lastError || null,
+      main_source: p.source === "merged" ? "Health Connect's own mix" : p.mainSource ? appName(p.mainSource) + (p.source && p.source !== "auto" ? " (chosen in Mizan)" : " (automatic)") : null,
       allowed_on_phone: Object.keys(g).filter(k => g[k] === true), not_allowed_on_phone: Object.keys(g).filter(k => g[k] === false) };
     if (!p.enabled) out.message = "Activity sharing is off for this account, so only the steps and sleep Mizan already had are shown. To switch it on: Mizan > Settings > Account and sync > Activity for ChatGPT.";
     else if (p.lastSyncAt && Date.now() - p.lastSyncAt > 36 * 3600e3) out.message = "The phone last synced more than a day ago. Opening Mizan syncs it.";
@@ -267,6 +270,24 @@ export function activityTools(h) {
     return { act: byId(act), days: byId(days), workouts, cardio: cardioBy };
   }
   const stepsOf = (L, d) => { const a = L.act[d], s = L.days[d] && L.days[d].steps; return a && num(a.steps) != null ? num(a.steps) : s && num(s.count) != null ? num(s.count) : null; };
+  const APPS = { "com.sec.android.app.shealth": "Samsung Health", "com.fitbit.FitbitMobile": "Fitbit", "com.google.android.apps.fitness": "Google Fit", "android": "the phone itself (Android)", "com.google.android.apps.healthdata": "Health Connect", "com.garmin.android.apps.connectmobile": "Garmin Connect", "com.strava": "Strava" };
+  const appName = id => APPS[id] || String(id || "");
+  const FIELD = { steps: ["steps", v => Math.round(v)], distanceM: ["distance_km", v => r2(v / 1000)], activeKcal: ["active_calories", v => Math.round(v)], totalKcal: ["total_calories_burned", v => Math.round(v)], exerciseMin: ["exercise_minutes", v => Math.round(v)] };
+  // One app supplies the day's numbers (a.main). What the other apps recorded is shown beside it, never mixed in.
+  function sourcesOf(a) {
+    const by = a.by && typeof a.by === "object" ? a.by : null; if (!by) return {};
+    const out = {}, other = {}, missing = [];
+    Object.keys(FIELD).forEach(k => {
+      const m = by[k]; if (!m || typeof m !== "object") return;
+      const [label, fmt] = FIELD[k];
+      Object.keys(m).forEach(app => { if (app === a.main || num(m[app]) == null) return; (other[label] = other[label] || {})[appName(app)] = fmt(num(m[app])); });
+      if (a.main && num(m[a.main]) == null) missing.push(label);
+    });
+    out.source = a.main ? appName(a.main) : "Health Connect's own mix of apps (each number may come from a different app)";
+    if (missing.length) out.not_shared_by_source = missing;
+    if (Object.keys(other).length) out.other_apps_recorded = other;
+    return out;
+  }
   function dayRow(L, d) {
     const a = L.act[d] || {}, wk = L.workouts[d] || [], ca = L.cardio[d] || [];
     const sessions = (Array.isArray(a.sessions) ? a.sessions : []).map(s => ({ type: s.type || "exercise", minutes: num(s.min), source: s.o || undefined }));
@@ -274,11 +295,15 @@ export function activityTools(h) {
       total_calories_burned: num(a.totalKcal) != null && measured(a) ? Math.round(a.totalKcal) : null, exercise_minutes: num(a.exerciseMin) != null ? Math.round(a.exerciseMin) : null,
       exercise_sessions: sessions.length ? sessions : undefined, mizan_workouts: wk.length ? wk : undefined, mizan_cardio: ca.length ? ca : undefined,
       training_day: wk.length > 0 || ca.length > 0 || sessions.some(s => s.minutes >= 20) };
-    if (a.src) row.sources = a.src; if (a.at) row.synced_at = new Date(a.at).toISOString();
+    // resting = total minus active, only when one app supplied both (never across apps)
+    row.resting_calories = (a.main || !a.by) && row.total_calories_burned != null && row.active_calories != null && row.total_calories_burned > row.active_calories ? row.total_calories_burned - row.active_calories : null;
+    Object.assign(row, sourcesOf(a));
+    if (!a.by && a.src) row.sources = a.src;
+    if (a.at) row.synced_at = new Date(a.at).toISOString();
     return row;
   }
   const hasAny = r => r.steps != null || r.distance_km != null || r.active_calories != null || r.total_calories_burned != null || r.exercise_minutes != null;
-  const CAVEAT = "Calories burned come from the watch or phone and are estimates. A value of null means nothing was recorded, not zero. Health Connect already merges phone and watch, so nothing is counted twice.";
+  const CAVEAT = "Calories burned come from the watch or phone and are estimates. A value of null means nothing was recorded or the source app does not share it, not zero. Each day's steps, distance, calories and exercise time come from one app ('source'), so apps are never added together or mixed; 'other_apps_recorded' shows what other apps had for comparison only, do not substitute them. total_calories_burned = resting_calories + active_calories (resting is total minus active from the same app). Samsung Health's 'active time' has no Health Connect type, so it cannot be read; exercise_minutes covers recorded exercise sessions only.";
 
   async function getActivity(store, a, ctx) {
     const w = window_(a, ctx, 14);
@@ -326,7 +351,7 @@ export function activityTools(h) {
       const x = A[d] || {}, day = D[d] || {}, wt = W[d];
       const sleepTyped = num(day.sleep), sleepSrc = day.sleepSrc && day.sleepSrc.source;
       const o = { date: d,
-        sleep_hours: sleepTyped != null ? sleepTyped : num(x.sleepH), sleep_source: sleepTyped != null ? (sleepSrc === "health-connect" ? "health-connect" : sleepSrc === "phone-estimate" ? "estimate from phone use (not measured)" : "typed in Mizan") : num(x.sleepH) != null ? "health-connect" : undefined,
+        sleep_hours: sleepTyped != null ? sleepTyped : num(x.sleepH), sleep: hm(sleepTyped != null ? sleepTyped : num(x.sleepH)), sleep_source: sleepTyped != null ? (sleepSrc === "health-connect" ? "health-connect" : sleepSrc === "phone-estimate" ? "estimate from phone use (not measured)" : "typed in Mizan") : num(x.sleepH) != null ? "health-connect" : undefined,
         resting_heart_rate: num(x.restHr) != null ? Math.round(x.restHr) : null,
         heart_rate: num(x.hrAvg) != null ? { average: Math.round(x.hrAvg), lowest: num(x.hrMin), highest: num(x.hrMax) } : null,
         // a typed weigh-in always wins; a Health Connect weight is only shown when the day has none
@@ -340,7 +365,7 @@ export function activityTools(h) {
     const kgRows = rows.filter(r => r.weight_kg != null).map(r => ({ date: r.date, kg: r.weight_kg }));
     const roll = rolling7(kgRows), lastFat = rows.filter(r => r.body_fat_percent != null).pop(), ans = (prefs.goalSetup && prefs.goalSetup.answers) || {};
     return { from: w.from, to: w.to, days: rows,
-      summary: { average_sleep_hours: col("sleep_hours").length ? r1(mean(col("sleep_hours"))) : null, nights_with_sleep: col("sleep_hours").length,
+      summary: { average_sleep_hours: col("sleep_hours").length ? r2(mean(col("sleep_hours"))) : null, average_sleep: col("sleep_hours").length ? hm(mean(col("sleep_hours"))) : null, nights_with_sleep: col("sleep_hours").length,
         average_resting_heart_rate: col("resting_heart_rate").length ? Math.round(mean(col("resting_heart_rate"))) : null,
         average_heart_rate: rows.filter(r => r.heart_rate).length ? Math.round(mean(rows.filter(r => r.heart_rate).map(r => r.heart_rate.average))) : null,
         weight_7_day_average_kg: roll.length ? roll[roll.length - 1].avg7 : null, weigh_ins: kgRows.length,
@@ -373,9 +398,9 @@ export function activityTools(h) {
   const S = properties => ({ type: "object", properties, required: [], additionalProperties: false });
   const str = d => ({ type: "string", description: d });
   return [
-    { name: "get_activity", title: "Daily activity", description: "Day-by-day activity from the phone and watch (Samsung Health through Health Connect): steps, distance, active and total calories burned, exercise sessions and minutes, plus Mizan workouts and cardio. Give days (7, 14, 30, 90) or a from/to range of up to 92 days. Calories burned are device estimates.", inputSchema: S({ days, from: str("YYYY-MM-DD"), to: str("YYYY-MM-DD") }), run: getActivity },
+    { name: "get_activity", title: "Daily activity", description: "Day-by-day activity from the phone and watch (Samsung Health through Health Connect): steps, distance, resting, active and total calories burned, exercise sessions and minutes, plus Mizan workouts and cardio. Every number of a day comes from one source app, named in 'source'; what that app does not share is null and listed in not_shared_by_source (say so, never fill it from another app). Give days (7, 14, 30, 90) or a from/to range of up to 92 days. Calories burned are device estimates.", inputSchema: S({ days, from: str("YYYY-MM-DD"), to: str("YYYY-MM-DD") }), run: getActivity },
     { name: "get_activity_summary", title: "Activity averages and trends", description: "Averages, totals and trends for the last 7, 14, 30 or 90 days: steps, distance, calories burned, exercise minutes, training days versus rest days, weekly breakdown, change against the period before. Use this for questions like 'how many steps did I average'.", inputSchema: S({ days }), run: getActivitySummary },
-    { name: "get_health_metrics", title: "Sleep, heart rate, weight and body composition", description: "Sleep hours, resting and average heart rate, body weight (typed weigh-ins first) and body fat percentage per day, with averages. Only what the user allowed on their phone; missing values are null.", inputSchema: S({ days, from: str("YYYY-MM-DD"), to: str("YYYY-MM-DD") }), run: getHealthMetrics },
+    { name: "get_health_metrics", title: "Sleep, heart rate, weight and body composition", description: "Sleep (say it in hours and minutes, the 'sleep' text, not decimals), resting and average heart rate, body weight (typed weigh-ins first) and body fat percentage per day, with averages. Only what the user allowed on their phone; missing values are null.", inputSchema: S({ days, from: str("YYYY-MM-DD"), to: str("YYYY-MM-DD") }), run: getHealthMetrics },
     { name: "get_energy_balance", title: "Maintenance calories and energy balance", description: "Works out BMR (Mifflin-St Jeor), maintenance calories (TDEE) from actual food intake and the weight trend when there is enough data (otherwise from BMR and activity), average intake, deficit or surplus, weekly weight trend, a recommended fat-loss calorie range with protein, carb and fat targets, whether the current target should change, a confidence level and what data is missing. This is also the adaptive calorie calculator: it uses the user's real history, not a formula alone, when there is enough of it. Use it for 'what is my maintenance', 'how much should I eat to lose fat', 'am I eating too much or too little', 'should my target change'. It only recommends: always explain the method and uncertainty it returns, and never call update_targets unless the user then asks for a specific change.", inputSchema: S({ days, target_loss_kg_per_week: { type: "number", description: "Optional: a weight-loss pace the user asks about (0.1 to 1.5 kg a week); the answer adds the calories for it." } }), run: getEnergyBalance },
   ];
 }

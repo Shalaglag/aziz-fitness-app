@@ -1480,7 +1480,7 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       // 5. background is a separate yes; the sign-in goes to the native job only
       await tap("hactbg");
-      assert.deepStrictEqual(await page.evaluate(() => window.__hactBg), { enabled: true, refreshToken: "REFRESH-TOKEN", apiKey: "KEY", projectId: "proj", uid: "u1" });
+      assert.deepStrictEqual(await page.evaluate(() => window.__hactBg), { enabled: true, refreshToken: "REFRESH-TOKEN", apiKey: "KEY", projectId: "proj", uid: "u1", source: "" });
       assert.strictEqual(await page.evaluate(() => JSON.stringify(localStorage).includes("REFRESH-TOKEN") || JSON.stringify(S.docs).includes("REFRESH-TOKEN")), false);
       // 6. delete asks twice, removes the synced days, stops the job and switches the feature off
       await fold(); await tap("hactdel"); assert.strictEqual(await page.evaluate(() => Object.keys(window.__fs).length), 1);

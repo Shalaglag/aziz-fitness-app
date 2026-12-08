@@ -9570,8 +9570,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = PhoneSleep
  * Writes (the account's own data, users/{uid}/…):
  *   activity/{date} = {date, steps, distanceM, activeKcal, totalKcal, exerciseMin, sessions:[{s,e,min,type,o}],
  *                      hrAvg, hrMin, hrMax, restHr, bodyFatPct, hcKg, sleepH, src:{metric:[app ids]}, at, via:"app"}
- *     A metric with no reading is left out, never 0. Daily numbers are Health Connect's own aggregates, which
- *     merge phone + watch, so nothing is counted twice; sessions two apps both recorded are kept once.
+ *     A metric with no reading is left out, never 0. Steps, distance, calories and exercise time all come from
+ *     ONE app (main: prefs/activity.source, or automatically Samsung Health when it shares steps), so a day is
+ *     never a mix of apps; a metric that app does not share is null, and what the other apps had stays in
+ *     by:{field:{app id:value}}. source "merged" = Health Connect's own mix. Sessions two apps both recorded
+ *     are kept once.
  *     hcKg is only a note of what Health Connect had: weigh-ins stay in weights/{date} and are never touched.
  *   prefs/activity  = {enabled, consentAt, lastSyncAt, lastError, granted:{…}, from, background}
  *
@@ -9587,6 +9590,9 @@ window.HealthActivity = (() => {
   // Health Connect ExerciseSessionRecord types worth naming; anything else is "exercise".
   const TYPES = { 0: "other workout", 8: "cycling", 9: "stationary bike", 13: "calisthenics", 25: "elliptical", 36: "HIIT", 37: "hiking", 48: "pilates", 53: "rowing", 54: "rowing machine", 56: "running", 57: "treadmill run", 64: "football", 68: "stair climbing", 69: "stair machine", 70: "strength training", 71: "stretching", 73: "swimming", 74: "swimming", 79: "walking", 81: "weightlifting", 83: "yoga" };
   const NUM = ["steps", "distanceM", "activeKcal", "totalKcal", "exerciseMin", "hrAvg", "hrMin", "hrMax", "restHr"];
+  const PICKED = ["steps", "distanceM", "activeKcal", "totalKcal", "exerciseMin"], FMT = 2;
+  const APPS = { "com.sec.android.app.shealth": "Samsung Health", "com.fitbit.FitbitMobile": "Fitbit", "com.google.android.apps.fitness": "Google Fit", "android": "This phone", "com.google.android.apps.healthdata": "Health Connect", "com.garmin.android.apps.connectmobile": "Garmin Connect", "com.huami.watch.hmwatchmanager": "Zepp", "com.xiaomi.wearable": "Mi Fitness", "com.strava": "Strava", "com.azizfitness.app": "Mizan" };
+  const appName = id => APPS[id] || String(id || "").split(".").filter(p => !/^(com|org|net|android|app|apps|mobile)$/i.test(p)).pop() || String(id || "");
 
   const z = n => String(n).padStart(2, "0");
   const localDate = d => `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
@@ -9623,6 +9629,13 @@ window.HealthActivity = (() => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
       const x = days[d] || {}; let any = false; const doc = { date: d, src: {} };
       NUM.forEach(k => { if (fin(+x[k]) && x[k] !== null && x[k] !== "") { doc[k] = +x[k]; any = true; } });
+      // one app's numbers: what the main app did not share is written as null so an older mixed value is cleared
+      if (x.by && typeof x.by === "object") {
+        const by = {};
+        PICKED.forEach(k => { const m = x.by[k]; if (!m || typeof m !== "object") return; const o2 = {}; Object.keys(m).slice(0, 6).forEach(a => { if (fin(+m[a]) && m[a] !== null) o2[String(a)] = +m[a]; }); if (Object.keys(o2).length) { by[k] = o2; any = true; } });
+        if (Object.keys(by).length) doc.by = by;
+        if (typeof x.main === "string" && x.main) { doc.main = x.main; PICKED.forEach(k => { if (by[k] && doc[k] === undefined) doc[k] = null; }); }
+      }
       if (x.src && typeof x.src === "object") Object.keys(x.src).forEach(k => { if (Array.isArray(x.src[k]) && x.src[k].length) doc.src[k] = x.src[k].slice(0, 6).map(String); });
       if (any) out[d] = doc;
     }
@@ -9631,7 +9644,7 @@ window.HealthActivity = (() => {
     Object.keys(byDay).forEach(d => {
       const doc = day(d);
       doc.sessions = byDay[d].slice(0, 12).map(s => ({ s: s.s, e: s.e, min: Math.round((s.e - s.s) / 60000), type: TYPES[s.type] || "exercise", o: s.o }));
-      if (!fin(doc.exerciseMin)) doc.exerciseMin = doc.sessions.reduce((a, s) => a + s.min, 0);
+      if (doc.exerciseMin === undefined) doc.exerciseMin = doc.sessions.reduce((a, s) => a + s.min, 0);
       if (!doc.src.exercise) doc.src.exercise = [...new Set(doc.sessions.map(s => s.o).filter(Boolean))];
     });
     // body fat: the day's last reading. weight: the day's first (the morning one), kept as a note only.
@@ -9686,10 +9699,13 @@ window.HealthActivity = (() => {
           const granted = st.granted || {};
           if (!METRICS.some(([k]) => granted[k])) { await putMeta({ granted, lastError: "Nothing is allowed in Health Connect yet." }); return { error: "Nothing is allowed in Health Connect yet. Tap Choose what to share." }; }
           const s0 = state();
-          let days = r.days || (s0.backfilled ? ROLLING_DAYS : FIRST_DAYS);
-          let read = await plugin.read({ startMs: t - days * 86400000, endMs: t });
+          const want = sourceChoice(), source = want === "auto" ? (s0.autoSource || "") : want;
+          // a new main app or a new document format rewrites the whole history once
+          const redo = s0.fmt !== FMT || (s0.srcUsed || "auto") !== want;
+          let days = r.days || (s0.backfilled && !redo ? ROLLING_DAYS : FIRST_DAYS);
+          let read = await plugin.read({ startMs: t - days * 86400000, endMs: t, source });
           // Without the history permission Health Connect refuses data older than 30 days: read what it allows.
-          if (days > FALLBACK_DAYS && read && Array.isArray(read.errors) && read.errors.length) { days = FALLBACK_DAYS; read = await plugin.read({ startMs: t - days * 86400000, endMs: t }); }
+          if (days > FALLBACK_DAYS && read && Array.isArray(read.errors) && read.errors.length) { days = FALLBACK_DAYS; read = await plugin.read({ startMs: t - days * 86400000, endMs: t, source }); }
           const docs = buildDocs(read, { sleepByDay: o.sleepByDay });
           const hashes = Object.assign({}, s0.hashes), dates = Object.keys(docs).sort().reverse();
           let written = 0;
@@ -9700,14 +9716,22 @@ window.HealthActivity = (() => {
             hashes[d] = h; written++;
           }
           const keep = localDate(new Date(t - 100 * 86400000)); Object.keys(hashes).forEach(d => { if (d < keep) delete hashes[d]; });
-          const seen = {}; METRICS.forEach(([k]) => { seen[k] = dates.filter(d => docs[d][SEEN_FIELD[k]] !== undefined).length; });
+          const seen = {}; METRICS.forEach(([k]) => { seen[k] = dates.filter(d => docs[d][SEEN_FIELD[k]] != null).length; });
+          const main = (read && typeof read.mainSource === "string" && read.mainSource) || "";
+          const apps = new Set(s0.apps || []); dates.forEach(d => { const by = docs[d].by || {}; Object.keys(by).forEach(k => Object.keys(by[k]).forEach(a => apps.add(a))); });
+          // metrics some other app has but the main app never shared in this read
+          const gaps = main && days >= FALLBACK_DAYS ? PICKED.filter(k => dates.some(d => docs[d].by && docs[d].by[k]) && !dates.some(d => docs[d][k] != null)) : (s0.gaps || []);
           const from = dates.length ? dates[dates.length - 1] : null, m = meta();
           const errs = (read && Array.isArray(read.errors) ? read.errors : []).slice(0, 3).join("; ");
-          save({ hashes, backfilled: true, seen: days >= FALLBACK_DAYS || !s0.seen ? seen : s0.seen, span: Math.max(days, s0.span || 0) });
+          const full = written < MAX_WRITES || dates.every(d => hashes[d] === hashOf(docs[d]));
+          save({ hashes, backfilled: true, seen: days >= FALLBACK_DAYS || !s0.seen ? seen : s0.seen, span: Math.max(days, s0.span || 0), apps: [...apps].slice(0, 12), gaps,
+            main: main || (want === "merged" ? "" : s0.main || ""), autoSource: want === "auto" && days >= FALLBACK_DAYS && main ? main : s0.autoSource,
+            fmt: full ? FMT : s0.fmt, srcUsed: full ? want : s0.srcUsed });
           const patch = { lastSyncAt: t, lastVia: "app", lastError: errs || "", granted };
+          if (main && m.mainSource !== main) patch.mainSource = main; else if (!main && want === "merged" && m.mainSource) patch.mainSource = "";
           if (from && (!m.from || from < m.from)) patch.from = from;
           // prefs/activity is only rewritten when something a reader cares about moved, at most hourly otherwise
-          if (written || !m.lastSyncAt || t - m.lastSyncAt > 3600000 || (m.lastError || "") !== patch.lastError || JSON.stringify(m.granted || {}) !== JSON.stringify(granted)) await putMeta(patch);
+          if (written || patch.mainSource !== undefined || !m.lastSyncAt || t - m.lastSyncAt > 3600000 || (m.lastError || "") !== patch.lastError || JSON.stringify(m.granted || {}) !== JSON.stringify(granted)) await putMeta(patch);
           return { written, days: dates.length, granted, error: errs || undefined };
         } catch (e) {
           const msg = errorText(e);
@@ -9722,6 +9746,15 @@ window.HealthActivity = (() => {
       if (!enabled()) return Promise.resolve({ skipped: "off" });
       const s = state(); if (s.lastTryAt && now() - s.lastTryAt < AUTO_GAP_MS) return Promise.resolve({ skipped: "recent" });
       return sync({});
+    }
+
+    // Which app the numbers come from: "auto" (Samsung Health when it shares steps), an app id, or "merged".
+    const sourceChoice = () => { const v = meta().source; return typeof v === "string" && v ? v : "auto"; };
+    async function setSource(v) {
+      if (!enabled()) return { skipped: "off" };
+      const next = v === "merged" || v === "auto" ? v : String(v || "auto").slice(0, 120);
+      await putMeta({ source: next });
+      return sync({ days: FIRST_DAYS });
     }
 
     // The person's yes: recorded first, then Health Connect's own sheet, then the first read.
@@ -9746,7 +9779,8 @@ window.HealthActivity = (() => {
       if (!g.background) { await putMeta({ background: false, granted: Object.assign({}, meta().granted, g) }); return { background: false, error: "Background reading was not allowed in Health Connect, so Mizan syncs when you open it." }; }
       const a = o.auth ? await o.auth() : null;
       if (!a || !a.refreshToken || !a.apiKey || !a.projectId || !a.uid) return { background: false, error: "Sign in to your Mizan account first." };
-      await plugin.setBackground({ enabled: true, refreshToken: a.refreshToken, apiKey: a.apiKey, projectId: a.projectId, uid: a.uid });
+      const want = sourceChoice();
+      await plugin.setBackground({ enabled: true, refreshToken: a.refreshToken, apiKey: a.apiKey, projectId: a.projectId, uid: a.uid, source: want === "auto" ? (state().autoSource || "") : want });
       await putMeta({ background: true, granted: Object.assign({}, meta().granted, g) });
       if (g.history && !state().historyRead) { save({ backfilled: false, historyRead: true }); sync({ days: FIRST_DAYS }); }
       return { background: true };
@@ -9765,6 +9799,17 @@ window.HealthActivity = (() => {
     async function accountChanged() { const s = readJson(storage, KEY); if (s.uid && s.uid !== uid()) { await stopBackground(); writeJson(storage, KEY, {}); } }
 
     const when = t => { if (!t) return "never"; const d = new Date(t), today = localDate(new Date(now())) === localDate(d); return (today ? "today " : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " ") + z(d.getHours()) + ":" + z(d.getMinutes()); };
+    const LABEL = { steps: "steps", distanceM: "distance", activeKcal: "active calories", totalKcal: "total calories burned", exerciseMin: "exercise time" };
+    function sourceHtml(m, s) {
+      const want = sourceChoice(), main = s.main || m.mainSource || "";
+      const ids = [...new Set([].concat(s.apps || [], main ? [main] : [], want !== "auto" && want !== "merged" ? [want] : []))].filter(a => a !== "com.azizfitness.app");
+      if (!ids.length) return "";
+      const chip = (v, text) => `<button class="btn ${want === v ? "" : "ghost"} small" data-act="hactsrc" data-v="${esc(v)}" aria-pressed="${want === v}">${esc(text)}</button>`;
+      const gaps = (s.gaps || []).map(k => LABEL[k]).filter(Boolean);
+      return `<p style="font-size:.9rem;margin-bottom:4px"><b>Numbers come from:</b> ${want === "merged" ? "Health Connect's own mix of apps" : esc(appName(main) || "…")}</p>
+        <div class="row" style="flex-wrap:wrap">${chip("auto", "Automatic")}${ids.map(a => chip(a, appName(a))).join("")}${chip("merged", "Mix")}</div>
+        <p class="muted" style="font-size:.8rem">Steps, distance, calories and exercise time are all taken from this one app, so a day is never a mix of apps. Automatic uses Samsung Health when it shares your steps.${gaps.length && want !== "merged" ? ` ${esc(appName(main))} does not share ${esc(gaps.join(", "))} with Health Connect, so ${gaps.length === 1 ? "that is" : "those are"} left empty instead of borrowed from another app.` : ""}</p>`;
+    }
     function html() {
       if (!offered()) return "";
       const m = meta(), s = state();
@@ -9778,16 +9823,17 @@ window.HealthActivity = (() => {
         ${m.lastError ? `<p class="muted" style="font-size:.85rem">${esc(m.lastError)}</p>` : ""}
         <div class="card" style="padding:10px 12px">${rows}</div>
         <p class="muted" style="font-size:.8rem">"Nothing in Health Connect" means Samsung Health or your watch does not share that type. Calories burned are your watch's estimate.</p>
+        ${sourceHtml(m, s)}
         <label class="set-switch" style="display:flex;align-items:center;gap:10px;font-size:.9rem;padding:4px 0"><input type="checkbox" data-act="hactbg" ${m.background ? "checked" : ""}> <span>Keep it fresh when Mizan is closed<small class="muted" style="display:block;font-size:.8rem">A small sync about every 6 hours. Your phone asks for background access first.</small></span></label>
         <div class="row"><button class="btn small" data-act="hactsync">Sync now</button><button class="btn ghost small" data-act="hactperm">Choose what to share</button></div>
         <div class="row"><button class="btn ghost small" data-act="hactoff">Switch off</button><button class="btn ghost small" data-act="hactdel">${sure ? "Tap again to delete" : "Delete synced activity"}</button></div>`;
     }
 
-    return { offered, enabled, flag, flagStale, setFlag, sync, autoSync, enable, chooseAccess, disable, setBackground, askDelete, deleteData, accountChanged, html,
+    return { offered, enabled, flag, flagStale, setFlag, sync, autoSync, enable, chooseAccess, disable, setBackground, setSource, sourceChoice, askDelete, deleteData, accountChanged, html,
       sure: () => sure, status: () => Object.assign({ offered: offered(), enabled: enabled() }, state(), { meta: meta() }) };
   }
 
-  return { create, buildDocs, dedupeSessions, METRICS, KEY, FLAG_KEY };
+  return { create, buildDocs, dedupeSessions, appName, METRICS, KEY, FLAG_KEY };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = HealthActivity;
 </script>
@@ -67986,6 +68032,7 @@ main.addEventListener("click",e=>{
     else if(a==="hactperm"){ hAct.chooseAccess().then(say).catch(()=>render()); }
     else if(a==="hactoff"){ hAct.disable().then(()=>{ render(); toast("Activity sharing is off. What was synced stays until you delete it."); }); }
     else if(a==="hactdel"){ if(!hAct.sure()){ hAct.askDelete(); render(); } else hAct.deleteData().then(r=>{ render(); toast(r.error||`Deleted ${r.removed} day${r.removed===1?"":"s"} of synced activity`); }); }
+    else if(a==="hactsrc"){ el.disabled=true; hAct.setSource(el.dataset.v||"auto").then(say).then(r=>{ if(r&&!r.error) toast(r.written?`Re-read ${r.written} day${r.written===1?"":"s"} from that source`:"Source saved"); }).catch(()=>render()); }
     else if(a==="hactbg"){ const on=!!el.checked; hAct.setBackground(on).then(r=>{ render(); toast(r&&r.error?r.error:on?"Background sync is on":"Background sync is off"); }).catch(()=>render()); }
     return; }
   if(a==="gptcode"){ const rt=window.CloudStore && CloudStore.refreshToken ? CloudStore.refreshToken() : null; if(!rt){ toast(GPT_ERR.not_signed_in); return; }

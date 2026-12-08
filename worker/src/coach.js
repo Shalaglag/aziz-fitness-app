@@ -14,7 +14,7 @@
  */
 import StrengthAnalytics from "../../modules/strength-analytics/strength-analytics.js";
 import { err, localDate } from "./core.js";
-import { diaryOf, energyBalance, rolling7 } from "./activity.js";
+import { diaryOf, energyBalance, rolling7, hm } from "./activity.js";
 
 const r1 = v => Math.round(+v * 10) / 10;
 const r2 = v => Math.round(+v * 100) / 100;
@@ -282,7 +282,7 @@ export function coachTools(h) {
     if (avgK != null && t.kcal && avgK > t.kcal * 1.07) rec("calories", "Average intake was over the target. Look at the highest day first rather than cutting every day.", "Average " + avgK + " kcal against a target of " + t.kcal + ".");
     if (avgK != null && floor && avgK < floor - 100) rec("calories", "Average intake was under your minimum of " + floor + " kcal. Eating that little risks muscle and training quality; eat up to the target.", "Average " + avgK + " kcal on logged days.");
     if (steps != null && steps < stepGoal * 0.85) rec("activity", "Add a 15-20 minute walk on the lowest days to get nearer " + stepGoal.toLocaleString("en-US") + " steps.", "Average " + Math.round(steps).toLocaleString("en-US") + " steps a day" + (stepsPrev ? " (" + Math.round(stepsPrev).toLocaleString("en-US") + " the week before)." : "."));
-    if (sleep != null && sleep < 6.5) rec("sleep", "Aim for 7 hours or more; short sleep raises hunger and holds water on the scale.", "Average " + r1(sleep) + " h a night.");
+    if (sleep != null && sleep < 6.5) rec("sleep", "Aim for 7 hours or more; short sleep raises hunger and holds water on the scale.", "Average " + hm(sleep) + " a night.");
     if (lastWk && lastWk.volume_kg === 0) rec("strength", "No lifting was logged this week. Keeping the lifts going is what protects muscle during fat loss.", "0 kg of logged volume.");
     else if (strength.strength_during_fat_loss && strength.strength_during_fat_loss.status === "down") rec("strength", "Several lifts are down since the diet began. Check sleep, protein and pre-workout food before changing the programme.", strength.strength_during_fat_loss.summary);
     if (on.length && suppDays < 5) rec("supplements", "Tie the supplements to a meal you never skip.", "All supplements were ticked on " + suppDays + " of 7 days.");
@@ -293,7 +293,7 @@ export function coachTools(h) {
       activity: { average_steps: steps != null ? Math.round(steps) : null, previous_week_average_steps: stepsPrev != null ? Math.round(stepsPrev) : null, step_goal: stepGoal, average_active_calories: (v => v != null ? Math.round(v) : null)(avgOf(wk, d => A[d] && num(A[d].activeKcal) != null ? +A[d].activeKcal : null)) },
       cardio: { sessions: cw.sessions, minutes: Math.round(cw.minutes), previous_week_sessions: cp.sessions, previous_week_minutes: Math.round(cp.minutes) },
       strength: { training_days: lastWk ? lastWk.training_days : null, volume_kg: lastWk ? lastWk.volume_kg : null, previous_week_volume_kg: prevWk ? prevWk.volume_kg : null, personal_records: prs, during_fat_loss: strength.strength_during_fat_loss ? strength.strength_during_fat_loss.summary : null },
-      sleep: { average_hours: sleep != null ? r1(sleep) : null, nights_recorded: wk.filter(d => (D[d] && num(D[d].sleep) != null) || (A[d] && num(A[d].sleepH) != null)).length },
+      sleep: { average_hours: sleep != null ? r2(sleep) : null, average: hm(sleep), nights_recorded: wk.filter(d => (D[d] && num(D[d].sleep) != null) || (A[d] && num(A[d].sleepH) != null)).length },
       weight: { week_average_kg: kgNow, previous_week_average_kg: kgPrev, change_kg: kgNow != null && kgPrev != null ? r2(kgNow - kgPrev) : null, trend_30_days_kg_per_week: energy.weight.trend_kg_per_week, note: "Week-to-week change of the averages still carries water; the 30-day trend is the steadier number." },
       supplements: on.length ? { days_all_taken: suppDays, of_days: 7 } : undefined,
       energy_balance_30_days: { maintenance_kcal: energy.tdee.best_estimate_kcal, basis: energy.tdee.basis, average_intake_kcal: energy.intake.average_kcal, balance: energy.balance, confidence: energy.confidence, target_review: energy.target_review },

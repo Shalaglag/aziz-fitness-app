@@ -93,7 +93,7 @@ test("denied permissions and failures are reported, not thrown; older history fa
 test("background sync is its own yes; off, delete and an account switch all stop it", async () => {
   const r = rig(); await r.inst.sync();
   const on = await r.inst.setBackground(true);
-  assert.equal(on.background, true); assert.ok(r.calls.includes("request:extras")); assert.deepEqual(r.plugin.bg, { enabled: true, refreshToken: "rt", apiKey: "k", projectId: "p", uid: "u1" }); assert.equal(r.meta().background, true);
+  assert.equal(on.background, true); assert.ok(r.calls.includes("request:extras")); assert.deepEqual(r.plugin.bg, { enabled: true, refreshToken: "rt", apiKey: "k", projectId: "p", uid: "u1", source: "" }); assert.equal(r.meta().background, true);
   await r.inst.disable(); assert.equal(r.plugin.bg.enabled, false); assert.equal(r.meta().enabled, false); assert.deepEqual(await r.inst.autoSync(), { skipped: "off" });
   rig.bgAllowed = false; const no = rig(); const res = await no.inst.setBackground(true); rig.bgAllowed = true;
   assert.equal(res.background, false); assert.match(res.error, /not allowed/); assert.ok(!no.calls.includes("bg:true"));
@@ -112,4 +112,42 @@ test("native: the compiled copies match, the plugin is registered, permissions a
   assert.ok(!/health\.WRITE_/.test(manifest), "read only");
   for (const f of ["backup_rules.xml", "data_extraction_rules.xml"]) assert.match(fs.readFileSync(path.join(root, "android/app/src/main/res/xml", f), "utf8"), /mizan_activity_sync\.xml/);
   assert.match(fs.readFileSync(path.join(root, "android/app/build.gradle"), "utf8"), /androidx\.work:work-runtime-ktx/);
+});
+
+// Aziz's 7 Dec 2026: Health Connect's mix took distance and active calories from the phone and the total from Fitbit.
+const FITBIT = "com.fitbit.FitbitMobile", PHONE = "android";
+const MIXED = main => () => ({ mainSource: main, days: { "2026-12-07": Object.assign({ src: { steps: [SH], distance: [PHONE], active: [PHONE], total: [FITBIT] },
+    by: { steps: { [SH]: 2793, [PHONE]: 2650 }, distanceM: { [SH]: 2240, [PHONE]: 1790 }, activeKcal: { [SH]: 153, [PHONE]: 230 }, totalKcal: { [SH]: 2083, [FITBIT]: 1850 } } },
+    main === SH ? { steps: 2793, distanceM: 2240, activeKcal: 153, totalKcal: 2083, main: SH } : main === FITBIT ? { steps: null, distanceM: null, activeKcal: null, totalKcal: 1850, main: FITBIT } : { steps: 2793, distanceM: 1790, activeKcal: 230, totalKcal: 1850 }) },
+  sessions: [], bodyFat: [], weights: [], sleep: [], granted: ALL, errors: [], zone: "Asia/Kuwait" });
+
+test("one main app: the day's numbers all come from Samsung Health, the other apps' values are kept aside", async () => {
+  const d = H.buildDocs(MIXED(SH)())["2026-12-07"];
+  assert.deepEqual([d.steps, d.distanceM, d.activeKcal, d.totalKcal, d.main], [2793, 2240, 153, 2083, SH]);
+  assert.equal(d.by.totalKcal[FITBIT], 1850); assert.equal(d.by.distanceM[PHONE], 1790);
+  const r = rig({ read: a => { r.source = a.source; return MIXED(SH)(); } }); const out = await r.inst.sync();
+  assert.equal(out.written, 1); assert.equal(r.source, ""); assert.equal(r.meta().mainSource, SH); assert.equal(r.inst.sourceChoice(), "auto");
+  const html = r.inst.html(); assert.match(html, /Numbers come from:<\/b> Samsung Health/); assert.match(html, /data-act="hactsrc" data-v="com.fitbit.FitbitMobile"/); assert.match(html, />Fitbit</); assert.match(html, />This phone</);
+  await r.inst.sync(); assert.equal(r.source, SH, "the resolved app is passed on later reads so a short window cannot flip it");
+});
+
+test("a metric the main app does not share is null (clearing an older mixed value), never borrowed; choosing an app re-reads the history", async () => {
+  const d = H.buildDocs(MIXED(FITBIT)())["2026-12-07"];
+  assert.equal(d.steps, null); assert.equal(d.distanceM, null); assert.equal(d.activeKcal, null); assert.equal(d.totalKcal, 1850);
+  let main = SH; const r = rig({ read: a => { r.source = a.source; return MIXED(a.source === FITBIT ? FITBIT : a.source === "merged" ? "" : main)(); } });
+  await r.inst.sync(); r.calls.length = 0;
+  const res = await r.inst.setSource(FITBIT);
+  assert.equal(r.meta().source, FITBIT); assert.equal(r.source, FITBIT); assert.ok(r.calls.includes("read:90")); assert.equal(res.written, 1);
+  assert.equal(r.docs["2026-12-07"].steps, null); assert.equal(r.docs["2026-12-07"].totalKcal, 1850);
+  assert.match(r.inst.html(), /Fitbit does not share steps, distance, active calories with Health Connect/);
+  await r.inst.setSource("merged"); assert.equal(r.source, "merged"); assert.equal(r.docs["2026-12-07"].totalKcal, 1850); assert.equal(r.docs["2026-12-07"].distanceM, 1790);
+  assert.match(r.inst.html(), /Health Connect's own mix/);
+  await r.inst.setBackground(true); assert.equal(r.plugin.bg.source, "merged");
+});
+
+test("the first sync after this update rewrites the history once in the new format", async () => {
+  const r = rig({ read: MIXED(SH) }); await r.inst.sync(); r.calls.length = 0; r.tick(3600000);
+  await r.inst.sync(); assert.ok(r.calls.includes("read:3"));
+  const s = JSON.parse(r.storage.getItem(H.KEY)); delete s.fmt; r.storage.setItem(H.KEY, JSON.stringify(s)); r.calls.length = 0; r.tick(3600000);
+  await r.inst.sync(); assert.ok(r.calls.includes("read:90"));
 });

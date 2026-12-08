@@ -2651,6 +2651,7 @@ main.addEventListener("click",e=>{
     else if(a==="hactperm"){ hAct.chooseAccess().then(say).catch(()=>render()); }
     else if(a==="hactoff"){ hAct.disable().then(()=>{ render(); toast("Activity sharing is off. What was synced stays until you delete it."); }); }
     else if(a==="hactdel"){ if(!hAct.sure()){ hAct.askDelete(); render(); } else hAct.deleteData().then(r=>{ render(); toast(r.error||`Deleted ${r.removed} day${r.removed===1?"":"s"} of synced activity`); }); }
+    else if(a==="hactsrc"){ el.disabled=true; hAct.setSource(el.dataset.v||"auto").then(say).then(r=>{ if(r&&!r.error) toast(r.written?`Re-read ${r.written} day${r.written===1?"":"s"} from that source`:"Source saved"); }).catch(()=>render()); }
     else if(a==="hactbg"){ const on=!!el.checked; hAct.setBackground(on).then(r=>{ render(); toast(r&&r.error?r.error:on?"Background sync is on":"Background sync is off"); }).catch(()=>render()); }
     return; }
   if(a==="gptcode"){ const rt=window.CloudStore && CloudStore.refreshToken ? CloudStore.refreshToken() : null; if(!rt){ toast(GPT_ERR.not_signed_in); return; }
