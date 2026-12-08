@@ -90,6 +90,8 @@ test("only one of the two allowed still works; manual sync asks once", async () 
   assert.strictEqual(p.asked, 1); assert.strictEqual(r.sleepToday, 7); assert.strictEqual(r.weightToday, null);
   assert.deepStrictEqual(w.weights, {});
   assert.match(b.guideHTML(), /On for sleep\./);
+  assert.match(b.sleepNote({ date: "2026-12-07" }), /no saved sleep for this night[\s\S]*allow <b>Sleep[\s\S]*Record this time[\s\S]*hcbodysync/, "allowed but empty: says why");
+  assert.strictEqual(b.sleepNote({ date: "2026-12-07", sleep: 7 }), "", "typed hours: no note");
 });
 test("the compiled plugin copy matches its source and the manifest asks for both read permissions", () => {
   const root = path.join(__dirname, "../..");

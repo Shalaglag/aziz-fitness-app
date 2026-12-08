@@ -9309,6 +9309,9 @@ window.HealthConnectBody = (() => {
       if (s.state === "no-plugin" || s.state === "not-supported") return "";
       if (isSyncedSleep(day)) return `<p class="muted hcb-note" style="font-size:.82rem;margin:4px 0 0">From ${esc(appName(day.sleepSrc.origin))}. Type over it to change it.</p>`;
       if (!s.sleep && s.state !== "not-installed") return `<p class="muted hcb-note" style="font-size:.82rem;margin:4px 0 0"><button class="unitbtn" style="text-transform:none" data-act="hcbodyperm">Fill this in from Samsung Health</button></p>`;
+      // Allowed, but Health Connect has no night for this day: say so, or an empty box looks like a broken sync.
+      // Without a watch Samsung Health only suggests a sleep time; it is saved (and shared) after "Record this time".
+      if (s.sleep && (!day || day.sleep == null) && s.lastSyncAt) return `<p class="muted hcb-note" style="font-size:.82rem;margin:4px 0 0">Connected, but Samsung Health has no saved sleep for this night in Health Connect yet. In Samsung Health: Settings → Health Connect → allow <b>Sleep</b>, and tap <b>Record this time</b> if it only suggests one. It can take a few minutes to arrive. <button class="unitbtn" style="text-transform:none" data-act="hcbodysync">Check again</button></p>`;
       return "";
     }
     function weightNote(w) {
