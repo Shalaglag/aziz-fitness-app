@@ -165,3 +165,57 @@ test('adherence counts eaten and skipped per rule', () => {
   const a = AF.adherence(iso => days[iso], '2026-10-26', prefs, 7);
   assert.deepEqual(a, [{ id: 'adonis', name: 'Adonis Protein Cookie Dough (50 g)', added: 2, eaten: 1, skipped: 1 }]);
 });
+
+test('after a workout: ticks the planned Gatorade once, never twice, and unticking sticks', () => {
+  const prefs = AF.seed({}, 1);
+  const planned = AF.plan(day(), prefs, TRAIN, { uid }).day;
+  const now = new Date('2026-12-08T15:00:00Z');
+  assert.equal(AF.afterWorkout(planned, prefs, { uid, now, on: false }).changed, false, 'off: nothing happens');
+  const r = AF.afterWorkout(planned, prefs, { uid, now, on: true });
+  const g = r.day.food.find(f => f.auto === 'gatorade');
+  assert.equal(r.ticked, 'Gatorade 1 L');
+  assert.equal(g.eaten, true);
+  assert.equal(r.day.food.filter(f => /gatorade/i.test(f.name)).length, 1, 'no second row');
+  assert.equal(r.day.food.find(f => f.auto === 'adonis').eaten, false, 'other foods untouched');
+  assert.equal(planned.food.find(f => f.auto === 'gatorade').eaten, false, 'input not mutated');
+  // he unticks it, then finishes a second workout the same day: stays unticked
+  g.eaten = false;
+  assert.equal(AF.afterWorkout(r.day, prefs, { uid, now, on: true }).changed, false);
+});
+
+test('after a workout: already ticked by hand, removed, rule off or deleted are left alone', () => {
+  const prefs = AF.seed({}, 1);
+  const planned = AF.plan(day(), prefs, TRAIN, { uid }).day;
+  const hand = JSON.parse(JSON.stringify(planned)); hand.food.find(f => f.auto === 'gatorade').eaten = true;
+  const r = AF.afterWorkout(hand, prefs, { uid, on: true });
+  assert.equal(r.ticked, null);
+  assert.equal(r.day.food.filter(f => f.eaten).length, 1, 'not counted twice');
+  const gone = AF.onRemove(Object.assign({}, planned, { food: planned.food.filter(f => f.auto !== 'gatorade') }), { auto: 'gatorade' });
+  assert.equal(AF.afterWorkout(gone, prefs, { uid, on: true }).changed, false, 'removed today stays removed');
+  const off = Object.assign({}, prefs, { autoFoods: AF.toggle(prefs.autoFoods, 'gatorade') });
+  assert.equal(AF.afterWorkout(planned, off, { uid, on: true }).changed, false);
+  const del = Object.assign({}, prefs, { autoFoods: AF.remove(prefs.autoFoods, 'gatorade') });
+  assert.equal(AF.afterWorkout(planned, del, { uid, on: true }).changed, false);
+});
+
+test('after a workout: no row yet (workout on a rest day) adds one ticked', () => {
+  const prefs = AF.seed({}, 1);
+  const r = AF.afterWorkout(day(), prefs, { uid, on: true });
+  const rows = r.day.food.filter(f => f.auto === 'gatorade');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].eaten, true);
+  assert.equal(rows[0].kcal, 240);
+  assert.equal(r.day.auto.gatorade, 'added');
+  assert.equal(AF.plan(r.day, prefs, TRAIN, { uid }).day.food.filter(f => f.auto === 'gatorade').length, 1, 'plan does not add another');
+});
+
+test('after a workout: on by default only for someone who has ticked Gatorade before', () => {
+  const prefs = AF.seed({}, 1);
+  const never = { a: { food: [{ name: 'Gatorade 1 L', drink: { key: 'gatorade' }, eaten: false }] } };
+  const used = { a: { food: [{ name: 'Gatorade 1 L', drink: { key: 'gatorade' }, eaten: true }] } };
+  assert.equal(AF.afterWorkoutOn(prefs, never), false);
+  assert.equal(AF.afterWorkoutOn(prefs, used), true);
+  assert.equal(AF.afterWorkoutOn(Object.assign({}, prefs, { autoFoodsAfterWorkout: false }), used), false);
+  assert.equal(AF.afterWorkoutOn(Object.assign({}, prefs, { autoFoodsAfterWorkout: true }), never), true);
+  assert.equal(AF.afterWorkoutOn({ autoFoodsAfterWorkout: true }, used), false, 'no Gatorade rule, nothing to tick');
+});

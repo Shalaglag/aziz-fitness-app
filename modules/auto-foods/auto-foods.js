@@ -124,6 +124,57 @@
     return { day: out, added, changed };
   }
 
+  /* Tick after a workout (Aziz, Dec 8 2026: "every time when I finish the workout, Gatorade should
+   * always tick it on"). The workout drink rule (drink:"gatorade") is confirmed on the workout's day.
+   *   prefs/main.autoFoodsAfterWorkout: true | false. Not set: on only for someone who has ticked
+   *     that drink themselves before, so nobody who never uses it starts getting it counted.
+   *   days/{date}.autoTicked = { [ruleId]: true }: done once per day, so unticking it sticks and a
+   *     second workout the same day does not count a second bottle.
+   * Left alone: rule off or deleted, row removed that day (skipped), row already ticked by hand. */
+  const WORKOUT_DRINK = 'gatorade';
+  function workoutRule(prefs) { return list(rules(prefs)).find(r => r.drink === WORKOUT_DRINK || r.id === WORKOUT_DRINK) || null; }
+  // days: map or array of day docs. Has this person ever ticked the workout drink?
+  function usesWorkoutDrink(prefs, days) {
+    const rule = workoutRule(prefs) || { drink: WORKOUT_DRINK, name: '' };
+    return Object.values(days || {}).some(d => d && (d.food || []).some(r => r && r.eaten && matches(rule, r)));
+  }
+  function afterWorkoutOn(prefs, days) {
+    const v = prefs && prefs.autoFoodsAfterWorkout;
+    if (v === true || v === false) return v && !!workoutRule(prefs);
+    return !!workoutRule(prefs) && usesWorkoutDrink(prefs, days);
+  }
+  // opts: { uid, planDrink, now (Date), on (bool, from afterWorkoutOn) }
+  // Returns { day, ticked: name | null, changed }. Never mutates its input.
+  function afterWorkout(day, prefs, opts) {
+    opts = opts || {};
+    const rule = workoutRule(prefs);
+    const out = Object.assign({ food: [] }, clone(day || {}));
+    out.food = out.food || [];
+    const none = { day: out, ticked: null, changed: false };
+    if (!opts.on || !rule || rule.off) return none;
+    if ((out.autoTicked || {})[rule.id] || (out.auto || {})[rule.id] === 'skipped') return none;
+    let row = out.food.find(r => matches(rule, r));
+    let ticked = null;
+    if (!row) {
+      if (rule.drink && opts.planDrink) {
+        const r = opts.planDrink(out, rule.drink);
+        if (r && r.day && r.day.food && r.day.food.length > out.food.length) { out.food = r.day.food; row = out.food[out.food.length - 1]; }
+        else if (r && r.error) return none; // needs a label first
+      }
+      if (!row) {
+        row = { id: (opts.uid || rid)(), name: rule.name, slot: rule.slot, kcal: rule.kcal, p: rule.p, c: rule.c, f: rule.f, eaten: false };
+        if (rule.est) row.est = true;
+        if (rule.drink) row.drink = { key: rule.drink, ml: 0 };
+        out.food.push(row);
+      }
+      row.auto = rule.id;
+      out.auto = Object.assign({}, out.auto, { [rule.id]: 'added' });
+    }
+    if (!row.eaten) { row.eaten = true; row.at = (opts.now || new Date()).toISOString(); ticked = String(row.name || rule.name); }
+    out.autoTicked = Object.assign({}, out.autoTicked, { [rule.id]: true });
+    return { day: out, ticked, changed: true };
+  }
+
   // A removed auto row counts as skipped for that day; an auto row added back clears it.
   function onRemove(day, item) {
     if (!item || !item.auto) return day;
@@ -237,5 +288,5 @@
     return Object.values(out);
   }
 
-  return { WHEN, SLOTS, defaults, seed, rules, list, due, fromFood, plan, onRemove, onRestore, upsert, remove, toggle, status, html, readForm, apply, adherence, slug };
+  return { WHEN, SLOTS, defaults, seed, rules, list, due, fromFood, plan, onRemove, onRestore, upsert, remove, toggle, status, html, readForm, apply, adherence, slug, workoutRule, usesWorkoutDrink, afterWorkoutOn, afterWorkout };
 });
