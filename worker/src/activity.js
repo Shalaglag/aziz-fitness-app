@@ -77,6 +77,9 @@ export function diaryOf(day, targetKcal) {
  *         steps:{date: n}, workoutDates:[date], person:{sex,age,heightCm}, targets:{kcal,proteinMin,proteinMax,fatLo,fatHi,carbsLo,carbsHi},
  *         floor, planStart}
  */
+/** True when the day has activity the phone or watch measured, not only Health Connect's resting-energy fill-in. */
+export function measured(a) { return !!a && (num(a.steps) != null || num(a.activeKcal) != null || num(a.exerciseMin) > 0 || (Array.isArray(a.sessions) && a.sessions.length > 0)); }
+
 export function energyBalance(input) {
   const N = input.days, to = addDays(input.today, -1), from = addDays(input.today, -N);
   const dates = datesIn(from, to), missing = [], method = [], notes = [];
@@ -125,7 +128,8 @@ export function energyBalance(input) {
   const formula = bmr != null && factor != null ? r50(bmr * factor) : null;
   if (formula != null) method.push("Activity estimate: BMR x " + factor + " for an average of " + avgSteps.toLocaleString("en-US") + " steps a day and " + perWk + " workouts a week. Step-based factors are rough (about 15% either way).");
   // The watch's total already contains resting energy and exercise, so nothing is added to it.
-  const devVals = dates.map(d => num(input.activity && input.activity[d] && input.activity[d].totalKcal)).filter(v => v != null && (bmr == null ? v > 800 : v >= bmr * 0.8));
+  // Health Connect fills 'total calories burned' with resting energy alone on days with no activity records, so only days with measured activity count.
+  const devVals = dates.map(d => { const a = input.activity && input.activity[d]; return a && measured(a) ? num(a.totalKcal) : null; }).filter(v => v != null && (bmr == null ? v > 800 : v >= bmr * 0.8));
   const device = devVals.length >= Math.min(5, N) ? r50(mean(devVals)) : null;
   if (device != null) method.push("Watch / phone total: average of " + devVals.length + " day(s) of Health Connect 'total calories burned'. Wearables are often 20% or more off, so this is only a cross-check, and exercise calories are not added on top of it.");
 
@@ -267,7 +271,7 @@ export function activityTools(h) {
     const a = L.act[d] || {}, wk = L.workouts[d] || [], ca = L.cardio[d] || [];
     const sessions = (Array.isArray(a.sessions) ? a.sessions : []).map(s => ({ type: s.type || "exercise", minutes: num(s.min), source: s.o || undefined }));
     const row = { date: d, steps: stepsOf(L, d), distance_km: num(a.distanceM) != null ? r2(a.distanceM / 1000) : null, active_calories: num(a.activeKcal) != null ? Math.round(a.activeKcal) : null,
-      total_calories_burned: num(a.totalKcal) != null ? Math.round(a.totalKcal) : null, exercise_minutes: num(a.exerciseMin) != null ? Math.round(a.exerciseMin) : null,
+      total_calories_burned: num(a.totalKcal) != null && measured(a) ? Math.round(a.totalKcal) : null, exercise_minutes: num(a.exerciseMin) != null ? Math.round(a.exerciseMin) : null,
       exercise_sessions: sessions.length ? sessions : undefined, mizan_workouts: wk.length ? wk : undefined, mizan_cardio: ca.length ? ca : undefined,
       training_day: wk.length > 0 || ca.length > 0 || sessions.some(s => s.minutes >= 20) };
     if (a.src) row.sources = a.src; if (a.at) row.synced_at = new Date(a.at).toISOString();
