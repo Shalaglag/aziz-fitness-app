@@ -60,3 +60,7 @@ New collection: `barcodes/{code}` = `{code, name, brand, quantity, per100:{kcal,
 **Network in the Artifact.** This account's Artifacts have no network capability to declare, so the claude.ai page may block the call to Open Food Facts. The card then goes straight to the "enter the label numbers" form and still works; the local copy (`app/index.html` opened in a browser) and any normal web host can reach Open Food Facts.
 
 Open Food Facts data is open (ODbL). Their API asks for a descriptive User-Agent from server apps; browsers can't set one, which is fine for personal use at this volume.
+
+## Units (Dec 8 2026)
+
+The found card has an **Amount** box and a unit list: the product's own unit (`g`, or `ml` for a drink), `serving` when the product has one, plus `oz` for foods or `cup (240 ml)` and `fl oz` for drinks. `BarcodeFood.basisOf(product)` decides g or ml: the saved `basis` if any, else a pack size or serving given in ml (drinks are labelled per 100 ml and Open Food Facts files those numbers under `_100g`). `unitsOf(product)` lists the choices, `toFoodItem(product, {amount, unit})` scales; the row carries `grams` (food) or `ml` (drink) plus `amount`/`unit` when a non-base unit was used. The label form asks whether the numbers are per 100 g or per 100 ml, so a wrong reading can be fixed per product. No weight to volume conversion is ever made.

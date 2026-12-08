@@ -45,7 +45,8 @@ test("toFoodItem scales to grams and matches the app's food row shape", () => {
   const item = B.toFoodItem(p, { slot: "Snack", eaten: true });   // defaults to the 30 g serving
   assert.deepEqual(item, { name: "Almarai Labneh (30 g)", slot: "Snack", kcal: 60, p: 2, c: 1.2, f: 5.1, eaten: true, est: true, barcode: "6281007031233", grams: 30 });
   const big = B.toFoodItem(B.parseProduct(F.full), { grams: 500 });
-  assert.equal(big.name, "Coca-Cola (500 g)");                   // brand not repeated
+  assert.equal(big.name, "Coca-Cola (500 ml)");                  // brand not repeated; a 330 ml can is per 100 ml
+  assert.equal(big.ml, 500); assert.equal(big.grams, undefined);
   assert.equal(big.kcal, 210);
   assert.equal(big.est, false);
   assert.equal(big.eaten, false);
@@ -176,11 +177,44 @@ test("opts.state: a re-mount (the app re-rendering the sheet) keeps the scanned 
   assert.match(el2.innerHTML, /Coca-Cola/);
   assert.match(el2.innerHTML, /value="250"/);
   click(el2, "add");
-  assert.equal(added.length, 1); assert.equal(added[0].grams, 250);
+  assert.equal(added.length, 1); assert.equal(added[0].ml, 250);
   const el3 = fakeEl();                                   // after adding, the next mount starts clean
   B.mount(el3, { state, onAdd() {}, library: lib, fetch: null });
   assert.doesNotMatch(el3.innerHTML, /Add to food/);
   // a half-finished camera or lookup is not resumed
   const el4 = fakeEl(); B.mount(el4, { state: { phase: "loading", code: "1" }, onAdd() {}, library: lib, fetch: null });
   assert.match(el4.innerHTML, /Scan with camera|Type the numbers/);
+});
+
+test("units: a drink is measured in ml, cup, fl oz or servings; a food in g, oz or servings; nothing crosses over", () => {
+  const cola = B.parseProduct(F.full), lab = B.parseProduct(F.kjOnly);
+  assert.equal(B.basisOf(cola), "ml"); assert.equal(B.basisOf(lab), "g");
+  assert.deepEqual(B.unitsOf(cola).map(u => u.key), ["ml", "serving", "cup", "floz"]);
+  assert.deepEqual(B.unitsOf(lab).map(u => u.key), ["g", "serving", "oz"]);
+  const cup = B.toFoodItem(cola, { amount: 1, unit: "cup" });
+  assert.equal(cup.name, "Coca-Cola (1 cup, 240 ml)"); assert.equal(cup.kcal, 101); assert.equal(cup.ml, 240); assert.equal(cup.unit, "cup");
+  const two = B.toFoodItem(lab, { amount: 2, unit: "serving" });
+  assert.equal(two.name, "Almarai Labneh (2 servings, 60 g)"); assert.equal(two.grams, 60); assert.equal(two.kcal, 120);
+  const oz = B.toFoodItem(lab, { amount: 2, unit: "oz" });
+  assert.equal(oz.grams, 56.7); assert.equal(oz.kcal, 113);
+  assert.equal(B.toFoodItem(lab, { amount: 5, unit: "ml" }).grams, 5, "an unknown unit for the product falls back to its own unit");
+  // products saved before the basis was stored: read from the saved pack size / serving label; plain ones stay grams
+  assert.equal(B.basisOf({ quantity: "1 L", serving: null }), "ml");
+  assert.equal(B.basisOf({ quantity: "500 g", serving: { g: 30, label: "30 g" } }), "g");
+  assert.equal(B.basisOf({ quantity: "", serving: null }), "g");
+  assert.equal(B.basisOf({ quantity: "330 ml", basis: "g" }), "g", "a basis the person chose wins");
+  assert.equal(B.convertAmount(cola, 240, "ml", "cup"), 1); assert.equal(B.convertAmount(cola, 500, "ml", "serving"), 1); assert.equal(B.convertAmount(cola, 2, "serving", "ml"), 660);
+});
+
+test("card: choosing a unit converts the amount, and the added row uses it", async () => {
+  const state = {}, added = [];
+  const el = fakeEl();
+  const m = B.mount(el, { state, onAdd: i => added.push(i), library: { get: () => null, put() {} }, fetch: () => res(F.full) });
+  await m.lookupCode("5449000000996");
+  assert.match(el.innerHTML, /Per 100 ml: 42 kcal/); assert.match(el.innerHTML, /data-bf="unit"/); assert.match(el.innerHTML, /value="330"/);
+  el.on.change({ target: { dataset: { bf: "unit" }, value: "cup" } });
+  assert.match(el.innerHTML, /value="1.38"/); assert.match(el.innerHTML, /<option value="cup" selected>/);
+  el.on.input({ target: { dataset: { bf: "grams" }, value: "2" } });
+  click(el, "add");
+  assert.equal(added[0].ml, 480); assert.equal(added[0].kcal, 202); assert.match(added[0].name, /2 cup, 480 ml/);
 });
