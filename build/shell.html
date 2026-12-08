@@ -401,7 +401,6 @@ nav.drawer .drawer-foot{margin-top:auto;padding:12px;font-size:.8rem;color:var(-
 .sync{font-size:.75rem;color:var(--muted)}#sync{cursor:pointer}
 .unsaved{margin-left:8px;border:1px solid var(--warn,#c77d00);color:var(--warn,#c77d00);background:transparent;border-radius:999px;padding:1px 8px;font:inherit;font-size:.72rem;font-weight:600;cursor:pointer}
 @media (max-width:720px){
-  main{padding-bottom:calc(40px + var(--bottom-nav) + env(safe-area-inset-bottom,0px))}
   .datepick .d{min-width:8em;font-size:.95rem}
   .brand{font-size:1.2rem}
 }
@@ -412,6 +411,14 @@ nav.drawer .drawer-foot{margin-top:auto;padding:12px;font-size:.8rem;color:var(-
 .co-fab{bottom:calc(20px + var(--bottom-nav) + env(safe-area-inset-bottom,0px))!important}
 .lb-rest.floating{bottom:calc(12px + var(--bottom-nav) + env(safe-area-inset-bottom,0px))!important}
 main{padding-block:22px 40px;display:flex;flex-direction:column;gap:18px}
+/* Must stay after the rule above: placed before it, this was overridden and the bottom bar covered the end of every page (Dec 8). */
+@media (max-width:720px){
+  main{padding-bottom:calc(40px + var(--bottom-nav) + env(safe-area-inset-bottom,0px))}
+  /* Room to scroll the last row clear of the floating Coach button too */
+  body:has(.co-fab) main,body:has(.co-fab) :is(#ppHost,#dioHost){padding-bottom:calc(84px + var(--bottom-nav) + env(safe-area-inset-bottom,0px))}
+  /* Progress photos and Backup sit below main and end the page themselves */
+  main:has(~ :is(#ppHost,#dioHost):not([hidden])){padding-bottom:40px}
+}
 .grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .card{background:var(--surface);border:1px solid var(--card-line);box-shadow:var(--shadow-card);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .card.hero{border-color:var(--card-line);box-shadow:var(--shadow-2)}
@@ -1330,6 +1337,27 @@ try{
     }
   }
 }catch(e){ console.warn("PhoneSleep", e); }
+/* Activity for ChatGPT (HealthActivity): opt-in sync of the day's activity from Health Connect to the person's own
+ * account (activity/{date}) for the Mizan plugin. Offered only to an account the Mizan service flags (features.activity
+ * on /v1/link/status); for everyone else hAct.offered() is false, no card shows and nothing is read or asked. */
+let hAct=null;
+const hactRaw=()=>{ const r=window.CloudStore && CloudStore.raw ? CloudStore.raw() : null; return r && r.fs && r.uid ? r : null; };
+function hactFlagCheck(){ if(!hAct || !hactRaw() || !coachBase()) return; gptLinkCall("/v1/link/status","GET").then(j=>{ hAct.setFlag(!!(j.features&&j.features.activity)); scheduleRender(); }).catch(e=>{ if(e && e.message==="not_allowed") hAct.setFlag(false); }); }
+try{
+  const plugin=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.HealthActivity)||null;
+  if(window.HealthActivity && plugin && typeof plugin.read==="function"){
+    hAct=HealthActivity.create({plugin, storage:window.localStorage, uid:()=>{ const r=hactRaw(); return r?r.uid:null; },
+      getMeta:()=>S.docs.prefs.activity, putMeta:m=>put("prefs","activity",m,{quiet:true}),
+      cloud:{ set:(d,doc)=>{ const r=hactRaw(); if(!r) throw new Error("offline"); return r.fs.collection("users").doc(r.uid).collection("activity").doc(d).set(doc,{merge:true}); },
+        removeAll:async()=>{ const r=hactRaw(); if(!r) throw new Error("offline"); const col=r.fs.collection("users").doc(r.uid).collection("activity"); const qs=await col.get(); let n=0; for(let i=0;i<qs.docs.length;i+=400){ const b=r.fs.batch(); qs.docs.slice(i,i+400).forEach(x=>{ b.delete(x.ref); n++; }); await b.commit(); } return n; } },
+      auth:async()=>{ const r=hactRaw(), c=window.FITNESS_CLOUD_CONFIG||{}; return r?{refreshToken:CloudStore.refreshToken(), apiKey:c.apiKey, projectId:c.projectId, uid:r.uid}:null; },
+      sleepByDay: window.HealthConnectBody ? HealthConnectBody.sleepByDay : null, onChange:()=>scheduleRender()});
+    const hactAuto=()=>{ if(!storeReady) return; hAct.accountChanged().catch(()=>{}); if(!hAct.flag()) return; if(hAct.flagStale()) hactFlagCheck(); hAct.autoSync().catch(()=>{}); };
+    document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") hactAuto(); });
+    window.addEventListener("pageshow",hactAuto);
+    setTimeout(hactAuto, 5200);
+  }
+}catch(e){ console.warn("HealthActivity", e); }
 /* WaterH via Fitbit: read the Google Health API water log (GoogleHealthWater); a no-op without the Capacitor plugin */
 let ghSync=null;
 try{
@@ -2445,7 +2473,7 @@ function vSettings(){
   ${window.WeeklySummary?safeMod("WeeklySummary",()=>WeeklySummary.html()):""}
   ${window.HomeWidgetBridge?safeMod("HomeWidgetBridge",()=>HomeWidgetBridge.html()):""}
   ${fold("rem","Phone calendar reminders","Workouts, meals, weigh-in", safeMod("CalendarReminders",()=>CalendarReminders.html(S.docs.prefs.main||{}, crCtx())))}`},
-    {id:"account", t:"Account and sync", sub:"Sign-in, Health Connect, friends", kw:"google login cloud steps water sleep samsung health sharing chatgpt openai plugin assistant connect", ic:'<circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path>', html:()=>`
+    {id:"account", t:"Account and sync", sub:"Sign-in, Health Connect, friends", kw:"google login cloud steps water sleep samsung health sharing chatgpt openai plugin assistant connect activity calories heart rate", ic:'<circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path>', html:()=>`
   <div class="card"><h3>Account and sync</h3>
     <p class="muted" style="font-size:.9rem">${who?`Signed in as <b>${esc(who)}</b>. Everything syncs to your account; this phone keeps a copy for offline use.`:`Not signed in. Everything is saved on this phone${cloudReady?". Sign in or create a free account to keep it safe and sync across devices":""}.`}</p>
     ${!who&&cloudReady?`<div class="row"><button class="btn small" data-act="cloudsignin">Sign in or create account</button></div>`:""}
@@ -2453,6 +2481,7 @@ function vSettings(){
     ${window.SyncStatus?`<div class="row"><button class="btn ghost small" data-act="syncsheet">Sync &amp; backup status</button></div>`:""}
   </div>
   ${fold("gptlink","ChatGPT","Log food and workouts by chatting", gptLinkHtml(who))}
+  ${hAct&&who&&hAct.offered()?fold("hact","Activity for ChatGPT",hAct.enabled()?"On":"Off", safeMod("HealthActivity",()=>hAct.html())):""}
   ${fold("hcset","Health Connect","Steps, water and sleep from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML())+(hcBody?safeMod("HealthConnectBody",()=>hcBody.guideHTML()):"")+(phoneSleep?safeMod("PhoneSleep",()=>phoneSleep.guideHTML()):""))}
   <div class="card"><h3>Friends and sharing</h3><p class="muted" style="font-size:.9rem">Invite family and friends, compare steps and pick exactly what they may see. Everything is private until you switch it on.</p><div class="row"><button class="btn small" data-act="gotab" data-tab="friends">Open Friends</button></div></div>`},
     {id:"data", t:"Data and backup", sub:"Backup file, restore, Strong import", kw:"export import csv json save copy photos archive delete", ic:'<path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path>', html:()=>`
@@ -2596,6 +2625,14 @@ main.addEventListener("click",e=>{
   if(a==="dd-focus"){ const t=document.getElementById(el.dataset.target); if(t){ const f=t.closest("details"); if(f) f.open=true; t.scrollIntoView({behavior:"smooth",block:t.matches("input,button")?"center":"start"}); t.focus({preventScroll:true}); if(t.classList.contains("card")){ t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash"); } } return; }
   if(a==="backup"){ el.disabled=true; backupNow(); return; }
   if(a==="syncsheet"){ openSyncSheet(); return; }
+  if(a&&a.startsWith("hact")&&hAct){ const say=r=>{ render(); if(r&&r.error) toast(r.error); return r; };
+    if(a==="hacton"){ el.disabled=true; hAct.enable().then(say).then(r=>{ if(r&&!r.error) toast(r.days?`Activity is on: ${r.days} day${r.days===1?"":"s"} synced`:"Activity is on. Nothing in Health Connect yet."); }).catch(()=>render()); }
+    else if(a==="hactsync"){ el.disabled=true; hAct.sync({}).then(say).then(r=>{ if(r&&!r.error) toast(r.written?`Synced ${r.written} day${r.written===1?"":"s"}`:"Already up to date"); }).catch(()=>render()); }
+    else if(a==="hactperm"){ hAct.chooseAccess().then(say).catch(()=>render()); }
+    else if(a==="hactoff"){ hAct.disable().then(()=>{ render(); toast("Activity sharing is off. What was synced stays until you delete it."); }); }
+    else if(a==="hactdel"){ if(!hAct.sure()){ hAct.askDelete(); render(); } else hAct.deleteData().then(r=>{ render(); toast(r.error||`Deleted ${r.removed} day${r.removed===1?"":"s"} of synced activity`); }); }
+    else if(a==="hactbg"){ const on=!!el.checked; hAct.setBackground(on).then(r=>{ render(); toast(r&&r.error?r.error:on?"Background sync is on":"Background sync is off"); }).catch(()=>render()); }
+    return; }
   if(a==="gptcode"){ const rt=window.CloudStore && CloudStore.refreshToken ? CloudStore.refreshToken() : null; if(!rt){ toast(GPT_ERR.not_signed_in); return; }
     gptLink={...gptLink, busy:true, sure:false}; render();
     gptLinkCall("/v1/link/start","POST",{refreshToken:rt}).then(j=>{ gptLink={...gptLink, state:"ready", busy:false, code:j.code, waiting:true}; }).catch(e=>{ gptLink={...gptLink, busy:false}; toast(gptErr(e)); }).then(scheduleRender); return; }
@@ -2842,7 +2879,7 @@ async function gptLinkCall(path, method, body){
 const GPT_ERR={not_signed_in:"Sign in to your Mizan account first.", not_allowed:"This service only works for its owner's account.", no_endpoint:"The Mizan service isn't set up on this phone.", link_expired:"Your sign-in is too old for this. Sign out, sign in again, then retry.", not_configured:"The Mizan service needs its update first. Try again in a few minutes.", not_found:"The Mizan service needs its update first. Try again in a few minutes."};
 const gptErr=e=>GPT_ERR[e&&e.message] || (navigator.onLine===false ? "You're offline. Try again when connected." : "Couldn't reach the Mizan service. Try again.");
 function gptLinkLoad(){ if(gptLink.state!=="idle") return; gptLink={state:"loading"};
-  gptLinkCall("/v1/link/status","GET").then(j=>{ gptLink={state:"ready", ...j}; }).catch(e=>{ gptLink={state:"error", err:gptErr(e)}; }).then(scheduleRender); }
+  gptLinkCall("/v1/link/status","GET").then(j=>{ gptLink={state:"ready", ...j}; if(hAct) hAct.setFlag(!!(j.features&&j.features.activity)); }).catch(e=>{ gptLink={state:"error", err:gptErr(e)}; if(hAct && e && e.message==="not_allowed") hAct.setFlag(false); }).then(scheduleRender); }
 function gptLinkHtml(who){
   if(!who) return `<p class="muted" style="font-size:.9rem">Sign in to your Mizan account first. ChatGPT can only be connected to a signed-in account.</p>`;
   const g=gptLink; if(g.state==="idle") gptLinkLoad();

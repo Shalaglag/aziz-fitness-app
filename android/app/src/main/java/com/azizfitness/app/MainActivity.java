@@ -20,6 +20,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(WeighInPlugin.class);
         registerPlugin(HomeWidgetPlugin.class);
         registerPlugin(PhoneSleepPlugin.class);
+        registerPlugin(HealthActivityPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
