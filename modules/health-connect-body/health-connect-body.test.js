@@ -31,6 +31,7 @@ test("typed sleep is kept; synced sleep is refreshed; a cleared box stays cleare
   const fresh = B.applySleep({ date: "d" }, row, now);
   assert.strictEqual(fresh.sleep, 7.2); assert.strictEqual(fresh.sleepSrc.source, "health-connect");
   assert.strictEqual(B.applySleep(fresh, row, now), fresh, "no rewrite when unchanged");
+  assert.strictEqual(B.applySleep({ date: "d", sleep: 6.1, sleepSrc: { source: "phone-estimate" } }, row, now).sleepSrc.source, "health-connect", "a recorded night replaces a phone-use estimate");
   assert.strictEqual(B.applySleep(fresh, { hours: 7.5, origin: SH }, now).sleep, 7.5);
 });
 test("weight: first reading of the day, rounded, silly values dropped", () => {

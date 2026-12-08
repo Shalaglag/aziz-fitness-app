@@ -1316,6 +1316,20 @@ try{
     }
   }
 }catch(e){ console.warn("HealthConnectBody", e); }
+/* Sleep estimated from phone use (PhoneSleep, plugin PhoneSleep); opt-in, a no-op without the plugin or while it is off */
+let phoneSleep=null;
+try{
+  if(window.PhoneSleep){
+    const plugin=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.PhoneSleep)||null;
+    if(plugin && typeof plugin.screenEvents==="function"){
+      phoneSleep=PhoneSleep.create({plugin, getDay, put, storage:window.localStorage, onChange:()=>{ renderPending=true; }});
+      const psAuto=()=>{ phoneSleep.autoSync().then(r=>{ if(r && r.changed){ render(); if(r.today!=null) toast(`Sleep estimated from phone use: ${r.today} h`); } else if(renderPending){ renderPending=false; render(); } }).catch(()=>{}); };
+      document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") psAuto(); });
+      window.addEventListener("pageshow",psAuto);
+      setTimeout(psAuto, 3400);   // after the Health Connect read, so a recorded night is already there
+    }
+  }
+}catch(e){ console.warn("PhoneSleep", e); }
 /* WaterH via Fitbit: read the Google Health API water log (GoogleHealthWater); a no-op without the Capacitor plugin */
 let ghSync=null;
 try{
@@ -1713,7 +1727,7 @@ function vToday(){
         ${window.SuppDrinks?"":SUPPS.map(([k,l])=>`<label class="item" style="grid-template-columns:auto 1fr"><input type="checkbox" data-act="supp" data-k="${k}" ${day.supps[k]?"checked":""}><span>${l}</span></label>`).join("")}
         ${training?`<label class="item" style="grid-template-columns:auto 1fr"><input type="checkbox" data-act="tread" ${day.treadmill?"checked":""}><span>30 min treadmill after lifting</span></label>`:""}
         <label class="item" style="grid-template-columns:auto 1fr"><input type="number" id="sleepH" step="0.5" min="0" max="16" value="${day.sleep??""}" style="width:4.5em" aria-label="Hours slept last night"><span>Hours slept last night</span></label>
-      </div>${hcBody?safeMod("HealthConnectBody",()=>hcBody.sleepNote(day)):""}`;
+      </div>${phoneSleep?safeMod("PhoneSleep",()=>phoneSleep.note(day)):""}${hcBody && !(phoneSleep && PhoneSleep.isEstimated(day))?safeMod("HealthConnectBody",()=>hcBody.sleepNote(day)):""}`;
   return `
   ${ddGlance(d)}
   ${window.AppUpdate?AppUpdate.bannerHTML():""}
@@ -2439,7 +2453,7 @@ function vSettings(){
     ${window.SyncStatus?`<div class="row"><button class="btn ghost small" data-act="syncsheet">Sync &amp; backup status</button></div>`:""}
   </div>
   ${fold("gptlink","ChatGPT","Log food and workouts by chatting", gptLinkHtml(who))}
-  ${fold("hcset","Health Connect","Steps, water, sleep and weight from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML())+(hcBody?safeMod("HealthConnectBody",()=>hcBody.guideHTML()):""))}
+  ${fold("hcset","Health Connect","Steps, water and sleep from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML())+(hcBody?safeMod("HealthConnectBody",()=>hcBody.guideHTML()):"")+(phoneSleep?safeMod("PhoneSleep",()=>phoneSleep.guideHTML()):""))}
   <div class="card"><h3>Friends and sharing</h3><p class="muted" style="font-size:.9rem">Invite family and friends, compare steps and pick exactly what they may see. Everything is private until you switch it on.</p><div class="row"><button class="btn small" data-act="gotab" data-tab="friends">Open Friends</button></div></div>`},
     {id:"data", t:"Data and backup", sub:"Backup file, restore, Strong import", kw:"export import csv json save copy photos archive delete", ic:'<path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path>', html:()=>`
   ${strongCard()}
@@ -2682,6 +2696,10 @@ main.addEventListener("click",e=>{
   else if(a==="hcperm"){ if(!hcSync) return; hcSync.requestAccess().then(ok=>{ render(); if(ok) hcSync.syncNow({reason:"manual"}).then(()=>render()); else toast("Hydration access not granted"); }); }
   else if(a==="hcsettings"){ if(hcSync) hcSync.openSettings(); }
   else if(a==="hcstepssync"){ if(!hcSteps) return; el.disabled=true; hcSteps.syncNow({reason:"manual"}).then(r=>{ render(); toast(r.error ? `Health Connect: ${r.error}` : r.today!=null ? `Steps today: ${r.today.toLocaleString("en-US")}${r.changed?"":" (no change)"}` : `Health Connect: no step data for today yet`); }); }
+  else if(a==="pson"){ if(!phoneSleep) return; phoneSleep.turnOn().then(r=>{ render(); if(r.granted) phoneSleep.syncNow().then(x=>{ render(); toast(x&&x.today!=null?`Sleep estimated from phone use: ${x.today} h`:"On. Last night fills in once the phone has a clear night without use."); }); else toast("Find Mizan in the list, allow it, then come back"); }); }
+  else if(a==="psoff"){ if(phoneSleep){ phoneSleep.turnOff(); render(); toast("Sleep estimate off"); } }
+  else if(a==="psaccess"){ if(phoneSleep) phoneSleep.turnOn().then(()=>render()); }
+  else if(a==="pssync"){ if(phoneSleep) phoneSleep.syncNow().then(x=>{ render(); if(x&&x.today==null) toast("No clear night found yet"); }); }
   else if(a==="hcbodyperm"){ if(!hcBody) return; hcBody.requestAccess().then(ok=>{ render(); if(ok) hcBody.syncNow({reason:"manual"}).then(r=>{ render(); toast(r&&r.error?`Health Connect: ${r.error}`:r&&r.changed?"Filled in from Samsung Health":"Connected. Last night's sleep fills in once Samsung Health has it."); }); else toast("Access not granted"); }); }
   else if(a==="hcbodysync"){ if(!hcBody) return; el.disabled=true; hcBody.syncNow({reason:"manual"}).then(r=>{ render(); toast(r.error?`Health Connect: ${r.error}`:r.changed?`Filled in ${r.changed} day${r.changed===1?"":"s"} from Samsung Health`:"Nothing new from Samsung Health"); }); }
   else if(a==="hcstepsperm"){ if(!hcSteps) return; hcSteps.requestAccess().then(ok=>{ render(); if(ok) hcSteps.syncNow({reason:"manual"}).then(()=>render()); else toast("Steps access not granted"); }); }
@@ -2711,7 +2729,7 @@ main.addEventListener("change",e=>{
     if(k==="restSec"||k==="restCompound"){ const p=clone(S.docs.prefs.main); p.restSec=v; put("prefs","main",p); }
     if(k!=="restSec" && window.WorkoutLogger&&WorkoutLogger.setSettings){ WorkoutLogger.setSettings({[k]:v}); const own=WorkoutLogger.restOwn?WorkoutLogger.restOwn().count:0; if(own) toast(`Saved. ${own} exercise${own>1?"s keep their":" keeps its"} own time: tap "Use for every exercise" to change ${own>1?"them":"it"} too`); }
     el.value=Math.floor(v/60)+":"+String(v%60).padStart(2,"0"); return; }
-  if(el.id==="sleepH"){ const day=getDay(d); const v=parseFloat(el.value); if(isFinite(v)&&v>=0&&v<=16) day.sleep=v; else delete day.sleep; if(hcBody){ const wasHc=!!(day.sleepSrc&&day.sleepSrc.source==="health-connect"); if(day.sleep!=null) day.sleepSrc={source:"manual"}; else if(wasHc||(day.sleepSrc&&day.sleepSrc.cleared)) day.sleepSrc={source:"manual",cleared:true}; else delete day.sleepSrc; } saveDay(day,{quiet:true}); renderPending=true; return; }
+  if(el.id==="sleepH"){ const day=getDay(d); const v=parseFloat(el.value); if(isFinite(v)&&v>=0&&v<=16) day.sleep=v; else delete day.sleep; if(hcBody||phoneSleep){ const wasHc=!!(day.sleepSrc&&(day.sleepSrc.source==="health-connect"||day.sleepSrc.source==="phone-estimate")); if(day.sleep!=null) day.sleepSrc={source:"manual"}; else if(wasHc||(day.sleepSrc&&day.sleepSrc.cleared)) day.sleepSrc={source:"manual",cleared:true}; else delete day.sleepSrc; } saveDay(day,{quiet:true}); renderPending=true; return; }
   if(el.id==="restSoundFile" && el.files && el.files[0]){ if(!window.GymSounds||!GymSounds.setCustom) return; GymSounds.prime(); GymSounds.setCustom(el.files[0]).then(info=>{ if(window.WorkoutLogger&&WorkoutLogger.setSettings) WorkoutLogger.setSettings({restSound:"custom"}); GymSounds.play("custom"); toast("Rest will end with "+info.name); render(); }, err=>toast(err.message||"That sound could not be added")); el.value=""; return; }
     if(el.id==="waterhFile" && el.files && el.files[0]){ const fr=new FileReader(); fr.onload=()=>applyWaterHText(String(fr.result)); fr.readAsText(el.files[0]); return; }
   if(el.dataset.act==="eat"){ const day=getDay(d); const it=day.food.find(i=>i.id===el.dataset.id); if(it) it.eaten=el.checked; flash("food"); saveDay(day); if(el.checked && window.FitMotion){ const c=main.querySelector(`[data-act="eat"][data-id="${el.dataset.id}"]`); if(c) FitMotion.pop(c); } }
