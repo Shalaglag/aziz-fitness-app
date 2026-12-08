@@ -401,7 +401,6 @@ nav.drawer .drawer-foot{margin-top:auto;padding:12px;font-size:.8rem;color:var(-
 .sync{font-size:.75rem;color:var(--muted)}#sync{cursor:pointer}
 .unsaved{margin-left:8px;border:1px solid var(--warn,#c77d00);color:var(--warn,#c77d00);background:transparent;border-radius:999px;padding:1px 8px;font:inherit;font-size:.72rem;font-weight:600;cursor:pointer}
 @media (max-width:720px){
-  main{padding-bottom:calc(40px + var(--bottom-nav) + env(safe-area-inset-bottom,0px))}
   .datepick .d{min-width:8em;font-size:.95rem}
   .brand{font-size:1.2rem}
 }
@@ -412,6 +411,14 @@ nav.drawer .drawer-foot{margin-top:auto;padding:12px;font-size:.8rem;color:var(-
 .co-fab{bottom:calc(20px + var(--bottom-nav) + env(safe-area-inset-bottom,0px))!important}
 .lb-rest.floating{bottom:calc(12px + var(--bottom-nav) + env(safe-area-inset-bottom,0px))!important}
 main{padding-block:22px 40px;display:flex;flex-direction:column;gap:18px}
+/* Must stay after the rule above: placed before it, this was overridden and the bottom bar covered the end of every page (Dec 8). */
+@media (max-width:720px){
+  main{padding-bottom:calc(40px + var(--bottom-nav) + env(safe-area-inset-bottom,0px))}
+  /* Room to scroll the last row clear of the floating Coach button too */
+  body:has(.co-fab) main,body:has(.co-fab) :is(#ppHost,#dioHost){padding-bottom:calc(84px + var(--bottom-nav) + env(safe-area-inset-bottom,0px))}
+  /* Progress photos and Backup sit below main and end the page themselves */
+  main:has(~ :is(#ppHost,#dioHost):not([hidden])){padding-bottom:40px}
+}
 .grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .card{background:var(--surface);border:1px solid var(--card-line);box-shadow:var(--shadow-card);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .card.hero{border-color:var(--card-line);box-shadow:var(--shadow-2)}
