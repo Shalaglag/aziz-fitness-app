@@ -167,3 +167,17 @@ test("sleep is worded in hours and minutes", async () => {
   const { hm } = await import("../src/activity.js");
   assert.equal(hm(6.33), "6 h 20 m"); assert.equal(hm(7), "7 h 0 m"); assert.equal(hm(null), null);
 });
+
+test("7 Dec 2026: the day comes from Samsung Health alone; Fitbit's and the phone's numbers are shown aside, resting is total minus active", async () => {
+  const SH = "com.sec.android.app.shealth", FB = "com.fitbit.FitbitMobile";
+  const s = account();
+  s.prefs.activity = Object.assign({}, s.prefs.activity, { mainSource: SH });
+  s.activity["2026-12-07"] = { date: "2026-12-07", main: SH, steps: 2793, distanceM: 2240, activeKcal: 153, totalKcal: 2083, exerciseMin: null,
+    by: { steps: { [SH]: 2793 }, distanceM: { [SH]: 2240, android: 1790 }, activeKcal: { [SH]: 153, android: 230 }, totalKcal: { [SH]: 2083, [FB]: 1850 }, exerciseMin: { [FB]: 12 } }, at: NOW };
+  const r = await run(fakeStore(s), "get_activity", { days: 7 });
+  const d = r.days.find(x => x.date === "2026-12-07");
+  assert.deepEqual([d.steps, d.distance_km, d.active_calories, d.total_calories_burned, d.resting_calories, d.exercise_minutes], [2793, 2.24, 153, 2083, 1930, null]);
+  assert.equal(d.source, "Samsung Health"); assert.deepEqual(d.not_shared_by_source, ["exercise_minutes"]);
+  assert.deepEqual(d.other_apps_recorded, { distance_km: { "the phone itself (Android)": 1.79 }, active_calories: { "the phone itself (Android)": 230 }, total_calories_burned: { Fitbit: 1850 }, exercise_minutes: { Fitbit: 12 } });
+  assert.equal(r.activity_sharing.main_source, "Samsung Health (automatic)");
+});

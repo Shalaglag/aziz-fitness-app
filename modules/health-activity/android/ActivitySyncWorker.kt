@@ -40,7 +40,7 @@ class ActivitySyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
             if (!g.contains(ActivityReader.BACKGROUND)) return done(p, "Background reading is not allowed in Health Connect")
             val today = LocalDate.now()
             val errors = JSONArray()
-            val days = ActivityReader.readDays(c, g, today.minusDays(1), today, errors)
+            val days = ActivityReader.readDays(c, g, today.minusDays(1), today, errors, p.getString("source", "") ?: "")
             if (days.length() == 0) return done(p, if (errors.length() > 0) errors.getString(0) else "")
             withContext(Dispatchers.IO) {
                 val tok = post("https://securetoken.googleapis.com/v1/token?key=" + URLEncoder.encode(apiKey, "UTF-8"),

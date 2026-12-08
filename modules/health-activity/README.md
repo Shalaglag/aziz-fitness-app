@@ -42,3 +42,19 @@ no reading is **absent, never 0**. `prefs/activity = {enabled, consentAt, lastSy
 Tests: `node --test modules/health-activity/health-activity.test.js`, `worker/test/activity.test.js`, and
 "Activity for ChatGPT" in `tests/app-phone.test.js` (accounts without the feature, offered, switched on, deleted).
 Not yet checked on a real phone.
+
+## One main app (Dec 8 2026)
+
+Health Connect's merged daily aggregate can take each metric from a different app. On Aziz's phone Dec 7 it gave
+steps from Samsung Health, distance and active calories from the phone's own records and total calories from
+Fitbit, which matches no app. So the native reader reads every metric once per app as well
+(`by:{steps|distanceM|activeKcal|totalKcal|exerciseMin:{app id:value}}`) and the day's numbers are taken from one
+app, `main`:
+
+- `prefs/activity.source`: `auto` (default: Samsung Health when it shares steps, else the app with steps on most
+  days), an app id, or `merged` (Health Connect's mix, the old behaviour). `mainSource` = the app in use.
+- A metric the main app does not share is `null` (which also clears an older mixed value); nothing is borrowed.
+- `HealthActivity.setSource(v)` saves the choice and re-reads the history. The card shows "Numbers come from"
+  with one chip per app seen, and names what the main app does not share.
+- Samsung Health's "active time" has no Health Connect type and cannot be read.
+- Resting calories = total minus active of the same app (worked out in the Worker, not stored).
