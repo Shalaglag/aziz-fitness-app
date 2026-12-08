@@ -93,7 +93,9 @@ const GoogleHealthWater = (() => {
     return d.toDateString() === n.toDateString() ? t : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${t}`;
   }
 
-  function create({ plugin, getDay, put, storage, now = () => new Date(), onChange } = {}) {
+  function create({ plugin, getDay, put, storage, now = () => new Date(), onChange, yieldTo } = {}) {
+    // yieldTo() → true leaves the water alone (the shell passes "the bottle is read directly over Bluetooth").
+    const yields = () => { try { return !!(yieldTo && yieldTo()); } catch (e) { return false; } };
     let st = readState(storage);
     let tok = null, busy = null, lastAuto = 0;
     const save = () => writeState(storage, st);
@@ -193,6 +195,7 @@ const GoogleHealthWater = (() => {
       busy = (async () => {
         if (!plugin) return { error: "no-plugin" };
         if (!st.connected) return { error: "not-connected" };
+        if (yields()) return { skipped: true, imported: 0, removed: 0, seen: 0 };
         let r;
         try { r = await pull(days || (st.synced ? NEXT_DAYS : FIRST_DAYS), reason === "manual"); }
         catch (e) { r = { error: "Sync failed: " + String(e && e.message || e) }; }
@@ -207,7 +210,7 @@ const GoogleHealthWater = (() => {
     // autoSync() on open / resume re-checks 3 days; autoSync({live:true}) is the on-screen poll and reads
     // today only. Both are silent (never open Google's consent sheet) and back off after a real error.
     async function autoSync({ live = false } = {}) {
-      if (!plugin || !st.connected || busy) return { skipped: true };
+      if (!plugin || !st.connected || busy || yields()) return { skipped: true };
       const t = now().getTime();
       const failing = st.lastError && st.lastErrorStatus !== 0;
       const gap = failing ? ERROR_GAP_MS : live ? LIVE_GAP_MS : AUTO_GAP_MS;

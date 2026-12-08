@@ -16,6 +16,16 @@ yields for water while Fitbit is connected; it still supplies steps (`READ_STEPS
 box (`modules/waterh-sync`) always stays as fallback. Live poll: today re-read every 15 s while the
 app is visible, 15 s throttle on open/resume, 5 min back-off after non-network errors (PR #121).
 
+## Direct Bluetooth route (Dec 8 2026, `modules/bottle-ble`)
+Aziz asked for the bottle to reach Mizan without Fitbit. Mizan now listens to the bottle itself (plugin `WaterBottle`,
+service `FFE0` / characteristic `FFE4`, day field `waterh` with source `bottle-ble`). Opt-in on Today › Water ›
+Connect the bottle, offered to the owner account only (`features.bottle`; rollback `BOTTLE_BLE = "off"` in
+`worker/wrangler.toml`). While it is on, the Fitbit and Health Connect water feeds yield. The byte layout comes from a
+public write-up of one bottle, not a spec: when amounts are wrong or nothing arrives, ask for ONE screenshot of the
+card's "What the bottle sent" box and fix `parseRecord` / `parsePacket` from it (README in the module). Sips arrive
+only while Mizan's process is alive; the bottle replays saved sips on connect. If this route is on, check it first and
+skip the Fitbit steps below.
+
 ## Steps
 1. Read the Water card status line Aziz sends (last sync time, logs read, new). "Fitbit connected,
    read N logs, 0 new" with no entries today means the app is fine and nothing reached Fitbit.
