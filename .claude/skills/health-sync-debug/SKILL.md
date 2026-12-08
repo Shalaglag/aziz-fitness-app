@@ -23,7 +23,10 @@ Connect the bottle, offered to the owner account only (`features.bottle`; rollba
 `worker/wrangler.toml`). While it is on, the Fitbit and Health Connect water feeds yield. The byte layout comes from a
 public write-up of one bottle, not a spec: when amounts are wrong or nothing arrives, ask for ONE screenshot of the
 card's "What the bottle sent" box and fix `parseRecord` / `parsePacket` from it (README in the module). Sips arrive
-only while Mizan's process is alive; the bottle replays saved sips on connect. If this route is on, check it first and
+only while Mizan's process is alive; Mizan collects the bottle's saved sips on connect and then tells it to forget
+them. Mizan also sets the bottle's clock, goal and today's total so the bottle's own screen shows Mizan's numbers
+(full protocol reference: github.com/jacek-marchwicki/water `protocol.md`). The WaterH app is not needed; it could not
+find the bottle on Aziz's phone anyway (Dec 8). If this route is on, check it first and
 skip the Fitbit steps below.
 
 ## Steps

@@ -39,9 +39,11 @@ import java.util.UUID
  *   start({address})    -> snapshot; finds a device named WATERH… (or the remembered address), connects, subscribes.
  *                          Idempotent. Looks again by itself after a drop while the app is on screen.
  *   read({after, session}) -> snapshot + packets:[{seq, at, hex}] newer than `after` (all of them when `session` differs)
+ *   write({hex})        -> sends up to 20 bytes to the bottle's command characteristic (0xFFE5 / 0xFFE9); rejects
+ *                          "not-connected" or "busy". The web side builds the commands and spaces them out.
  *   stop()              -> disconnects and stops looking
  *   events: "packet" {seq}, "state" snapshot
- *   snapshot = {state, detail, name, address, session, seq, running, granted}
+ *   snapshot = {state, detail, name, address, session, seq, running, granted, canWrite}
  *   state: idle | scanning | connecting | connected | listening | lost | not-found | bt-off | no-permission |
  *          unknown-bottle (detail = the services it does have) | error (detail = why)
  *
@@ -75,6 +77,9 @@ class WaterBottlePlugin : Plugin() {
     private val service = short(0xFFE0)
     private val drinkLog = short(0xFFE4)
     private val cccd = short(0x2902)
+    private val commandService = short(0xFFE5)
+    private val command = short(0xFFE9)
+    private var canWrite = false
 
     private fun short(id: Int): UUID = UUID.fromString(String.format("0000%04x-0000-1000-8000-00805f9b34fb", id))
     private fun label(u: UUID): String { val s = u.toString(); return if (s.endsWith("-0000-1000-8000-00805f9b34fb")) s.substring(4, 8) else s }
@@ -84,7 +89,7 @@ class WaterBottlePlugin : Plugin() {
     private fun adapter(): BluetoothAdapter? = manager()?.adapter
 
     private fun snapshot(): JSObject = JSObject().put("state", state).put("detail", detail).put("name", name).put("address", address)
-        .put("session", session).put("seq", seq).put("running", running).put("granted", granted())
+        .put("session", session).put("seq", seq).put("running", running).put("granted", granted()).put("canWrite", canWrite)
 
     private fun setState(s: String, d: String = "") {
         state = s; detail = d
@@ -161,6 +166,7 @@ class WaterBottlePlugin : Plugin() {
 
     private fun drop() {
         main.removeCallbacks(connectTimeout)
+        canWrite = false
         val g = gatt ?: return
         gatt = null
         try { g.disconnect() } catch (_: Exception) {}
@@ -215,6 +221,7 @@ class WaterBottlePlugin : Plugin() {
                     setState("unknown-bottle", seen)
                     return@post
                 }
+                canWrite = g.getService(commandService)?.getCharacteristic(command) != null
                 g.setCharacteristicNotification(ch, true)
                 val d = ch.getDescriptor(cccd)
                 if (d == null) { setState("listening"); return@post }
@@ -285,6 +292,31 @@ class WaterBottlePlugin : Plugin() {
             for (p in packets) if (p.first > after) out.put(JSObject().put("seq", p.first).put("at", p.second).put("hex", p.third))
         }
         call.resolve(snapshot().put("packets", out))
+    }
+
+    @PluginMethod
+    fun write(call: PluginCall) {
+        val hex = (call.getString("hex") ?: "").filter { it.isLetterOrDigit() }
+        main.post {
+            val g = gatt
+            val ch = g?.getService(commandService)?.getCharacteristic(command)
+            if (g == null || ch == null || state != "listening") { call.reject("not-connected", "not-connected"); return@post }
+            val bytes = try { ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() } } catch (_: Exception) { ByteArray(0) }
+            if (bytes.isEmpty() || bytes.size > 20 || hex.length % 2 != 0) { call.reject("bad command", "bad"); return@post }
+            val type = if (ch.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            val ok = try {
+                if (Build.VERSION.SDK_INT >= 33) g.writeCharacteristic(ch, bytes, type) == BluetoothStatusCodes.SUCCESS
+                else {
+                    ch.writeType = type
+                    @Suppress("DEPRECATION")
+                    ch.value = bytes
+                    @Suppress("DEPRECATION")
+                    g.writeCharacteristic(ch)
+                }
+            } catch (_: Exception) { false }
+            if (ok) call.resolve() else call.reject("busy", "busy")
+        }
     }
 
     @PluginMethod
