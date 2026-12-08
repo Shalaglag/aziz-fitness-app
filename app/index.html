@@ -9199,7 +9199,8 @@ window.HealthConnectBody = (() => {
   // Pure: the day doc after a synced night. Same object back when nothing changes.
   function applySleep(day, row, now = new Date()) {
     const src = day && day.sleepSrc;
-    const typed = day && day.sleep != null && !(src && src.source === SOURCE);
+    // A night estimated from phone use (modules/phone-sleep) is a guess: a recorded night replaces it.
+    const typed = day && day.sleep != null && !(src && (src.source === SOURCE || src.source === "phone-estimate"));
     // "manual" blocks only with a typed value, or when the person cleared a synced night (cleared: true).
     if (typed || (src && src.source === "manual" && (day.sleep != null || src.cleared))) return day;
     if (src && src.source === SOURCE && day.sleep === row.hours) return day;
@@ -9375,6 +9376,177 @@ window.HealthConnectBody = (() => {
   return { KEY, SOURCE, LOOKBACK_DAYS, sleepByDay, weightByDay, applySleep, applyWeight, isSyncedSleep, isSyncedWeight, create, appName };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = HealthConnectBody;
+</script>
+<script>
+/* Sleep estimated from phone use: last night's sleep is the long stretch in which the phone was not used.
+ * Aziz, Dec 8 2026: Samsung Health only suggests sleep without a watch, and he does not want to tap
+ * "Record this time" every morning.
+ *
+ * Opt-in and per phone (localStorage "mizan-phone-sleep" {on}). It needs Android's "usage access", which
+ * the person turns on once on the system page the switch opens. The native side (android/PhoneSleepPlugin.kt,
+ * plugin `PhoneSleep`) only returns screen on/off and unlock/lock times; the maths is here, on the phone, and
+ * only the hours number is saved.
+ *
+ * How the night is worked out (estimate()):
+ *   - "use" = unlocked until the screen goes off (screen on/off when the phone has no lock). A screen that
+ *     lights up for a notification without being unlocked is not use. Uses less than 5 minutes apart are one.
+ *   - the night is the longest stretch without use (3 h or more) that ends between 3:00 and 15:00 of the day,
+ *     looking back to 18:00 the evening before.
+ *   - a wake-up from 1:00 on in which the phone was used for up to 45 minutes, with at least an hour without
+ *     use on its other side, joins the two halves into one night; the minutes on the phone are taken off.
+ *     (Before 1:00 it is read as going to bed, so a quiet evening is not counted as sleep.)
+ *   - awake without touching the phone counts as sleep (it cannot be seen).
+ *
+ * What it writes: days/{date}.sleep = hours (one decimal) and
+ *   sleepSrc = {source:"phone-estimate", at, from, to, awakeMin}.
+ * Never over a typed value, never over a night Health Connect recorded (that one replaces the estimate), and
+ * a night the person cleared stays cleared (sleepSrc {source:"manual", cleared:true}).
+ *
+ * API: estimate(events, wakeDate, nowMs) and applySleep(day, est, now) (pure); create({plugin, getDay, put,
+ * storage, now, onChange}) → settings(), turnOn(), turnOff(), autoSync(), syncNow(), note(day), guideHTML().
+ */
+window.PhoneSleep = (() => {
+  const KEY = "mizan-phone-sleep", SOURCE = "phone-estimate";
+  const MIN = 60000, HOUR = 3600000;
+  const JOIN_USE = 5 * MIN, MIN_NIGHT = 3 * HOUR, MAX_WAKE = 45 * MIN, MIN_HALF = 60 * MIN, MAX_NIGHT = 14 * HOUR;
+  const AUTO_MIN_GAP_MS = 60 * 1000;
+
+  const z = n => String(n).padStart(2, "0");
+  const localDate = d => `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+  const at = (date, h, back = 0) => { const [y, m, d] = date.split("-").map(Number); return new Date(y, m - 1, d - back, h, 0, 0, 0).getTime(); };
+  const r1 = n => Math.round(n * 10) / 10;
+  const clock = ms => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+
+  /** Pure: events → blocks of phone use [{s, e}], merged when less than 5 minutes apart. */
+  function useBlocks(events, nowMs) {
+    const ev = (events || []).filter(x => x && isFinite(+x.t)).slice().sort((a, b) => a.t - b.t);
+    const startKey = ev.some(x => x.k === "unlock") ? "unlock" : "on";
+    const raw = []; let cur = null;
+    for (const x of ev) {
+      if (x.k === startKey) { if (cur == null) cur = +x.t; }
+      else if (x.k === "off" || (x.k === "lock" && startKey === "unlock")) { if (cur != null) { raw.push({ s: cur, e: +x.t }); cur = null; } }
+    }
+    if (cur != null && nowMs > cur) raw.push({ s: cur, e: nowMs });   // in use right now
+    const out = [];
+    for (const b of raw) { const p = out[out.length - 1]; if (p && b.s - p.e < JOIN_USE) p.e = Math.max(p.e, b.e); else out.push({ s: b.s, e: b.e }); }
+    return out;
+  }
+
+  /** Pure: the night that ended on `wakeDate`, or null. → {startMs, endMs, asleepMs, awakeMs, hours} */
+  function estimate(events, wakeDate, nowMs) {
+    const uses = useBlocks(events, nowMs);
+    if (uses.length < 2) return null;
+    const W0 = at(wakeDate, 18, 1), END_LO = at(wakeDate, 3), END_HI = at(wakeDate, 15);
+    // gaps[i] lies between uses[i] and uses[i + 1]: both ends are known phone use, never a guess.
+    const gaps = uses.slice(0, -1).map((u, i) => ({ s: Math.max(u.e, W0), e: uses[i + 1].s, i })).map(g => Object.assign(g, { len: g.e - g.s }));
+    let main = null;
+    for (const g of gaps) if (g.len >= MIN_NIGHT && g.e >= END_LO && g.e <= END_HI && (!main || g.len > main.len)) main = g;
+    if (!main) return null;
+    let lo = main.i, hi = main.i, asleep = main.len, awake = 0;
+    const useLen = i => uses[i].e - uses[i].s;              // the use between gaps[i - 1] and gaps[i] is uses[i]
+    // Only a wake-up from 1:00 on is joined: phone use late in the evening after a quiet hour is going to bed, not waking up.
+    const WAKE_LO = at(wakeDate, 1);
+    const wake = i => useLen(i) <= MAX_WAKE && uses[i].s >= WAKE_LO;
+    while (lo > 0 && wake(lo) && gaps[lo - 1].len >= MIN_HALF && gaps[lo - 1].s >= W0) { awake += useLen(lo); lo--; asleep += gaps[lo].len; }
+    while (hi < gaps.length - 1 && wake(hi + 1) && gaps[hi + 1].len >= MIN_HALF && gaps[hi + 1].e <= END_HI) { awake += useLen(hi + 1); hi++; asleep += gaps[hi].len; }
+    if (asleep > MAX_NIGHT) return null;
+    return { startMs: gaps[lo].s, endMs: gaps[hi].e, asleepMs: asleep, awakeMs: awake, hours: r1(asleep / HOUR) };
+  }
+
+  /** Pure: the day doc after an estimate. Same object back when nothing changes. */
+  function applySleep(day, est, now = new Date()) {
+    const src = day && day.sleepSrc, mine = !!(src && src.source === SOURCE);
+    if (day && day.sleep != null && !mine) return day;                       // typed, or recorded by Health Connect
+    if (src && src.source === "manual" && src.cleared) return day;            // they cleared an automatic night
+    if (mine && day.sleep === est.hours) return day;
+    return Object.assign({}, day, { sleep: est.hours, sleepSrc: { source: SOURCE, at: now.toISOString(), from: est.startMs, to: est.endMs, awakeMin: Math.round(est.awakeMs / MIN) } });
+  }
+  const isEstimated = day => !!(day && day.sleepSrc && day.sleepSrc.source === SOURCE && day.sleep != null);
+
+  function create({ plugin, getDay, put, storage, now = () => new Date(), onChange } = {}) {
+    let granted = null, busy = null, lastAuto = 0, lastError = null, lastTried = null;
+    const read = () => { try { return JSON.parse((storage && storage.getItem(KEY)) || "{}") || {}; } catch (e) { return {}; } };
+    const settings = () => ({ on: read().on === true });
+    const save = s => { try { storage && storage.setItem(KEY, JSON.stringify(s)); } catch (e) {} };
+    const emit = () => { try { onChange && onChange(); } catch (e) {} };
+    const available = () => !!(plugin && typeof plugin.screenEvents === "function");
+
+    async function probe() { if (!available()) return false; try { granted = !!((await plugin.hasAccess()) || {}).granted; } catch (e) { granted = false; } return granted; }
+
+    async function run() {
+      const t = now(), today = localDate(t), res = { mode: "read", changed: 0, today: null };
+      if (!(await probe())) return { mode: "skipped", error: "needs-access" };
+      let events;
+      try { events = ((await plugin.screenEvents({ startMs: at(today, 12, 2), endMs: t.getTime() })) || {}).events || []; lastError = null; }
+      catch (e) { lastError = String((e && e.message) || e); return { mode: "read", error: lastError }; }
+      lastTried = t.getTime();
+      for (const date of [localDate(new Date(at(today, 12, 1))), today]) {
+        const est = estimate(events, date, t.getTime()); if (!est) continue;
+        const before = getDay(date), after = applySleep(before, est, t);
+        if (after !== before) { res.changed++; put("days", date, after, { quiet: true }); }
+        if (date === today && isEstimated(after)) res.today = after.sleep;
+      }
+      return res;
+    }
+    async function syncNow() {
+      if (!available() || !settings().on) return { mode: "skipped", error: available() ? "off" : "no-plugin" };
+      if (busy) return busy;
+      busy = run().finally(() => { busy = null; emit(); });
+      return busy;
+    }
+    async function autoSync() {
+      const t = now().getTime();
+      if (t - lastAuto < AUTO_MIN_GAP_MS) return { mode: "skipped", error: "throttled" };
+      lastAuto = t; return syncNow();
+    }
+
+    /** Switch on: remembers the choice, and opens the system page when access is not there yet. → {on, granted} */
+    async function turnOn() {
+      if (!available()) return { on: false, granted: false };
+      save({ on: true });
+      if (!(await probe())) { try { await plugin.openAccess(); } catch (e) {} }
+      emit(); return { on: true, granted: !!granted };
+    }
+    function turnOff() { save({ on: false }); emit(); }
+
+    const p = html => `<p class="muted hcb-note ps-note" style="font-size:.82rem;margin:4px 0 0">${html}</p>`;
+    const link = (act, text) => `<button class="unitbtn" style="text-transform:none" data-act="${act}">${text}</button>`;
+
+    /** One muted line under "Hours slept last night". */
+    function note(day) {
+      if (!available()) return "";
+      const on = settings().on;
+      if (isEstimated(day)) { const s = day.sleepSrc; return p(`Estimated from phone use: ${clock(s.from)} to ${clock(s.to)}${s.awakeMin ? `, minus ${s.awakeMin} min on the phone` : ""}. Type over it to change it.`); }
+      if (day && day.sleep != null) return "";
+      if (!on) return p(link("pson", "Estimate this from when I use my phone"));
+      if (granted === false) return p(`Estimate is on, but Mizan is not allowed yet. ${link("psaccess", "Open the settings page")} and allow Mizan under Usage data access.`);
+      if (lastError) return p(`Could not read phone use: ${lastError}`);
+      if (lastTried) return p(`No clear night found from phone use yet (it needs 3 hours or more without the phone). ${link("pssync", "Check again")}`);
+      return "";
+    }
+
+    /** Settings › Health Connect. */
+    function guideHTML() {
+      if (!available()) return "";
+      const on = settings().on;
+      return `<details><summary>Sleep estimated from phone use</summary>
+        <div class="set-row" style="margin:6px 0"><span><span>Estimate my sleep</span><small>${on ? (granted === false ? "On, waiting for usage access" : "On") : "Off"}</small></span><button class="switch" role="switch" aria-checked="${on}" data-act="${on ? "psoff" : "pson"}" aria-label="Estimate sleep from phone use"></button></div>
+        ${on && granted === false ? `<div class="row"><button class="btn small" data-act="psaccess">Allow usage access</button></div>` : ""}
+        <ul class="muted" style="font-size:.85rem;padding-left:18px;margin:6px 0;display:flex;flex-direction:column;gap:4px">
+          <li>Your night is the longest stretch (3 hours or more) in which the phone was not unlocked, from the last use at night to the first pickup in the morning.</li>
+          <li>If you wake up in the night (after 1 AM) and use the phone for up to 45 minutes, both halves count as one night and the minutes on the phone are taken off. Awake without touching the phone still counts as sleep.</li>
+          <li>Mizan reads only the times the screen went on and off and the phone was unlocked. It is worked out on this phone and only the hours are saved.</li>
+          <li>Hours you type always win, and a night recorded by a watch through Samsung Health replaces the estimate.</li>
+        </ul>
+      </details>`;
+    }
+
+    return { available, settings, probe, turnOn, turnOff, syncNow, autoSync, note, guideHTML, granted: () => granted };
+  }
+
+  return { KEY, SOURCE, useBlocks, estimate, applySleep, isEstimated, create };
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = PhoneSleep;
 </script>
 <script>
 /* Activity for ChatGPT: the phone's daily activity (Samsung Health → Android Health Connect) → the person's own
@@ -66238,6 +66410,20 @@ try{
     }
   }
 }catch(e){ console.warn("HealthConnectBody", e); }
+/* Sleep estimated from phone use (PhoneSleep, plugin PhoneSleep); opt-in, a no-op without the plugin or while it is off */
+let phoneSleep=null;
+try{
+  if(window.PhoneSleep){
+    const plugin=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.PhoneSleep)||null;
+    if(plugin && typeof plugin.screenEvents==="function"){
+      phoneSleep=PhoneSleep.create({plugin, getDay, put, storage:window.localStorage, onChange:()=>{ renderPending=true; }});
+      const psAuto=()=>{ phoneSleep.autoSync().then(r=>{ if(r && r.changed){ render(); if(r.today!=null) toast(`Sleep estimated from phone use: ${r.today} h`); } else if(renderPending){ renderPending=false; render(); } }).catch(()=>{}); };
+      document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") psAuto(); });
+      window.addEventListener("pageshow",psAuto);
+      setTimeout(psAuto, 3400);   // after the Health Connect read, so a recorded night is already there
+    }
+  }
+}catch(e){ console.warn("PhoneSleep", e); }
 /* Activity for ChatGPT (HealthActivity): opt-in sync of the day's activity from Health Connect to the person's own
  * account (activity/{date}) for the Mizan plugin. Offered only to an account the Mizan service flags (features.activity
  * on /v1/link/status); for everyone else hAct.offered() is false, no card shows and nothing is read or asked. */
@@ -66656,7 +66842,7 @@ function vToday(){
         ${window.SuppDrinks?"":SUPPS.map(([k,l])=>`<label class="item" style="grid-template-columns:auto 1fr"><input type="checkbox" data-act="supp" data-k="${k}" ${day.supps[k]?"checked":""}><span>${l}</span></label>`).join("")}
         ${training?`<label class="item" style="grid-template-columns:auto 1fr"><input type="checkbox" data-act="tread" ${day.treadmill?"checked":""}><span>30 min treadmill after lifting</span></label>`:""}
         <label class="item" style="grid-template-columns:auto 1fr"><input type="number" id="sleepH" step="0.5" min="0" max="16" value="${day.sleep??""}" style="width:4.5em" aria-label="Hours slept last night"><span>Hours slept last night</span></label>
-      </div>${hcBody?safeMod("HealthConnectBody",()=>hcBody.sleepNote(day)):""}`;
+      </div>${phoneSleep?safeMod("PhoneSleep",()=>phoneSleep.note(day)):""}${hcBody && !(phoneSleep && PhoneSleep.isEstimated(day))?safeMod("HealthConnectBody",()=>hcBody.sleepNote(day)):""}`;
   return `
   ${ddGlance(d)}
   ${window.AppUpdate?AppUpdate.bannerHTML():""}
@@ -67383,7 +67569,7 @@ function vSettings(){
   </div>
   ${fold("gptlink","ChatGPT","Log food and workouts by chatting", gptLinkHtml(who))}
   ${hAct&&who&&hAct.offered()?fold("hact","Activity for ChatGPT",hAct.enabled()?"On":"Off", safeMod("HealthActivity",()=>hAct.html())):""}
-  ${fold("hcset","Health Connect","Steps, water, sleep and weight from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML())+(hcBody?safeMod("HealthConnectBody",()=>hcBody.guideHTML()):""))}
+  ${fold("hcset","Health Connect","Steps, water and sleep from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML())+(hcBody?safeMod("HealthConnectBody",()=>hcBody.guideHTML()):"")+(phoneSleep?safeMod("PhoneSleep",()=>phoneSleep.guideHTML()):""))}
   <div class="card"><h3>Friends and sharing</h3><p class="muted" style="font-size:.9rem">Invite family and friends, compare steps and pick exactly what they may see. Everything is private until you switch it on.</p><div class="row"><button class="btn small" data-act="gotab" data-tab="friends">Open Friends</button></div></div>`},
     {id:"data", t:"Data and backup", sub:"Backup file, restore, Strong import", kw:"export import csv json save copy photos archive delete", ic:'<path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path>', html:()=>`
   ${strongCard()}
@@ -67634,6 +67820,10 @@ main.addEventListener("click",e=>{
   else if(a==="hcperm"){ if(!hcSync) return; hcSync.requestAccess().then(ok=>{ render(); if(ok) hcSync.syncNow({reason:"manual"}).then(()=>render()); else toast("Hydration access not granted"); }); }
   else if(a==="hcsettings"){ if(hcSync) hcSync.openSettings(); }
   else if(a==="hcstepssync"){ if(!hcSteps) return; el.disabled=true; hcSteps.syncNow({reason:"manual"}).then(r=>{ render(); toast(r.error ? `Health Connect: ${r.error}` : r.today!=null ? `Steps today: ${r.today.toLocaleString("en-US")}${r.changed?"":" (no change)"}` : `Health Connect: no step data for today yet`); }); }
+  else if(a==="pson"){ if(!phoneSleep) return; phoneSleep.turnOn().then(r=>{ render(); if(r.granted) phoneSleep.syncNow().then(x=>{ render(); toast(x&&x.today!=null?`Sleep estimated from phone use: ${x.today} h`:"On. Last night fills in once the phone has a clear night without use."); }); else toast("Find Mizan in the list, allow it, then come back"); }); }
+  else if(a==="psoff"){ if(phoneSleep){ phoneSleep.turnOff(); render(); toast("Sleep estimate off"); } }
+  else if(a==="psaccess"){ if(phoneSleep) phoneSleep.turnOn().then(()=>render()); }
+  else if(a==="pssync"){ if(phoneSleep) phoneSleep.syncNow().then(x=>{ render(); if(x&&x.today==null) toast("No clear night found yet"); }); }
   else if(a==="hcbodyperm"){ if(!hcBody) return; hcBody.requestAccess().then(ok=>{ render(); if(ok) hcBody.syncNow({reason:"manual"}).then(r=>{ render(); toast(r&&r.error?`Health Connect: ${r.error}`:r&&r.changed?"Filled in from Samsung Health":"Connected. Last night's sleep fills in once Samsung Health has it."); }); else toast("Access not granted"); }); }
   else if(a==="hcbodysync"){ if(!hcBody) return; el.disabled=true; hcBody.syncNow({reason:"manual"}).then(r=>{ render(); toast(r.error?`Health Connect: ${r.error}`:r.changed?`Filled in ${r.changed} day${r.changed===1?"":"s"} from Samsung Health`:"Nothing new from Samsung Health"); }); }
   else if(a==="hcstepsperm"){ if(!hcSteps) return; hcSteps.requestAccess().then(ok=>{ render(); if(ok) hcSteps.syncNow({reason:"manual"}).then(()=>render()); else toast("Steps access not granted"); }); }
@@ -67663,7 +67853,7 @@ main.addEventListener("change",e=>{
     if(k==="restSec"||k==="restCompound"){ const p=clone(S.docs.prefs.main); p.restSec=v; put("prefs","main",p); }
     if(k!=="restSec" && window.WorkoutLogger&&WorkoutLogger.setSettings){ WorkoutLogger.setSettings({[k]:v}); const own=WorkoutLogger.restOwn?WorkoutLogger.restOwn().count:0; if(own) toast(`Saved. ${own} exercise${own>1?"s keep their":" keeps its"} own time: tap "Use for every exercise" to change ${own>1?"them":"it"} too`); }
     el.value=Math.floor(v/60)+":"+String(v%60).padStart(2,"0"); return; }
-  if(el.id==="sleepH"){ const day=getDay(d); const v=parseFloat(el.value); if(isFinite(v)&&v>=0&&v<=16) day.sleep=v; else delete day.sleep; if(hcBody){ const wasHc=!!(day.sleepSrc&&day.sleepSrc.source==="health-connect"); if(day.sleep!=null) day.sleepSrc={source:"manual"}; else if(wasHc||(day.sleepSrc&&day.sleepSrc.cleared)) day.sleepSrc={source:"manual",cleared:true}; else delete day.sleepSrc; } saveDay(day,{quiet:true}); renderPending=true; return; }
+  if(el.id==="sleepH"){ const day=getDay(d); const v=parseFloat(el.value); if(isFinite(v)&&v>=0&&v<=16) day.sleep=v; else delete day.sleep; if(hcBody||phoneSleep){ const wasHc=!!(day.sleepSrc&&(day.sleepSrc.source==="health-connect"||day.sleepSrc.source==="phone-estimate")); if(day.sleep!=null) day.sleepSrc={source:"manual"}; else if(wasHc||(day.sleepSrc&&day.sleepSrc.cleared)) day.sleepSrc={source:"manual",cleared:true}; else delete day.sleepSrc; } saveDay(day,{quiet:true}); renderPending=true; return; }
   if(el.id==="restSoundFile" && el.files && el.files[0]){ if(!window.GymSounds||!GymSounds.setCustom) return; GymSounds.prime(); GymSounds.setCustom(el.files[0]).then(info=>{ if(window.WorkoutLogger&&WorkoutLogger.setSettings) WorkoutLogger.setSettings({restSound:"custom"}); GymSounds.play("custom"); toast("Rest will end with "+info.name); render(); }, err=>toast(err.message||"That sound could not be added")); el.value=""; return; }
     if(el.id==="waterhFile" && el.files && el.files[0]){ const fr=new FileReader(); fr.onload=()=>applyWaterHText(String(fr.result)); fr.readAsText(el.files[0]); return; }
   if(el.dataset.act==="eat"){ const day=getDay(d); const it=day.food.find(i=>i.id===el.dataset.id); if(it) it.eaten=el.checked; flash("food"); saveDay(day); if(el.checked && window.FitMotion){ const c=main.querySelector(`[data-act="eat"][data-id="${el.dataset.id}"]`); if(c) FitMotion.pop(c); } }

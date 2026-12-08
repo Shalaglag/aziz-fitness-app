@@ -111,6 +111,30 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.deepStrictEqual(errors, []);
       await page.close();
     });
+    await t.test("sleep estimated from phone use: off until switched on, fills the box, typed hours win", async () => {
+      const init = () => {
+        const n = new Date(), at = (h, m, back = 0) => new Date(n.getFullYear(), n.getMonth(), n.getDate() - back, h, m).getTime();
+        const use = (s, min) => [{ t: s, k: "unlock" }, { t: s + min * 60000, k: "off" }];
+        window.__ps = { opened: 0, granted: false };
+        window.Capacitor = { isNativePlatform: () => true, getPlatform: () => "android", Plugins: { PhoneSleep: {
+          hasAccess: async () => ({ granted: window.__ps.granted }), openAccess: async () => { window.__ps.opened++; window.__ps.granted = true; },
+          screenEvents: async () => ({ events: [...use(at(23, 40, 1), 30), ...use(at(3, 0), 20), ...use(at(7, 0), 5)] }) } } };
+      };
+      const { page, errors } = await openApp(browser, PHONES[0], seed, { init, fixedTime: (() => { const d = new Date(); d.setHours(8, 0, 0, 0); return d; })() });
+      await page.waitForTimeout(3800);
+      assert.strictEqual(await page.evaluate(() => S.docs.days[TODAY].sleep ?? null), null, "nothing is read while it is off");
+      await page.click('[data-act="pson"]');
+      assert.strictEqual(await page.evaluate(() => window.__ps.opened), 1, "the system page is opened once");
+      await page.evaluate(() => phoneSleep.syncNow().then(() => render()));
+      const r = await page.evaluate(() => ({ sleep: S.docs.days[TODAY].sleep, src: S.docs.days[TODAY].sleepSrc.source, box: document.getElementById("sleepH").value, note: document.querySelector(".ps-note").textContent }));
+      assert.deepStrictEqual([r.sleep, r.src, r.box], [6.5, "phone-estimate", "6.5"]);
+      assert.match(r.note, /Estimated from phone use: 12:10 AM to 7:00 AM, minus 20 min on the phone/);
+      await page.fill("#sleepH", "7"); await page.dispatchEvent("#sleepH", "change");
+      const after = await page.evaluate(async () => { await phoneSleep.syncNow(); return S.docs.days[TODAY].sleep; });
+      assert.strictEqual(after, 7);
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
     await t.test("calorie target and eaten totals", async () => {
       const { page, errors } = await openApp(browser, PHONES[0], seed);
       const r = await page.evaluate(() => {

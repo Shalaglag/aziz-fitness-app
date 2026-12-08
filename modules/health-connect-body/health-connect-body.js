@@ -76,7 +76,8 @@ const HealthConnectBody = (() => {
   // Pure: the day doc after a synced night. Same object back when nothing changes.
   function applySleep(day, row, now = new Date()) {
     const src = day && day.sleepSrc;
-    const typed = day && day.sleep != null && !(src && src.source === SOURCE);
+    // A night estimated from phone use (modules/phone-sleep) is a guess: a recorded night replaces it.
+    const typed = day && day.sleep != null && !(src && (src.source === SOURCE || src.source === "phone-estimate"));
     // "manual" blocks only with a typed value, or when the person cleared a synced night (cleared: true).
     if (typed || (src && src.source === "manual" && (day.sleep != null || src.cleared))) return day;
     if (src && src.source === SOURCE && day.sleep === row.hours) return day;

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <application
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
@@ -111,6 +111,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <!-- Health Connect: read WaterH / other apps' water intake. Read only, nothing else. -->
+    <!-- Sleep estimated from phone use (modules/phone-sleep): screen on/off and unlock times only. A special access the
+         person turns on themselves under Settings > Usage data access; Mizan opens that page only when they switch it on. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.health.READ_HYDRATION" />
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <!-- Sleep and weight from Samsung Health (modules/health-connect-body), read only, asked only when the person turns it on -->
