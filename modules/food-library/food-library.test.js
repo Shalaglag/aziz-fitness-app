@@ -163,3 +163,39 @@ test("bundled catalog: unique ids, every entry has the four macros, portions car
     assert.ok(diff < 0.3 || e.kcal < 20, e.id + " kcal far from its macros (" + Math.round(diff * 100) + "%)");
   }
 });
+
+test("units: only real conversions are offered, and switching unit keeps the quantity", () => {
+  const rice = FL.fromUsda(usdaRice);
+  assert.deepEqual(FL.units(rice).map(u => u.key), ["g", "p0", "oz"]); assert.equal(FL.units(rice)[1].label, "cup");
+  assert.deepEqual(FL.defaultUnit(rice), { key: "p0", n: 1 });
+  const oz = FL.scale(rice, FL.units(rice).find(u => u.key === "oz").make(4));
+  assert.equal(oz.amountText, "4 oz (113.4 g)"); assert.equal(oz.g, 113.4); assert.equal(oz.nutrients.kcal, 147);
+  assert.equal(FL.convertUnit(rice, 1, "p0", "g"), 158); assert.equal(FL.convertUnit(rice, 300, "g", "p0"), 1); assert.equal(FL.convertUnit(rice, 100, "g", "oz"), 3.53);
+  assert.equal(FL.parseAmount("100 ml", rice) && FL.scale(rice, FL.parseAmount("100 ml", rice)), null, "rice is never measured in ml");
+  const cola = FL.fromLibrary("1", { name: "Cola", basis: "ml", per100: { kcal: 42, p: 0, c: 10.6, f: 0 }, serving: { g: 330, label: "330 ml" } });
+  assert.deepEqual(FL.units(cola).map(u => u.label), ["ml", "330 ml", "cup", "fl oz"]);
+  const cup = FL.scale(cola, FL.units(cola).find(u => u.key === "cup").make(1.5));
+  assert.equal(cup.amountText, "1.5 cup (360 ml)"); assert.equal(cup.ml, 360); assert.equal(cup.nutrients.kcal, 151);
+  assert.equal(FL.scale(cola, FL.parseAmount("2 cups", cola)).ml, 480);
+  assert.ok(!FL.units(cola).some(u => u.key === "g" || u.key === "oz"), "a per-100 ml drink is never measured by weight");
+  // a product saved before the basis was stored: the pack size says it is a drink
+  assert.equal(FL.fromLibrary("2", { name: "Laban", quantity: "1 L", per100: { kcal: 60, p: 3, c: 5, f: 3 } }).basis.kind, "per100ml");
+  assert.equal(FL.fromLibrary("3", { name: "Oats", quantity: "500 g", per100: { kcal: 380, p: 13, c: 60, f: 7 } }).basis.kind, "per100g");
+  const meal = FL.fromRestaurant({ id: "m", name: "Burger", kcal: 500, p: 25, c: 40, f: 25 }, { id: "r", name: "R", market: "KW" });
+  if (meal) assert.equal(FL.units(meal)[0].key, "serving");
+});
+
+test("units: a per-100 g drink can be logged in ml (1 ml counted as 1 g, said in the amount); solids and powders cannot", () => {
+  const milk = FL.fromCatalog({ id: "milk", name: "Milk, whole", kcal: 61, p: 3.2, c: 4.8, f: 3.3 });
+  assert.ok(FL.units(milk).some(u => u.key === "ml"));
+  const s = FL.scale(milk, FL.units(milk).find(u => u.key === "ml").make(250));
+  assert.equal(s.amountText, "250 ml (counted as 250 g)"); assert.equal(s.nutrients.kcal, 153); assert.equal(s.g, 250);
+  assert.equal(FL.scale(milk, FL.parseAmount("250 ml", milk)).nutrients.kcal, 153);
+  for (const name of ["Milk powder, skimmed", "Chocolate, milk", "Olive oil", "Coffee beans", "Chicken breast, cooked"]) assert.ok(!FL.units(FL.fromCatalog({ id: "x", name, kcal: 100, p: 1, c: 1, f: 1 })).some(u => u.key === "ml"), name);
+});
+
+test("USDA branded food with an ml serving is per 100 ml", () => {
+  const r = FL.fromUsda({ fdcId: 9, description: "PROTEIN SHAKE", dataType: "Branded", servingSize: 330, servingSizeUnit: "ml", householdServingFullText: "1 bottle", foodNutrients: [{ nutrientNumber: "208", unitName: "KCAL", value: 50 }, { nutrientNumber: "203", value: 9 }, { nutrientNumber: "205", value: 2 }, { nutrientNumber: "204", value: 0.5 }] });
+  assert.equal(r.basis.kind, "per100ml"); assert.equal(FL.scale(r, { portion: 0, count: 1 }).nutrients.kcal, 165);
+  assert.deepEqual(FL.units(r).map(u => u.label), ["ml", "bottle", "cup", "fl oz"]);
+});

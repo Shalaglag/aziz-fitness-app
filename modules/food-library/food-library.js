@@ -15,6 +15,7 @@
  *               retrievedAt, publishedAt, note },
  *     grade: "source" | "user" | "reviewed" | "estimate" }   source-backed, user-entered, reviewed, or an estimate
  *
+ * Units: FoodLib.units(rec) lists what the person may choose (g, oz, ml, cup, fl oz, serving, the record's portions).
  * Portion maths: FoodLib.scale(rec, amount) with amount = {g} | {ml} | {servings} | {portion: label|index, count}.
  *   Scales each nutrient linearly from the record's basis; unknown nutrients stay null and are listed in `unknown`.
  *   Published kcal is kept, never replaced by 4P+4C+9F. 200 kcal per 100 g × 150 g = 300 kcal.
@@ -73,7 +74,8 @@ const FoodLib = (() => {
     if (hit.dataType === "Branded" && hit.servingSize > 0 && /^g$|^gm$|^grm$/i.test(hit.servingSizeUnit || "")) portions.push({ label: clean(hit.householdServingFullText) || "1 serving", g: r1(hit.servingSize) });
     if (hit.dataType === "Branded" && hit.servingSize > 0 && /^ml$/i.test(hit.servingSizeUnit || "")) portions.push({ label: clean(hit.householdServingFullText) || "1 serving", ml: r1(hit.servingSize) });
     for (const fp of hit.foodPortions || []) { if (fp && fp.gramWeight > 0) portions.push({ label: clean(fp.portionDescription || fp.modifier || ((fp.amount || 1) + " " + ((fp.measureUnit && fp.measureUnit.name) || "portion"))), g: r1(fp.gramWeight) }); }
-    const liquid = /^(beverages|dairy)/i.test(hit.foodCategory || "") && /milk|juice|drink|beverage|soda|cola|water|tea|coffee/i.test(hit.description || "") && portions.some(p => p.ml);
+    // FoodData Central publishes branded foods per 100 g or per 100 ml, whichever unit the label's serving uses
+    const liquid = hit.dataType === "Branded" && hit.servingSize > 0 && /^ml$/i.test(hit.servingSizeUnit || "");
     return record({
       id: "usda:" + hit.fdcId, name: hit.description, brand: hit.brandOwner || hit.brandName || null, market: hit.dataType === "Branded" ? "US" : null,
       basis: liquid ? { kind: "per100ml", amount: 100, unit: "ml", label: "100 ml" } : { kind: "per100g", amount: 100, unit: "g", label: "100 g" },
@@ -111,7 +113,9 @@ const FoodLib = (() => {
   // ---------- the app's own barcodes/{code} library (barcode scanner, label scanner, hand-entered) ----------
   function fromLibrary(code, prod) {
     if (!prod || !prod.per100) return null;
-    const p = prod.per100, ml = prod.basis === "ml";
+    // products saved before the basis was recorded: a pack size or serving given in ml (and not g) means per 100 ml
+    const svl = String((prod.serving && prod.serving.label) || ""), qty = String(prod.quantity || ""), mlRe = /[\d.,]\s*(ml|cl|l|litres?|liters?)\b/i, gRe = /[\d.,]\s*(g|kg|grams?)\b/i;
+    const p = prod.per100, ml = prod.basis ? prod.basis === "ml" : (gRe.test(svl) ? false : mlRe.test(svl) || (mlRe.test(qty) && !gRe.test(qty)));
     const portions = prod.serving && prod.serving.g > 0 ? [Object.assign({ label: clean(prod.serving.label, 40) || "1 serving" }, ml ? { ml: prod.serving.g } : { g: prod.serving.g })] : [];
     const n = { kcal: pos(p.kcal), p: pos(p.p), c: pos(p.c), f: pos(p.f) };
     for (const m of prod.missing || []) if (m in n) n[m] = null;
@@ -201,9 +205,10 @@ const FoodLib = (() => {
       factor = b.kind === "per100ml" ? ml / 100 : ml / b.amount;
       text = (portionLabel ? portionLabel + ", " : "") + fmtAmt(ml) + " ml";
     } else return null;
+    if (a.label) text = String(a.label);
     const n = {}, unknown = [];
     for (const k of NUTR) { const v = rec.nutrients[k]; if (v == null) { n[k] = null; if (MACROS.includes(k)) unknown.push(k); } else n[k] = k === "kcal" || k === "sodium" ? Math.round(v * factor) : r1(v * factor); }
-    return { amountText: text, g, ml, servings, factor: Math.round(factor * 10000) / 10000, nutrients: n, unknown, derived: rec.derived || [] };
+    return { amountText: text, g, ml, servings, factor: Math.round(factor * 10000) / 10000, rawFactor: factor, nutrients: n, unknown, derived: rec.derived || [] };
   }
   const fmtAmt = n => (Math.round(n * 10) / 10).toString();
   function defaultAmount(rec) {
@@ -216,12 +221,49 @@ const FoodLib = (() => {
   function parseAmount(text, rec) {
     const s = String(text || "").trim().toLowerCase(); if (!s) return null;
     let m = /^([\d.,]+)\s*(g|gram|grams|gm)$/.exec(s); if (m) return { g: num(m[1]) };
-    m = /^([\d.,]+)\s*(ml|millilitre|milliliter)$/.exec(s); if (m) return { ml: num(m[1]) };
+    m = /^([\d.,]+)\s*(ml|millilitre|milliliter)$/.exec(s); if (m) { if (rec && rec.basis.kind === "per100g" && drinkLike(rec)) return units(rec).find(u => u.key === "ml").make(num(m[1])); return { ml: num(m[1]) }; }
     m = /^([\d.,]+)\s*(serving|servings|portion|portions|piece|pieces|x)?$/.exec(s);
     if (m) { const n = num(m[1]); if (!rec) return { servings: n }; if (rec.basis.kind === "serving") return { servings: n }; if (rec.portions.length) return { portion: 0, count: n }; return rec.basis.kind === "per100ml" ? { ml: n } : { g: n }; }
     m = /^([\d.,]+)\s*(.+)$/.exec(s);
-    if (m && rec) { const want = m[2].replace(/s$/, ""); const idx = rec.portions.findIndex(p => p.label.toLowerCase().replace(/^1\s+/, "").startsWith(want)); if (idx >= 0) return { portion: idx, count: num(m[1]) }; }
+    if (m && rec) { const want = m[2].replace(/s$/, ""); const idx = rec.portions.findIndex(p => p.label.toLowerCase().replace(/^1\s+/, "").startsWith(want)); if (idx >= 0) return { portion: idx, count: num(m[1]) };
+      const u = units(rec).find(x => x.label.toLowerCase() === want || x.key === want.replace(/\s+/g, "")); if (u) return u.make(num(m[1])); }
     return null;
+  }
+
+  // ---------- units the person can choose for a record ----------
+  // Only real conversions: weight units on a per-weight record, volume units on a per-volume record, the record's own
+  // servings and portions. The one approximation is ml on a per-100 g DRINK (1 ml counted as 1 g, within a few percent
+  // for milk, juice and soft drinks); it is labelled as such in the amount text. Oils, sauces and solids never get it.
+  const OZ_G = 28.3495, FLOZ_ML = 29.5735, CUP_ML = 240;
+  const DRINK_RE = /\b(milk|laban|ayran|juice|drinks?|water|tea|coffee|latte|cappuccino|americano|cola|coke|pepsi|soda|smoothie|shake|beverage|lemonade|kefir|gatorade|powerade|broth)\b/i;
+  const NOT_DRINK_RE = /\b(yogh?urt|labneh|cream|butter|cereal|oats?|rice|pudding|ice|caramel|syrup|toffee|fudge|spread|mix|crackers?|chips|pie|muffin|pancakes?|powder|bar|chocolate|cheese|biscuit|cookie|cake|bread|candy|bag|leaves|beans|ground|instant|condensed|dried|dry)\b/i;
+  function drinkLike(rec) { const t = (rec && rec.name || "") + " "; return DRINK_RE.test(t) && !NOT_DRINK_RE.test(t); }
+  // -> [{ key, label, make(n) -> amount for scale(), f: share of the basis one unit is, each: true for servings/portions }]
+  function units(rec) {
+    if (!rec || !rec.basis) return [];
+    const b = rec.basis, out = [], a1 = n => fmtAmt(n), a2 = n => (Math.round(n * 100) / 100).toString();
+    const add = (key, label, make, each, mul) => { if (out.some(u => u.label.toLowerCase() === label.toLowerCase())) return; const sc = scale(rec, make(1)); if (sc && sc.rawFactor > 0) out.push({ key, label, make, f: mul ? mul * one : sc.rawFactor, each: !!each }); };
+    const one = b.kind === "serving" ? 1 / b.amount : 0.01; // share of the basis in 1 g or 1 ml
+    const weight = b.kind === "per100g" || (b.kind === "serving" && b.unit === "g"), volume = b.kind === "per100ml" || (b.kind === "serving" && b.unit === "ml");
+    if (b.kind === "serving") add("serving", "serving", n => ({ servings: n }), true);
+    if (weight) add("g", "g", n => ({ g: n }));
+    if (volume) add("ml", "ml", n => ({ ml: n }));
+    (rec.portions || []).forEach((p, i) => add("p" + i, String(p.label).replace(/^1\s+/, ""), n => ({ portion: i, count: n }), true));
+    if (weight) add("oz", "oz", n => ({ g: r1(n * OZ_G), label: a2(n) + " oz (" + a1(n * OZ_G) + " g)" }), false, OZ_G);
+    if (volume) { add("cup", "cup", n => ({ ml: r1(n * CUP_ML), label: a2(n) + " cup (" + a1(n * CUP_ML) + " ml)" }), false, CUP_ML); add("floz", "fl oz", n => ({ ml: r1(n * FLOZ_ML), label: a2(n) + " fl oz (" + a1(n * FLOZ_ML) + " ml)" }), false, FLOZ_ML); }
+    if (b.kind === "per100g" && drinkLike(rec)) add("ml", "ml", n => ({ g: n, label: a1(n) + " ml (counted as " + a1(n) + " g)" }));
+    return out;
+  }
+  function defaultUnit(rec) {
+    const a = defaultAmount(rec);
+    if (a.servings != null) return { key: "serving", n: 1 }; if (a.portion !== undefined) return { key: "p" + a.portion, n: 1 };
+    return a.ml != null ? { key: "ml", n: a.ml } : { key: "g", n: a.g };
+  }
+  // The number to show after switching unit: the same quantity where both are measures, 1 when switching to a serving or portion.
+  function convertUnit(rec, n, fromKey, toKey) {
+    const us = units(rec), from = us.find(u => u.key === fromKey), to = us.find(u => u.key === toKey);
+    if (!to) return n; if (to.each) return 1; if (!from || !(n > 0)) return to.key === "g" || to.key === "ml" ? 100 : 1;
+    const v = n * from.f / to.f; return v >= 20 ? Math.round(v) : Math.round(v * 100) / 100;
   }
 
   // ---------- food row for days/{date}.food ----------
@@ -358,7 +400,7 @@ const FoodLib = (() => {
     return { records: prods.map(p => fromOff(p, p.code, { retrievedAt: at })).filter(Boolean), total: j.count || prods.length };
   }
 
-  return { fromUsda, fromOff, fromLibrary, fromRestaurant, fromCatalog, fromRecipe, restaurantRecords, scale, defaultAmount, parseAmount, toRow,
+  return { fromUsda, fromOff, fromLibrary, fromRestaurant, fromCatalog, fromRecipe, restaurantRecords, scale, defaultAmount, parseAmount, units, defaultUnit, convertUnit, toRow,
     gradeLabel, sourceLine, sourceDetails, marketName, prepOf, search, tokens: normTokens, cache, usdaSearch, offSearch, OFF_SEARCH, NUTR, MACROS, SOURCE_NAMES };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = FoodLib;
