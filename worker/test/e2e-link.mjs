@@ -72,7 +72,7 @@ try {
     assert.equal((await post("/v1/link/start", { refreshToken: "refresh-stranger-0123456789abc" }, owner)).status, 403, "someone else's refresh token");
     assert.equal((await post("/v1/link/start", { refreshToken: "nonsense-nonsense-nonsense" }, owner)).status, 401);
     const r = await post("/v1/link/start", { refreshToken: "refresh-aziz-0123456789abcdef" }, owner); assert.equal(r.status, 200); code = (await r.json()).code; assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-    assert.deepEqual(await (await fetch(base + "/v1/link/status", { headers: { authorization: "Bearer " + owner } })).json(), { linked: false, waiting: true, linkedAt: null, lastUsed: null, calls: 0, features: { activity: true } });
+    assert.deepEqual(await (await fetch(base + "/v1/link/status", { headers: { authorization: "Bearer " + owner } })).json(), { linked: false, waiting: true, linkedAt: null, lastUsed: null, calls: 0, features: { activity: true, bottle: true } });
   });
   await check("a wrong code is refused; the right code gives a token once", async () => {
     assert.equal((await post("/v1/link/claim", { code: "AAAA-AAAA" })).status, 400);

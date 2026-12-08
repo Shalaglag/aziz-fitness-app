@@ -228,7 +228,7 @@ async function linkRoutes(url, req, env) {
     await book.linkStart({ uid: who.uid, email: who.email, refreshToken: fresh.refreshToken, codeHash: await sha256(normCode(code)), now });
     return json(200, { code, expiresInSec: 600 });
   }
-  if (url.pathname === "/v1/link/status" && req.method === "GET") { const who = await owner(req, env); return json(200, Object.assign(await book.linkStatus({ uid: who.uid }), { features: { activity: String(env.ACTIVITY_TOOLS || "").toLowerCase() !== "off" } })); }
+  if (url.pathname === "/v1/link/status" && req.method === "GET") { const who = await owner(req, env); return json(200, Object.assign(await book.linkStatus({ uid: who.uid }), { features: { activity: String(env.ACTIVITY_TOOLS || "").toLowerCase() !== "off", bottle: String(env.BOTTLE_BLE || "").toLowerCase() !== "off" } })); }
   if (url.pathname === "/v1/link/revoke" && req.method === "POST") { const who = await owner(req, env); await book.linkRevoke({ uid: who.uid }); return json(200, { linked: false, waiting: false }); }
   if (url.pathname === "/v1/link/claim" && req.method === "POST") {
     const b = await smallBody(req, 1024);

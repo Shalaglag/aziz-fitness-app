@@ -16,6 +16,9 @@ COACH_TZ = "Asia/Kuwait"
 ACTIVITY_TOOLS = "on"
 # The coaching tools (worker/src/coach.js). "off" removes them from the plugin; nothing else changes.
 COACH_TOOLS = "on"
+# WaterH bottle read directly over Bluetooth in the app (modules/bottle-ble, owner account only). "off" hides the
+# card and stops the listening on the next check; logged water stays.
+BOTTLE_BLE = "on"
 # Firebase web API key (the same public value as app/cloud-config.js; not a secret). The ChatGPT link uses it to
 # renew the owner's sign-in; firestore.rules still limit every read and write to that account.
 FIREBASE_API_KEY = "AIzaSyB1xvB49LW6gyXM1U7Q1NIO3cKYDkNO_a8"

@@ -1489,6 +1489,45 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.deepStrictEqual(errors, []);
       await page.close();
     });
+
+    await t.test("WaterH bottle over Bluetooth: hidden and silent unless the account is offered it; Connect files the bottle's sips in the Water card", async () => {
+      // Aziz, Dec 8: the bottle straight to Mizan, no Fitbit. Optional, per account: the other two users must see nothing.
+      const init = () => {
+        const n = new Date(), b = [n.getFullYear() - 2000, n.getMonth() + 1, n.getDate(), 0, 1, 2, 0, 90, 1, 2, 3, 4, 5];
+        const hex = [0, 0, 0, 0, 0, 0].concat(b).map(x => x.toString(16).padStart(2, "0")).join("");
+        window.__bt = [];
+        window.Capacitor = { isNativePlatform: () => true, getPlatform: () => "android", Plugins: { WaterBottle: {
+          requestAccess: async () => { window.__bt.push("ask"); return { granted: true }; },
+          start: async () => { window.__bt.push("start"); return { state: "listening", address: "AA:BB", name: "WATERH-1" }; },
+          read: async a => { window.__bt.push("read"); return { state: "listening", session: 5, packets: a.session === 5 && a.after >= 1 ? [] : [{ seq: 1, at: Date.now(), hex }] }; },
+          stop: async () => { window.__bt.push("stop"); }, addListener: () => {} } } };
+      };
+      const { page, errors } = await openApp(browser, PHONES[0], seed, { init });
+      let features = { activity: false, bottle: false };
+      await page.route("https://mizan.test/v1/link/**", async route => { await route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ linked: true, waiting: false, features }) }); });
+      const signIn = () => page.evaluate(() => { window.FITNESS_CLOUD_CONFIG = Object.assign({}, window.FITNESS_CLOUD_CONFIG, { coachEndpoint: "https://mizan.test", apiKey: "KEY", projectId: "proj" });
+        window.CloudStore = Object.assign(window.CloudStore || {}, { currentEmail: () => "someone@example.com", idToken: () => Promise.resolve("ID.TOKEN"), refreshToken: () => "R", raw: () => ({ fs: {}, uid: "u1", email: "someone@example.com" }) }); gptLink = { state: "idle" }; gptLinkLoad(); });
+      const card = () => page.evaluate(() => document.getElementById("waterCard").textContent);
+      await go(page, "today"); await page.waitForTimeout(300);
+      assert.doesNotMatch(await card(), /bottle over Bluetooth|Connect the bottle/);
+      await signIn(); await page.waitForTimeout(450); await page.evaluate(() => render());
+      assert.doesNotMatch(await card(), /bottle over Bluetooth|Connect the bottle/, "not offered to this account");
+      assert.deepStrictEqual(await page.evaluate(() => window.__bt), [], "no scan, no permission prompt");
+      features = { activity: false, bottle: true }; await page.evaluate(() => { gptLink = { state: "idle" }; gptLinkLoad(); }); await page.waitForTimeout(450); await page.evaluate(() => render());
+      assert.match(await card(), /WaterH bottle over Bluetooth: off/); assert.deepStrictEqual(await page.evaluate(() => window.__bt), []);
+      await page.evaluate(() => document.querySelector('[data-act="bottleon"]').click()); await page.waitForTimeout(500);
+      assert.deepStrictEqual(await page.evaluate(() => window.__bt.slice(0, 3)), ["ask", "start", "read"]);
+      assert.match(await card(), /Bottle connected · 1 sip today \(0\.09 L\)/); assert.match(await card(), /WaterH 0\.09 L/);
+      const w = await page.evaluate(() => { const d = Object.values(S.docs.days).find(x => x.waterh); return d.waterh; });
+      assert.strictEqual(w.ml, 90); assert.strictEqual(w.source, "bottle-ble");
+      assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await page.evaluate(() => document.querySelector('[data-act="bottleoff"]').click()); await page.waitForTimeout(300);
+      assert.ok((await page.evaluate(() => window.__bt)).includes("stop")); assert.match(await card(), /WaterH bottle over Bluetooth: off/); assert.match(await card(), /WaterH 0\.09 L/, "logged water stays");
+      features = { activity: false, bottle: false }; await page.evaluate(() => { gptLink = { state: "idle" }; gptLinkLoad(); }); await page.waitForTimeout(450); await page.evaluate(() => render());
+      assert.doesNotMatch(await card(), /bottle over Bluetooth/, "rollback from the service hides it");
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
   } finally {
     await browser.close();
   }
