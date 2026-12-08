@@ -6,7 +6,8 @@
  *   BarcodeFood.isValid(code)                  -> true for an EAN-8 / UPC-A / EAN-13 / GTIN-14 with a good check digit
  *   BarcodeFood.lookup(code, {fetch, timeoutMs}) -> Promise<{status:"found"|"not_found"|"offline"|"invalid", product?, error?}>
  *   BarcodeFood.parseProduct(json, code)       -> {code, name, brand, per100:{kcal,p,c,f}, serving:{g,label}|null, missing:[...], source:"off"}
- *   BarcodeFood.toFoodItem(product, {grams, slot, eaten}) -> {name, slot, kcal, p, c, f, eaten, est, barcode, grams}
+ *   BarcodeFood.toFoodItem(product, {amount, unit, slot, eaten}) -> {name, slot, kcal, p, c, f, eaten, est, barcode, grams | ml}
+ *   BarcodeFood.basisOf(product) -> "g" | "ml";  BarcodeFood.unitsOf(product) -> [{key, label, per}] the units the card offers
  *   BarcodeFood.canDetect()                    -> true when the app can scan: Google's scanner (Android app) or BarcodeDetector
  *   BarcodeFood.nativeScan()                   -> true inside the Android app with the BarcodeScan plugin (Google's ML Kit scanner)
  *   BarcodeFood.fromScan(raw, format)          -> digits to look up; a UPC-E is expanded to its UPC-A when needed
@@ -58,6 +59,34 @@ const BarcodeFood = (() => {
     return g ? { g: r1(g), label: label || `${r1(g)} g` } : null;
   }
 
+  // Drinks are labelled per 100 ml, and Open Food Facts files those numbers in its "_100g" fields. A product whose pack size
+  // or serving is given in ml (and not in g) is therefore per 100 ml. Products saved before Dec 2026 have no basis and get
+  // the same reading from their saved pack size and serving label.
+  const ML_RE = /[\d.,]\s*(ml|cl|l|litres?|liters?|fl\.? ?oz)\b/i, G_RE = /[\d.,]\s*(g|kg|gr|grams?)\b/i;
+  function basisOf(product) {
+    if (!product) return "g";
+    if (product.basis === "ml" || product.basis === "g") return product.basis;
+    const sv = String((product.serving && product.serving.label) || ""), q = String(product.quantity || "");
+    if (G_RE.test(sv)) return "g"; if (ML_RE.test(sv)) return "ml";
+    return ML_RE.test(q) && !G_RE.test(q) ? "ml" : "g";
+  }
+  // Units the person can choose for a product: real conversions only (weight for per-100 g, volume for per-100 ml, its serving).
+  const OZ_G = 28.3495, FLOZ_ML = 29.5735, CUP_ML = 240;
+  function unitsOf(product) {
+    const base = basisOf(product), out = [{ key: base, label: base, per: 1 }];
+    if (product && product.serving && product.serving.g > 0) out.push({ key: "serving", label: "serving (" + r1(product.serving.g) + " " + base + ")", per: product.serving.g });
+    if (base === "g") out.push({ key: "oz", label: "oz", per: OZ_G });
+    else out.push({ key: "cup", label: "cup (240 ml)", per: CUP_ML }, { key: "floz", label: "fl oz", per: FLOZ_ML });
+    return out;
+  }
+  // The number to show after switching unit: 1 for a serving, otherwise the same quantity.
+  function convertAmount(product, n, fromKey, toKey) {
+    const us = unitsOf(product), from = us.find(u => u.key === fromKey) || us[0], to = us.find(u => u.key === toKey) || us[0];
+    if (to.key === "serving") return 1;
+    if (!(n > 0)) return to.per === 1 ? 100 : 1;
+    const v = n * from.per / to.per; return v >= 20 ? Math.round(v) : Math.round(v * 100) / 100;
+  }
+
   function parseProduct(json, code) {
     const p = (json && json.product) || {};
     const n = p.nutriments || {};
@@ -82,6 +111,7 @@ const BarcodeFood = (() => {
       serving: parseServing(p),
       missing, derived,
       source: "off",
+      basis: basisOf({ quantity: p.quantity, serving: { label: p.serving_size } }),
     };
   }
 
@@ -104,19 +134,25 @@ const BarcodeFood = (() => {
     } finally { if (t) clearTimeout(t); }
   }
 
+  // opts: {amount, unit} (unit = a key from unitsOf; default the product's own g or ml), or the older {grams}.
+  // The row carries `grams` for a per-100 g product and `ml` for a per-100 ml one, plus amount/unit as chosen.
   function toFoodItem(product, opts = {}) {
-    const grams = num(opts.grams) || (product.serving && product.serving.g) || 100;
-    const k = grams / 100, m = product.per100;
+    const base = basisOf(product), us = unitsOf(product), u = us.find(x => x.key === opts.unit) || us[0];
+    const typed = num(opts.amount != null && opts.amount !== "" ? opts.amount : opts.grams);
+    const amount = typed || (u.per === 1 ? (product.serving && product.serving.g) || 100 : 1);
+    const qty = amount * u.per, k = qty / 100, m = product.per100;
     const label = [product.brand && !product.name.toLowerCase().includes(product.brand.toLowerCase()) ? product.brand : "", product.name]
       .filter(Boolean).join(" ");
-    return {
-      name: `${label} (${r1(grams)} g)`,
+    const a2 = Math.round(amount * 100) / 100;
+    const text = u.per === 1 ? `${r1(qty)} ${base}` : `${a2} ${u.key === "serving" ? (a2 === 1 ? "serving" : "servings") : u.label.split(" (")[0]}, ${r1(qty)} ${base}`;
+    return Object.assign({
+      name: `${label} (${text})`,
       slot: opts.slot || "Snack",
       kcal: Math.round(m.kcal * k), p: r1(m.p * k), c: r1(m.c * k), f: r1(m.f * k),
       eaten: !!opts.eaten,
       est: !!(product.missing && product.missing.length) || !!product.derived,
-      barcode: product.code, grams: r1(grams),
-    };
+      barcode: product.code,
+    }, base === "ml" ? { ml: r1(qty) } : { grams: r1(qty) }, u.per === 1 ? {} : { amount: a2, unit: u.key });
   }
 
   const hasDetector = () => typeof window !== "undefined" && "BarcodeDetector" in window;
@@ -180,7 +216,7 @@ const BarcodeFood = (() => {
     const fetchFn = "fetch" in opts ? opts.fetch : (typeof fetch === "function" ? fetch.bind(window) : null);
     // opts.state: an object the app keeps between mounts. The app re-renders the sheet whenever anything syncs,
     // which mounts this card again; without it a scanned product vanished before it could be added.
-    const st = Object.assign(opts.state || {}, Object.assign({ phase: "idle", code: "", product: null, msg: "", grams: "", slot: opts.slot || "Snack", eaten: true, focus: "" }, opts.state || {}));
+    const st = Object.assign(opts.state || {}, Object.assign({ phase: "idle", code: "", product: null, msg: "", grams: "", unit: "", slot: opts.slot || "Snack", eaten: true, focus: "" }, opts.state || {}));
     if (st.phase === "camera" || st.phase === "loading" || (st.phase === "found" && !st.product)) st.phase = "idle";
     let stream = null, raf = 0, alive = true;
 
@@ -218,15 +254,18 @@ const BarcodeFood = (() => {
     }
 
     function foundView() {
-      const p = st.product, item = toFoodItem(p, { grams: st.grams, slot: st.slot, eaten: st.eaten });
-      const serving = p.serving ? `<button type="button" class="chip" data-bf="g" data-g="${p.serving.g}">1 serving · ${esc(p.serving.label)}</button>` : "";
+      const p = st.product, base = basisOf(p), us = unitsOf(p), cur = (us.find(u => u.key === st.unit) || us[0]).key;
+      const item = toFoodItem(p, { amount: st.grams, unit: cur, slot: st.slot, eaten: st.eaten });
+      const shown = st.grams !== "" && st.grams != null ? st.grams : (cur === base ? item[base === "ml" ? "ml" : "grams"] : 1);
+      const serving = p.serving ? `<button type="button" class="chip" data-bf="g" data-g="1" data-u="serving">1 serving · ${esc(p.serving.label)}</button>` : "";
       return `<div class="bf-card">
           <div class="spread"><b>${esc(p.brand && !p.name.toLowerCase().includes(p.brand.toLowerCase()) ? p.brand + " · " : "")}${esc(p.name)}</b><span class="label num">${esc(p.code)}</span></div>
-          <p class="muted bf-small num">Per 100 g: ${p.per100.kcal} kcal · P ${p.per100.p} · C ${p.per100.c} · F ${p.per100.f}${p.source === "off" ? " · Open Food Facts" : " · your entry"}</p>
+          <p class="muted bf-small num">Per 100 ${base}: ${p.per100.kcal} kcal · P ${p.per100.p} · C ${p.per100.c} · F ${p.per100.f}${p.source === "off" ? " · Open Food Facts" : " · your entry"}</p>
           ${p.missing && p.missing.length ? `<p class="note bf-small">Open Food Facts is missing ${p.missing.join(", ")}; this row is marked as an estimate.</p>` : ""}
-          <div class="row bf-row">${serving}<button type="button" class="chip" data-bf="g" data-g="100">100 g</button></div>
+          <div class="row bf-row">${serving}<button type="button" class="chip" data-bf="g" data-g="100" data-u="${base}">100 ${base}</button>${base === "ml" ? `<button type="button" class="chip" data-bf="g" data-g="250" data-u="ml">250 ml</button><button type="button" class="chip" data-bf="g" data-g="330" data-u="ml">330 ml</button>` : ""}</div>
           <div class="row bf-row">
-            <label class="bf-small">Grams <input type="number" inputmode="decimal" min="1" step="any" value="${esc(item.grams)}" data-bf="grams" style="width:6em"></label>
+            <label class="bf-small">Amount <input type="number" inputmode="decimal" min="0" step="any" value="${esc(shown)}" data-bf="grams" aria-label="Amount" style="width:5em"></label>
+            <select data-bf="unit" aria-label="Unit">${us.map(u => `<option value="${u.key}"${u.key === cur ? " selected" : ""}>${esc(u.label)}</option>`).join("")}</select>
             ${slotSel()}
             <label class="bf-small"><input type="checkbox" data-bf="eaten"${st.eaten ? " checked" : ""}> Eaten</label>
           </div>
@@ -243,13 +282,14 @@ const BarcodeFood = (() => {
 
     function entryView() {
       const p = st.product || { name: "", brand: "", per100: { kcal: "", p: "", c: "", f: "" }, serving: null };
+      const base = st.product ? basisOf(st.product) : "g";
       const f = (k, label) => `<label class="bf-small">${label}<input type="number" inputmode="decimal" min="0" step="any" data-bf="m-${k}" value="${esc(p.per100[k])}" style="width:5em"></label>`;
       return `<form class="bf-card" data-bf="entry">
           <p class="bf-small">Enter it once from the label and it will fill in by itself next time you scan <span class="num">${esc(st.code)}</span>.</p>
           <input type="text" placeholder="Name, e.g. Almarai Greek yoghurt" data-bf="m-name" value="${esc(p.name)}" required>
-          <p class="muted bf-small">Per 100 g from the nutrition label:</p>
+          <label class="bf-small">The label's numbers are per <select data-bf="m-basis" aria-label="Per 100 g or per 100 ml"><option value="g"${base === "g" ? " selected" : ""}>100 g (food)</option><option value="ml"${base === "ml" ? " selected" : ""}>100 ml (drink)</option></select></label>
           <div class="row bf-row">${f("kcal", "kcal ")}${f("p", "Protein ")}${f("c", "Carbs ")}${f("f", "Fat ")}</div>
-          <label class="bf-small">Serving size (g, optional) <input type="number" inputmode="decimal" min="0" step="any" data-bf="m-serv" value="${esc(p.serving ? p.serving.g : "")}" style="width:5em"></label>
+          <label class="bf-small">Serving size (g or ml, optional) <input type="number" inputmode="decimal" min="0" step="any" data-bf="m-serv" value="${esc(p.serving ? p.serving.g : "")}" style="width:5em"></label>
           <div class="row bf-row"><button class="btn" type="submit">Save</button><button type="button" class="btn ghost" data-bf="reset">Cancel</button></div>
         </form>`;
     }
@@ -257,7 +297,7 @@ const BarcodeFood = (() => {
     async function go(code) {
       stopCam();
       const c = clean(code);
-      st.code = c; st.grams = ""; st.msg = "";
+      st.code = c; st.grams = ""; st.unit = ""; st.msg = "";
       if (!isValid(c)) { st.phase = "error"; st.msg = c ? `${c} doesn't look like a full barcode. Check the digits under the bars.` : "Type the barcode number."; return view(); }
       const known = await lib.get(c);
       if (known) { st.product = known; st.phase = "found"; return view(); }
@@ -328,10 +368,10 @@ const BarcodeFood = (() => {
       const a = t.dataset.bf;
       if (a === "cam") { if (nativeScan()) scanNative(); else { st.phase = "camera"; st.msg = ""; view(); } }
       else if (a === "stop" || a === "reset") { stopCam(); st.phase = "idle"; st.product = null; st.msg = ""; st.code = ""; view(); }
-      else if (a === "g") { st.grams = t.dataset.g; view(); }
+      else if (a === "g") { st.grams = t.dataset.g; st.unit = t.dataset.u || ""; view(); }
       else if (a === "edit") { st.phase = "manualEntry"; st.msg = ""; view(); }
       else if (a === "add") {
-        const item = toFoodItem(st.product, { grams: st.grams, slot: st.slot, eaten: st.eaten });
+        const item = toFoodItem(st.product, { amount: st.grams, unit: st.unit, slot: st.slot, eaten: st.eaten });
         opts.onAdd(item);
         st.phase = "idle"; st.product = null; st.code = ""; st.msg = `Added ${item.name}.`; view();
       }
@@ -339,6 +379,11 @@ const BarcodeFood = (() => {
     function onChange(e) {
       const t = e.target, a = t.dataset && t.dataset.bf; if (!a) return;
       if (a === "slot") st.slot = t.value;
+      else if (a === "unit" && st.product) {
+        const us = unitsOf(st.product), from = (us.find(u => u.key === st.unit) || us[0]).key;
+        const now = num(st.grams) || toFoodItem(st.product, { unit: from })[basisOf(st.product) === "ml" ? "ml" : "grams"] / (us.find(u => u.key === from) || us[0]).per;
+        st.grams = String(convertAmount(st.product, now, from, t.value)); st.unit = t.value; view();
+      }
       else if (a === "eaten") st.eaten = t.checked;
       else if (a === "photo" && t.files && t.files[0]) {
         st.msg = "Reading the photo…"; st.phase = "idle"; view();
@@ -354,15 +399,15 @@ const BarcodeFood = (() => {
         const v = k => num(t.querySelector(`[data-bf="m-${k}"]`).value);
         const pr = v("p") || 0, c = v("c") || 0, f = v("f") || 0;
         const kcal = v("kcal") ?? (pr * 4 + c * 4 + f * 9);
-        const serv = v("serv");
+        const serv = v("serv"), bSel = t.querySelector('[data-bf="m-basis"]'), basis = bSel && bSel.value === "ml" ? "ml" : "g";
         const product = {
           code: st.code, name: t.querySelector('[data-bf="m-name"]').value.trim() || "Unnamed product",
           brand: "", quantity: "", per100: { kcal: Math.round(kcal), p: r1(pr), c: r1(c), f: r1(f) },
-          serving: serv ? { g: r1(serv), label: `${r1(serv)} g` } : null,
-          missing: [], derived: v("kcal") == null, source: "manual",
+          serving: serv ? { g: r1(serv), label: `${r1(serv)} ${basis}` } : null,
+          missing: [], derived: v("kcal") == null, source: "manual", basis,
         };
         try { await lib.put(st.code, product); } catch (_) {}
-        st.product = product; st.phase = "found"; st.msg = ""; view();
+        st.product = product; st.phase = "found"; st.msg = ""; st.grams = ""; st.unit = ""; view();
       }
     }
 
@@ -371,7 +416,7 @@ const BarcodeFood = (() => {
       if (!t.dataset || t.dataset.bf !== "grams" || st.phase !== "found") return;
       st.grams = t.value;
       const out = el.querySelector('[data-bf="total"]');
-      if (out) out.innerHTML = totalText(toFoodItem(st.product, { grams: st.grams }));
+      if (out) out.innerHTML = totalText(toFoodItem(st.product, { amount: st.grams, unit: st.unit }));
     }
 
     // Remember that the grams box is being typed in, so a re-mount mid-typing keeps the keyboard up.
@@ -396,6 +441,6 @@ const BarcodeFood = (() => {
 .bf-cam{position:relative;border-radius:var(--r,12px);overflow:hidden;background:#000;aspect-ratio:4/3}.bf-cam video{width:100%;height:100%;object-fit:cover;display:block}
 .bf-aim{position:absolute;left:12%;right:12%;top:32%;bottom:32%;border:2px solid var(--accent);border-radius:8px;box-shadow:0 0 0 999px rgba(0,0,0,.35)}`;
 
-  return { clean, isValid, upcEtoA, fromScan, lookup, parseProduct, toFoodItem, canDetect, nativeScan, detect, mount, CSS, OFF_URL: OFF };
+  return { clean, isValid, upcEtoA, fromScan, lookup, parseProduct, toFoodItem, basisOf, unitsOf, convertAmount, canDetect, nativeScan, detect, mount, CSS, OFF_URL: OFF };
 })();
 if (typeof module !== "undefined") module.exports = BarcodeFood;
