@@ -465,6 +465,7 @@ input[type=number]{width:5.2em}
 .item .mac{font-family:var(--mono);font-size:.8rem;color:var(--muted);text-align:right;white-space:nowrap}
 .item.planned .nm b{font-weight:500;color:var(--muted)}
 .x{border:0;background:none;color:var(--muted);cursor:pointer;font-size:1.1rem;padding:2px 6px}
+.sleep-in{display:inline-flex;align-items:center;gap:5px}.sleep-in input{width:3.4em;text-align:center}.sleep-in i{font-style:normal;color:var(--muted);font-size:.85rem;margin-right:4px}
 /* Small text buttons keep their look but take a thumb-sized tap area. */
 .x,.unitbtn{position:relative}.x::after,.unitbtn::after{content:"";position:absolute;inset:-9px -7px}
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--good)}
@@ -8262,6 +8263,8 @@ if (typeof module !== "undefined") module.exports = { BudgetRecovery };
  * without a workout doc still counts as rest. Without it, workouts/{date}.session is used.
  */
 window.DailyScore = (() => {
+  // Sleep as hours and minutes (6.33 → "6 h 20 m"), the way the Today box shows it.
+  const hm = h => { const t = Math.round(h * 60), H = Math.floor(t / 60), M = t % 60; return M ? `${H} h ${M} m` : `${H} h`; };
   const START = "2026-10-25", GOOD = 80;
   const PRO = 160, PRO_FLOOR = 120, KCAL_LO = 1850, KCAL_HI = 2150, KCAL_SLACK = 300;
   const WATER_TRAIN = 3500, WATER_REST = 3000, SLEEP_OK = 7, SLEEP_FLOOR = 5;
@@ -8314,7 +8317,7 @@ window.DailyScore = (() => {
       (lifted ? "Lifted" : "No sets logged") + " · " + (tread ? "treadmill done" : "no treadmill"));
     else part("training", "Training", 15, 1, friday ? "Friday free day" : "Rest day");
     part("supps", "Supplements", 10, supps / SUPPS.length, supps + " of " + SUPPS.length);
-    if (sleep != null) part("sleep", "Sleep", 15, ramp(sleep, SLEEP_FLOOR, SLEEP_OK), sleep + " h (7+)");
+    if (sleep != null) part("sleep", "Sleep", 15, ramp(sleep, SLEEP_FLOOR, SLEEP_OK), hm(sleep) + " (7 h+)");
 
     const got = parts.reduce((s, x) => s + x.got, 0), max = parts.reduce((s, x) => s + x.max, 0);
     const pct = max ? Math.round(got / max * 100) : 0;
@@ -9133,7 +9136,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = HealthConn
  * (web copy, iPhone) every call is a no-op and the two boxes stay hand-typed.
  *
  * What it writes (only what the person has not typed themselves):
- *   days/{date}.sleep = hours (one decimal), days/{date}.sleepSrc = {source:"health-connect", at, origin}
+ *   days/{date}.sleep = hours to the minute (two decimals), days/{date}.sleepSrc = {source:"health-connect", at, origin}
  *     - the night belongs to the day you woke up; naps and split nights that end that day are added;
  *       two apps recording the same night (phone + watch) are not added: the app with the most sleep wins.
  *     - a day whose hours were typed by hand is never touched; a synced night the person cleared stays
@@ -9181,7 +9184,7 @@ window.HealthConnectBody = (() => {
     const out = {};
     for (const date of Object.keys(per)) {
       const best = Object.entries(per[date]).sort((a, b) => b[1] - a[1])[0];
-      const hours = r1(best[1] / 3600000);
+      const hours = Math.round(Math.round(best[1] / 60000) / 60 * 100) / 100;   // to the minute (6 h 20 m = 6.33)
       if (hours > 0 && hours <= MAX_SLEEP_H) out[date] = { hours, origin: best[0] };
     }
     return out;
@@ -9400,7 +9403,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = HealthConn
  *     (Before 1:00 it is read as going to bed, so a quiet evening is not counted as sleep.)
  *   - awake without touching the phone counts as sleep (it cannot be seen).
  *
- * What it writes: days/{date}.sleep = hours (one decimal) and
+ * What it writes: days/{date}.sleep = hours to the minute (two decimals, 6 h 20 m = 6.33) and
  *   sleepSrc = {source:"phone-estimate", at, from, to, awakeMin}.
  * Never over a typed value, never over a night Health Connect recorded (that one replaces the estimate), and
  * a night the person cleared stays cleared (sleepSrc {source:"manual", cleared:true}).
@@ -9417,7 +9420,7 @@ window.PhoneSleep = (() => {
   const z = n => String(n).padStart(2, "0");
   const localDate = d => `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
   const at = (date, h, back = 0) => { const [y, m, d] = date.split("-").map(Number); return new Date(y, m - 1, d - back, h, 0, 0, 0).getTime(); };
-  const r1 = n => Math.round(n * 10) / 10;
+  const toHours = ms => Math.round(Math.round(ms / MIN) / 60 * 100) / 100;   // to the minute; 2 decimals give the minutes back exactly
   const clock = ms => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
   /** Pure: events → blocks of phone use [{s, e}], merged when less than 5 minutes apart. */
@@ -9453,7 +9456,7 @@ window.PhoneSleep = (() => {
     while (lo > 0 && wake(lo) && gaps[lo - 1].len >= MIN_HALF && gaps[lo - 1].s >= W0) { awake += useLen(lo); lo--; asleep += gaps[lo].len; }
     while (hi < gaps.length - 1 && wake(hi + 1) && gaps[hi + 1].len >= MIN_HALF && gaps[hi + 1].e <= END_HI) { awake += useLen(hi + 1); hi++; asleep += gaps[hi].len; }
     if (asleep > MAX_NIGHT) return null;
-    return { startMs: gaps[lo].s, endMs: gaps[hi].e, asleepMs: asleep, awakeMs: awake, hours: r1(asleep / HOUR) };
+    return { startMs: gaps[lo].s, endMs: gaps[hi].e, asleepMs: asleep, awakeMs: awake, hours: toHours(asleep) };
   }
 
   /** Pure: the day doc after an estimate. Same object back when nothing changes. */
@@ -55414,6 +55417,8 @@ window.Milestones=Milestones;
  *   gotrain, gofood, water (data-ml), dd-focus (data-target = element id: wkg, waterCard, sleepH), caldate (data-d), calmonth (data-ym)
  */
 const DailyDashboard = (() => {
+  // Sleep as hours and minutes (6.33 → "6 h 20 m"), the way the Today box shows it.
+  const hm = h => { const t = Math.round(h * 60), H = Math.floor(t / 60), M = t % 60; return M ? `${H} h ${M} m` : `${H} h`; };
   const DAY = 864e5;
   const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -55641,7 +55646,7 @@ const DailyDashboard = (() => {
 
     // Workout row, with sleep / readiness underneath.
     const wl = workoutLine(w);
-    const rec = [r.sleep != null ? "slept " + r.sleep + " h" : "", r.ready ? "ready " + r.ready.score + "/100" : "", r.effort ? `last effort ${r.effort.n}/10` : "", r.deload ? "lighter week" : ""].filter(Boolean).join(" · ");
+    const rec = [r.sleep != null ? "slept " + hm(r.sleep) : "", r.ready ? "ready " + r.ready.score + "/100" : "", r.effort ? `last effort ${r.effort.n}/10` : "", r.deload ? "lighter week" : ""].filter(Boolean).join(" · ");
     const wbtn = wl.btn ? `<span class="dd-go${w.status === "done" ? " done" : ""}">${wl.btn}</span>` : "";
     const workout = `<button type="button" class="dd-wk${w.status === "unset" ? " warn" : ""}" data-act="gotrain"><span class="dd-wt"><span class="dd-wn">${esc(wl.title)}</span><span class="dd-sub">${esc(wl.sub)}${rec ? "<br>" + esc(rec) : ""}</span></span>${wbtn}</button>`;
     const flags = r.flags.length ? `<p class="dd-flags">${r.flags.map(esc).join(" · ")}</p>` : "";
@@ -55659,7 +55664,7 @@ const DailyDashboard = (() => {
     steps.push({ key: "weigh", hour: 6, label: "Morning", state: wi.kg != null ? "done" : past ? "miss" : "todo",
       title: wi.kg != null ? `Weighed in · ${wi.kg.toFixed(1)} kg` : "Weigh-in",
       meta: [wi.kg != null ? (wi.delta != null ? (wi.delta > 0 ? "↑ " : wi.delta < 0 ? "↓ " : "± ") + Math.abs(wi.delta).toFixed(1) + " vs last" : "first weigh-in") : past ? "Not logged" : "Not logged yet",
-        g.recovery.sleep != null ? "slept " + g.recovery.sleep + " h" : ""].filter(Boolean).join(" · "),
+        g.recovery.sleep != null ? "slept " + hm(g.recovery.sleep) : ""].filter(Boolean).join(" · "),
       act: { act: "gotab", tab: "today" } });
     // Meals
     g.meals.slots.forEach(s => {
@@ -56234,6 +56239,7 @@ window.RecoveryFatigue = (() => {
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const ramp = (x, lo, hi) => clamp((x - lo) / (hi - lo), 0, 1);
   const f1 = n => (Math.round(n * 10) / 10).toFixed(1);
+  const hm = h => { const t = Math.round(h * 60), H = Math.floor(t / 60), M = t % 60; return M ? `${H} h ${M} m` : `${H} h`; };
   const pct = n => (n >= 0 ? "+" : "−") + f1(Math.abs(n) * 100) + "%";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const e1rm = (w, r) => w * (1 + Math.min(r, 30) / 30);
@@ -56268,10 +56274,10 @@ window.RecoveryFatigue = (() => {
     const parts = [];
     const part = (id, label, of, got, text) => parts.push({ id, label, of, got: Math.round(got * of * 10) / 10, text });
 
-    if (sleep != null) part("sleep", "Sleep last night", 25, ramp(sleep, 5, sleepTarget), sleep + " h");
+    if (sleep != null) part("sleep", "Sleep last night", 25, ramp(sleep, 5, sleepTarget), hm(sleep));
     if (sleep != null && prev.length) {
       const avg = mean([sleep, ...prev]);
-      part("sleep3", "Sleep, last 3 nights", 10, ramp(avg, 5, sleepTarget), f1(avg) + " h average");
+      part("sleep3", "Sleep, last 3 nights", 10, ramp(avg, 5, sleepTarget), hm(avg) + " average");
     }
     if (r.quality != null) part("quality", "Sleep quality", 15, (r.quality - 1) / 4, r.quality + "/5");
     if (r.soreness != null) part("soreness", "Soreness", 15, (r.soreness - 1) / 4, r.soreness + "/5" + (r.soreness <= 2 ? " (sore)" : ""));
@@ -56405,7 +56411,7 @@ window.RecoveryFatigue = (() => {
       if (avg < sleepMin || shortN >= Math.ceil(nights.length / 2)) {
         signals.add("sleep");
         warnings.push({ id: "short-sleep", level: avg < sleepMin - 1 ? "act" : "watch", title: "Sleep is running short",
-          text: `${f1(avg)} h a night on average this week; ${shortN} of ${nights.length} logged nights under ${sleepMin} h. Short sleep on a cut costs muscle and strength first.`,
+          text: `${hm(avg)} a night on average this week; ${shortN} of ${nights.length} logged nights under ${sleepMin} h. Short sleep on a cut costs muscle and strength first.`,
           evidence: [`Target ${sleepMin}+ h`] });
       }
     } else notes.push("Sleep trend needs 4+ logged nights this week.");
@@ -56521,9 +56527,9 @@ window.RecoveryFatigue = (() => {
     const s = series(docs, Object.assign({}, o, { today, days: 14 }));
     const fa = fatigue(docs, Object.assign({}, o, { today }));
     const last7 = s.slice(-7);
-    const avg = k => { const v = last7.map(x => x[k]).filter(x => x != null); return v.length ? f1(mean(v)) : "—"; };
+    const avg = k => { const v = last7.map(x => x[k]).filter(x => x != null); return v.length ? (k === "sleep" ? hm(mean(v)) : f1(mean(v))) : "—"; };
     const logged = s.filter(x => x.score != null).length;
-    const tiles = [["Sleep", avg("sleep"), "h"], ["Quality", avg("quality"), "/5"], ["Soreness", avg("soreness"), "/5"], ["Energy", avg("energy"), "/5"]]
+    const tiles = [["Sleep", avg("sleep"), ""], ["Quality", avg("quality"), "/5"], ["Soreness", avg("soreness"), "/5"], ["Energy", avg("energy"), "/5"]]
       .map(([l, v, u]) => `<div class="rf-tile"><span class="rf-muted">${l}</span><b>${v}${v === "—" ? "" : `<small>${u}</small>`}</b></div>`).join("");
     const body = logged
       ? `<div class="rf-chart"><span class="rf-muted">Readiness, last 14 days</span>${spark(s.map(x => x.score), 100, "score")}<div class="rf-ends"><span>${short(s[0].date)}</span><span>${short(today)}</span></div></div>`
@@ -66647,7 +66653,7 @@ try{
     const plugin=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.HealthConnect)||null;
     if(plugin && typeof plugin.readSleep==="function"){
       hcBody=HealthConnectBody.create({plugin, getDay, getWeight:d=>S.docs.weights[d], put, storage:window.localStorage, onChange:()=>{ renderPending=true; }});
-      const hcbAuto=()=>{ hcBody.autoSync().then(r=>{ if(r && r.changed){ render(); const bits=[r.weightToday!=null?`${r.weightToday} kg`:"", r.sleepToday!=null?`${r.sleepToday} h sleep`:""].filter(Boolean); if(bits.length) toast(`From Samsung Health: ${bits.join(", ")}`); } else if(renderPending){ renderPending=false; render(); } }).catch(()=>{}); };
+      const hcbAuto=()=>{ hcBody.autoSync().then(r=>{ if(r && r.changed){ render(); const bits=[r.weightToday!=null?`${r.weightToday} kg`:"", r.sleepToday!=null?`${fmtSleep(r.sleepToday)} sleep`:""].filter(Boolean); if(bits.length) toast(`From Samsung Health: ${bits.join(", ")}`); } else if(renderPending){ renderPending=false; render(); } }).catch(()=>{}); };
       document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") hcbAuto(); });
       window.addEventListener("pageshow",hcbAuto);
       setTimeout(hcbAuto, 2600);
@@ -66661,7 +66667,7 @@ try{
     const plugin=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.PhoneSleep)||null;
     if(plugin && typeof plugin.screenEvents==="function"){
       phoneSleep=PhoneSleep.create({plugin, getDay, put, storage:window.localStorage, onChange:()=>{ renderPending=true; }});
-      const psAuto=()=>{ phoneSleep.autoSync().then(r=>{ if(r && r.changed){ render(); if(r.today!=null) toast(`Sleep estimated from phone use: ${r.today} h`); } else if(renderPending){ renderPending=false; render(); } }).catch(()=>{}); };
+      const psAuto=()=>{ phoneSleep.autoSync().then(r=>{ if(r && r.changed){ render(); if(r.today!=null) toast(`Sleep estimated from phone use: ${fmtSleep(r.today)}`); } else if(renderPending){ renderPending=false; render(); } }).catch(()=>{}); };
       document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") psAuto(); });
       window.addEventListener("pageshow",psAuto);
       setTimeout(psAuto, 3400);   // after the Health Connect read, so a recorded night is already there
@@ -66743,6 +66749,9 @@ function tabMotion(from,to){
 // Today's numbers for the home screen widget (HomeWidgetBridge sends them only when they change).
 function hwPush(){ const day=getDay(TODAY), e=sum((day.food||[]).filter(i=>i.eaten)), G=foodGoals(TODAY), s=sessionFor(TODAY);
   HomeWidgetBridge.push({date:TODAY, kcalEaten:e.kcal, kcalTarget:G.kcal, protein:e.p, proteinGoal:G.pMin, waterMl:totalWater(day), waterGoalMl:s && s.session!=="Rest" && dayType(TODAY)!=="friday" ? 3500 : 3000}); }
+// Sleep is stored as hours (6.33) and shown as hours and minutes (6 h 20 m).
+function sleepParts(h){ if(h==null||h===""||!isFinite(+h)) return {h:"",m:""}; const t=Math.round(+h*60); return {h:Math.floor(t/60), m:t%60}; }
+function fmtSleep(h){ const p=sleepParts(h); return p.h===""?"":p.m?`${p.h} h ${p.m} m`:`${p.h} h`; }
 function render(){
   renderPending=false;
   applyTargets();
@@ -67099,7 +67108,7 @@ function vToday(){
   const checklist = `<div class="items">
         ${window.SuppDrinks?"":SUPPS.map(([k,l])=>`<label class="item" style="grid-template-columns:auto 1fr"><input type="checkbox" data-act="supp" data-k="${k}" ${day.supps[k]?"checked":""}><span>${l}</span></label>`).join("")}
         ${training?`<label class="item" style="grid-template-columns:auto 1fr"><input type="checkbox" data-act="tread" ${day.treadmill?"checked":""}><span>30 min treadmill after lifting</span></label>`:""}
-        <label class="item" style="grid-template-columns:auto 1fr"><input type="number" id="sleepH" step="0.5" min="0" max="16" value="${day.sleep??""}" style="width:4.5em" aria-label="Hours slept last night"><span>Hours slept last night</span></label>
+        <div class="item sleep-hm" style="grid-template-columns:auto 1fr"><span class="sleep-in">${(()=>{ const p=sleepParts(day.sleep); return `<input type="number" inputmode="numeric" id="sleepH" step="1" min="0" max="16" value="${p.h}" aria-label="Hours slept last night"><i>h</i><input type="number" inputmode="numeric" id="sleepM" step="5" min="0" max="59" value="${p.m}" aria-label="Minutes"><i>min</i>`; })()}</span><span>Slept last night</span></div>
       </div>${phoneSleep?safeMod("PhoneSleep",()=>phoneSleep.note(day)):""}${hcBody && !(phoneSleep && PhoneSleep.isEstimated(day))?safeMod("HealthConnectBody",()=>hcBody.sleepNote(day)):""}`;
   return `
   ${ddGlance(d)}
@@ -68082,7 +68091,7 @@ main.addEventListener("click",e=>{
   else if(a==="hcperm"){ if(!hcSync) return; hcSync.requestAccess().then(ok=>{ render(); if(ok) hcSync.syncNow({reason:"manual"}).then(()=>render()); else toast("Hydration access not granted"); }); }
   else if(a==="hcsettings"){ if(hcSync) hcSync.openSettings(); }
   else if(a==="hcstepssync"){ if(!hcSteps) return; el.disabled=true; hcSteps.syncNow({reason:"manual"}).then(r=>{ render(); toast(r.error ? `Health Connect: ${r.error}` : r.today!=null ? `Steps today: ${r.today.toLocaleString("en-US")}${r.changed?"":" (no change)"}` : `Health Connect: no step data for today yet`); }); }
-  else if(a==="pson"){ if(!phoneSleep) return; phoneSleep.turnOn().then(r=>{ render(); if(r.granted) phoneSleep.syncNow().then(x=>{ render(); toast(x&&x.today!=null?`Sleep estimated from phone use: ${x.today} h`:"On. Last night fills in once the phone has a clear night without use."); }); else toast("Find Mizan in the list, allow it, then come back"); }); }
+  else if(a==="pson"){ if(!phoneSleep) return; phoneSleep.turnOn().then(r=>{ render(); if(r.granted) phoneSleep.syncNow().then(x=>{ render(); toast(x&&x.today!=null?`Sleep estimated from phone use: ${fmtSleep(x.today)}`:"On. Last night fills in once the phone has a clear night without use."); }); else toast("Find Mizan in the list, allow it, then come back"); }); }
   else if(a==="psoff"){ if(phoneSleep){ phoneSleep.turnOff(); render(); toast("Sleep estimate off"); } }
   else if(a==="psaccess"){ if(phoneSleep) phoneSleep.turnOn().then(()=>render()); }
   else if(a==="pssync"){ if(phoneSleep) phoneSleep.syncNow().then(x=>{ render(); if(x&&x.today==null) toast("No clear night found yet"); }); }
@@ -68115,7 +68124,7 @@ main.addEventListener("change",e=>{
     if(k==="restSec"||k==="restCompound"){ const p=clone(S.docs.prefs.main); p.restSec=v; put("prefs","main",p); }
     if(k!=="restSec" && window.WorkoutLogger&&WorkoutLogger.setSettings){ WorkoutLogger.setSettings({[k]:v}); const own=WorkoutLogger.restOwn?WorkoutLogger.restOwn().count:0; if(own) toast(`Saved. ${own} exercise${own>1?"s keep their":" keeps its"} own time: tap "Use for every exercise" to change ${own>1?"them":"it"} too`); }
     el.value=Math.floor(v/60)+":"+String(v%60).padStart(2,"0"); return; }
-  if(el.id==="sleepH"){ const day=getDay(d); const v=parseFloat(el.value); if(isFinite(v)&&v>=0&&v<=16) day.sleep=v; else delete day.sleep; if(hcBody||phoneSleep){ const wasHc=!!(day.sleepSrc&&(day.sleepSrc.source==="health-connect"||day.sleepSrc.source==="phone-estimate")); if(day.sleep!=null) day.sleepSrc={source:"manual"}; else if(wasHc||(day.sleepSrc&&day.sleepSrc.cleared)) day.sleepSrc={source:"manual",cleared:true}; else delete day.sleepSrc; } saveDay(day,{quiet:true}); renderPending=true; return; }
+  if(el.id==="sleepH"||el.id==="sleepM"){ const day=getDay(d); const hEl=document.getElementById("sleepH"), mEl=document.getElementById("sleepM"); const hs=hEl?hEl.value.trim():"", ms=mEl?mEl.value.trim():""; const hv=parseFloat(hs||"0"), mv=parseFloat(ms||"0"); const tot=Math.round(hv*60+mv); if((hs||ms)&&isFinite(tot)&&tot>=0&&tot<=16*60&&mv>=0) day.sleep=Math.round(tot/60*100)/100; else delete day.sleep; if(hcBody||phoneSleep){ const wasHc=!!(day.sleepSrc&&(day.sleepSrc.source==="health-connect"||day.sleepSrc.source==="phone-estimate")); if(day.sleep!=null) day.sleepSrc={source:"manual"}; else if(wasHc||(day.sleepSrc&&day.sleepSrc.cleared)) day.sleepSrc={source:"manual",cleared:true}; else delete day.sleepSrc; } saveDay(day,{quiet:true}); renderPending=true; return; }
   if(el.id==="restSoundFile" && el.files && el.files[0]){ if(!window.GymSounds||!GymSounds.setCustom) return; GymSounds.prime(); GymSounds.setCustom(el.files[0]).then(info=>{ if(window.WorkoutLogger&&WorkoutLogger.setSettings) WorkoutLogger.setSettings({restSound:"custom"}); GymSounds.play("custom"); toast("Rest will end with "+info.name); render(); }, err=>toast(err.message||"That sound could not be added")); el.value=""; return; }
     if(el.id==="waterhFile" && el.files && el.files[0]){ const fr=new FileReader(); fr.onload=()=>applyWaterHText(String(fr.result)); fr.readAsText(el.files[0]); return; }
   if(el.dataset.act==="eat"){ const day=getDay(d); const it=day.food.find(i=>i.id===el.dataset.id); if(it) it.eaten=el.checked; flash("food"); saveDay(day); if(el.checked && window.FitMotion){ const c=main.querySelector(`[data-act="eat"][data-id="${el.dataset.id}"]`); if(c) FitMotion.pop(c); } }

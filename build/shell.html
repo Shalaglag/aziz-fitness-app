@@ -465,6 +465,7 @@ input[type=number]{width:5.2em}
 .item .mac{font-family:var(--mono);font-size:.8rem;color:var(--muted);text-align:right;white-space:nowrap}
 .item.planned .nm b{font-weight:500;color:var(--muted)}
 .x{border:0;background:none;color:var(--muted);cursor:pointer;font-size:1.1rem;padding:2px 6px}
+.sleep-in{display:inline-flex;align-items:center;gap:5px}.sleep-in input{width:3.4em;text-align:center}.sleep-in i{font-style:normal;color:var(--muted);font-size:.85rem;margin-right:4px}
 /* Small text buttons keep their look but take a thumb-sized tap area. */
 .x,.unitbtn{position:relative}.x::after,.unitbtn::after{content:"";position:absolute;inset:-9px -7px}
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--good)}
@@ -1317,7 +1318,7 @@ try{
     const plugin=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.HealthConnect)||null;
     if(plugin && typeof plugin.readSleep==="function"){
       hcBody=HealthConnectBody.create({plugin, getDay, getWeight:d=>S.docs.weights[d], put, storage:window.localStorage, onChange:()=>{ renderPending=true; }});
-      const hcbAuto=()=>{ hcBody.autoSync().then(r=>{ if(r && r.changed){ render(); const bits=[r.weightToday!=null?`${r.weightToday} kg`:"", r.sleepToday!=null?`${r.sleepToday} h sleep`:""].filter(Boolean); if(bits.length) toast(`From Samsung Health: ${bits.join(", ")}`); } else if(renderPending){ renderPending=false; render(); } }).catch(()=>{}); };
+      const hcbAuto=()=>{ hcBody.autoSync().then(r=>{ if(r && r.changed){ render(); const bits=[r.weightToday!=null?`${r.weightToday} kg`:"", r.sleepToday!=null?`${fmtSleep(r.sleepToday)} sleep`:""].filter(Boolean); if(bits.length) toast(`From Samsung Health: ${bits.join(", ")}`); } else if(renderPending){ renderPending=false; render(); } }).catch(()=>{}); };
       document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") hcbAuto(); });
       window.addEventListener("pageshow",hcbAuto);
       setTimeout(hcbAuto, 2600);
@@ -1331,7 +1332,7 @@ try{
     const plugin=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.PhoneSleep)||null;
     if(plugin && typeof plugin.screenEvents==="function"){
       phoneSleep=PhoneSleep.create({plugin, getDay, put, storage:window.localStorage, onChange:()=>{ renderPending=true; }});
-      const psAuto=()=>{ phoneSleep.autoSync().then(r=>{ if(r && r.changed){ render(); if(r.today!=null) toast(`Sleep estimated from phone use: ${r.today} h`); } else if(renderPending){ renderPending=false; render(); } }).catch(()=>{}); };
+      const psAuto=()=>{ phoneSleep.autoSync().then(r=>{ if(r && r.changed){ render(); if(r.today!=null) toast(`Sleep estimated from phone use: ${fmtSleep(r.today)}`); } else if(renderPending){ renderPending=false; render(); } }).catch(()=>{}); };
       document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") psAuto(); });
       window.addEventListener("pageshow",psAuto);
       setTimeout(psAuto, 3400);   // after the Health Connect read, so a recorded night is already there
@@ -1413,6 +1414,9 @@ function tabMotion(from,to){
 // Today's numbers for the home screen widget (HomeWidgetBridge sends them only when they change).
 function hwPush(){ const day=getDay(TODAY), e=sum((day.food||[]).filter(i=>i.eaten)), G=foodGoals(TODAY), s=sessionFor(TODAY);
   HomeWidgetBridge.push({date:TODAY, kcalEaten:e.kcal, kcalTarget:G.kcal, protein:e.p, proteinGoal:G.pMin, waterMl:totalWater(day), waterGoalMl:s && s.session!=="Rest" && dayType(TODAY)!=="friday" ? 3500 : 3000}); }
+// Sleep is stored as hours (6.33) and shown as hours and minutes (6 h 20 m).
+function sleepParts(h){ if(h==null||h===""||!isFinite(+h)) return {h:"",m:""}; const t=Math.round(+h*60); return {h:Math.floor(t/60), m:t%60}; }
+function fmtSleep(h){ const p=sleepParts(h); return p.h===""?"":p.m?`${p.h} h ${p.m} m`:`${p.h} h`; }
 function render(){
   renderPending=false;
   applyTargets();
@@ -1769,7 +1773,7 @@ function vToday(){
   const checklist = `<div class="items">
         ${window.SuppDrinks?"":SUPPS.map(([k,l])=>`<label class="item" style="grid-template-columns:auto 1fr"><input type="checkbox" data-act="supp" data-k="${k}" ${day.supps[k]?"checked":""}><span>${l}</span></label>`).join("")}
         ${training?`<label class="item" style="grid-template-columns:auto 1fr"><input type="checkbox" data-act="tread" ${day.treadmill?"checked":""}><span>30 min treadmill after lifting</span></label>`:""}
-        <label class="item" style="grid-template-columns:auto 1fr"><input type="number" id="sleepH" step="0.5" min="0" max="16" value="${day.sleep??""}" style="width:4.5em" aria-label="Hours slept last night"><span>Hours slept last night</span></label>
+        <div class="item sleep-hm" style="grid-template-columns:auto 1fr"><span class="sleep-in">${(()=>{ const p=sleepParts(day.sleep); return `<input type="number" inputmode="numeric" id="sleepH" step="1" min="0" max="16" value="${p.h}" aria-label="Hours slept last night"><i>h</i><input type="number" inputmode="numeric" id="sleepM" step="5" min="0" max="59" value="${p.m}" aria-label="Minutes"><i>min</i>`; })()}</span><span>Slept last night</span></div>
       </div>${phoneSleep?safeMod("PhoneSleep",()=>phoneSleep.note(day)):""}${hcBody && !(phoneSleep && PhoneSleep.isEstimated(day))?safeMod("HealthConnectBody",()=>hcBody.sleepNote(day)):""}`;
   return `
   ${ddGlance(d)}
@@ -2752,7 +2756,7 @@ main.addEventListener("click",e=>{
   else if(a==="hcperm"){ if(!hcSync) return; hcSync.requestAccess().then(ok=>{ render(); if(ok) hcSync.syncNow({reason:"manual"}).then(()=>render()); else toast("Hydration access not granted"); }); }
   else if(a==="hcsettings"){ if(hcSync) hcSync.openSettings(); }
   else if(a==="hcstepssync"){ if(!hcSteps) return; el.disabled=true; hcSteps.syncNow({reason:"manual"}).then(r=>{ render(); toast(r.error ? `Health Connect: ${r.error}` : r.today!=null ? `Steps today: ${r.today.toLocaleString("en-US")}${r.changed?"":" (no change)"}` : `Health Connect: no step data for today yet`); }); }
-  else if(a==="pson"){ if(!phoneSleep) return; phoneSleep.turnOn().then(r=>{ render(); if(r.granted) phoneSleep.syncNow().then(x=>{ render(); toast(x&&x.today!=null?`Sleep estimated from phone use: ${x.today} h`:"On. Last night fills in once the phone has a clear night without use."); }); else toast("Find Mizan in the list, allow it, then come back"); }); }
+  else if(a==="pson"){ if(!phoneSleep) return; phoneSleep.turnOn().then(r=>{ render(); if(r.granted) phoneSleep.syncNow().then(x=>{ render(); toast(x&&x.today!=null?`Sleep estimated from phone use: ${fmtSleep(x.today)}`:"On. Last night fills in once the phone has a clear night without use."); }); else toast("Find Mizan in the list, allow it, then come back"); }); }
   else if(a==="psoff"){ if(phoneSleep){ phoneSleep.turnOff(); render(); toast("Sleep estimate off"); } }
   else if(a==="psaccess"){ if(phoneSleep) phoneSleep.turnOn().then(()=>render()); }
   else if(a==="pssync"){ if(phoneSleep) phoneSleep.syncNow().then(x=>{ render(); if(x&&x.today==null) toast("No clear night found yet"); }); }
@@ -2785,7 +2789,7 @@ main.addEventListener("change",e=>{
     if(k==="restSec"||k==="restCompound"){ const p=clone(S.docs.prefs.main); p.restSec=v; put("prefs","main",p); }
     if(k!=="restSec" && window.WorkoutLogger&&WorkoutLogger.setSettings){ WorkoutLogger.setSettings({[k]:v}); const own=WorkoutLogger.restOwn?WorkoutLogger.restOwn().count:0; if(own) toast(`Saved. ${own} exercise${own>1?"s keep their":" keeps its"} own time: tap "Use for every exercise" to change ${own>1?"them":"it"} too`); }
     el.value=Math.floor(v/60)+":"+String(v%60).padStart(2,"0"); return; }
-  if(el.id==="sleepH"){ const day=getDay(d); const v=parseFloat(el.value); if(isFinite(v)&&v>=0&&v<=16) day.sleep=v; else delete day.sleep; if(hcBody||phoneSleep){ const wasHc=!!(day.sleepSrc&&(day.sleepSrc.source==="health-connect"||day.sleepSrc.source==="phone-estimate")); if(day.sleep!=null) day.sleepSrc={source:"manual"}; else if(wasHc||(day.sleepSrc&&day.sleepSrc.cleared)) day.sleepSrc={source:"manual",cleared:true}; else delete day.sleepSrc; } saveDay(day,{quiet:true}); renderPending=true; return; }
+  if(el.id==="sleepH"||el.id==="sleepM"){ const day=getDay(d); const hEl=document.getElementById("sleepH"), mEl=document.getElementById("sleepM"); const hs=hEl?hEl.value.trim():"", ms=mEl?mEl.value.trim():""; const hv=parseFloat(hs||"0"), mv=parseFloat(ms||"0"); const tot=Math.round(hv*60+mv); if((hs||ms)&&isFinite(tot)&&tot>=0&&tot<=16*60&&mv>=0) day.sleep=Math.round(tot/60*100)/100; else delete day.sleep; if(hcBody||phoneSleep){ const wasHc=!!(day.sleepSrc&&(day.sleepSrc.source==="health-connect"||day.sleepSrc.source==="phone-estimate")); if(day.sleep!=null) day.sleepSrc={source:"manual"}; else if(wasHc||(day.sleepSrc&&day.sleepSrc.cleared)) day.sleepSrc={source:"manual",cleared:true}; else delete day.sleepSrc; } saveDay(day,{quiet:true}); renderPending=true; return; }
   if(el.id==="restSoundFile" && el.files && el.files[0]){ if(!window.GymSounds||!GymSounds.setCustom) return; GymSounds.prime(); GymSounds.setCustom(el.files[0]).then(info=>{ if(window.WorkoutLogger&&WorkoutLogger.setSettings) WorkoutLogger.setSettings({restSound:"custom"}); GymSounds.play("custom"); toast("Rest will end with "+info.name); render(); }, err=>toast(err.message||"That sound could not be added")); el.value=""; return; }
     if(el.id==="waterhFile" && el.files && el.files[0]){ const fr=new FileReader(); fr.onload=()=>applyWaterHText(String(fr.result)); fr.readAsText(el.files[0]); return; }
   if(el.dataset.act==="eat"){ const day=getDay(d); const it=day.food.find(i=>i.id===el.dataset.id); if(it) it.eaten=el.checked; flash("food"); saveDay(day); if(el.checked && window.FitMotion){ const c=main.querySelector(`[data-act="eat"][data-id="${el.dataset.id}"]`); if(c) FitMotion.pop(c); } }

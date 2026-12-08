@@ -34,6 +34,8 @@
  *   gotrain, gofood, water (data-ml), dd-focus (data-target = element id: wkg, waterCard, sleepH), caldate (data-d), calmonth (data-ym)
  */
 const DailyDashboard = (() => {
+  // Sleep as hours and minutes (6.33 → "6 h 20 m"), the way the Today box shows it.
+  const hm = h => { const t = Math.round(h * 60), H = Math.floor(t / 60), M = t % 60; return M ? `${H} h ${M} m` : `${H} h`; };
   const DAY = 864e5;
   const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -261,7 +263,7 @@ const DailyDashboard = (() => {
 
     // Workout row, with sleep / readiness underneath.
     const wl = workoutLine(w);
-    const rec = [r.sleep != null ? "slept " + r.sleep + " h" : "", r.ready ? "ready " + r.ready.score + "/100" : "", r.effort ? `last effort ${r.effort.n}/10` : "", r.deload ? "lighter week" : ""].filter(Boolean).join(" · ");
+    const rec = [r.sleep != null ? "slept " + hm(r.sleep) : "", r.ready ? "ready " + r.ready.score + "/100" : "", r.effort ? `last effort ${r.effort.n}/10` : "", r.deload ? "lighter week" : ""].filter(Boolean).join(" · ");
     const wbtn = wl.btn ? `<span class="dd-go${w.status === "done" ? " done" : ""}">${wl.btn}</span>` : "";
     const workout = `<button type="button" class="dd-wk${w.status === "unset" ? " warn" : ""}" data-act="gotrain"><span class="dd-wt"><span class="dd-wn">${esc(wl.title)}</span><span class="dd-sub">${esc(wl.sub)}${rec ? "<br>" + esc(rec) : ""}</span></span>${wbtn}</button>`;
     const flags = r.flags.length ? `<p class="dd-flags">${r.flags.map(esc).join(" · ")}</p>` : "";
@@ -279,7 +281,7 @@ const DailyDashboard = (() => {
     steps.push({ key: "weigh", hour: 6, label: "Morning", state: wi.kg != null ? "done" : past ? "miss" : "todo",
       title: wi.kg != null ? `Weighed in · ${wi.kg.toFixed(1)} kg` : "Weigh-in",
       meta: [wi.kg != null ? (wi.delta != null ? (wi.delta > 0 ? "↑ " : wi.delta < 0 ? "↓ " : "± ") + Math.abs(wi.delta).toFixed(1) + " vs last" : "first weigh-in") : past ? "Not logged" : "Not logged yet",
-        g.recovery.sleep != null ? "slept " + g.recovery.sleep + " h" : ""].filter(Boolean).join(" · "),
+        g.recovery.sleep != null ? "slept " + hm(g.recovery.sleep) : ""].filter(Boolean).join(" · "),
       act: { act: "gotab", tab: "today" } });
     // Meals
     g.meals.slots.forEach(s => {
