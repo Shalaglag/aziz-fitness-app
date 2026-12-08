@@ -21,6 +21,8 @@ const WINDOWS = [7, 14, 30, 90];
 const r1 = v => Math.round(+v * 10) / 10;
 const r2 = v => Math.round(+v * 100) / 100;
 const r50 = v => Math.round(+v / 50) * 50;
+/** Hours as "6 h 20 m": Aziz reads sleep in hours and minutes, not decimals. */
+export const hm = h => { if (h == null || !Number.isFinite(+h)) return null; const m = Math.round(+h * 60); return Math.floor(m / 60) + " h " + (m % 60) + " m"; };
 const num = v => typeof v === "number" && Number.isFinite(v) ? v : (typeof v === "string" && v !== "" && Number.isFinite(+v) ? +v : null);
 const mean = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
 const addDays = (iso, n) => new Date(Date.parse(iso + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
@@ -326,7 +328,7 @@ export function activityTools(h) {
       const x = A[d] || {}, day = D[d] || {}, wt = W[d];
       const sleepTyped = num(day.sleep), sleepSrc = day.sleepSrc && day.sleepSrc.source;
       const o = { date: d,
-        sleep_hours: sleepTyped != null ? sleepTyped : num(x.sleepH), sleep_source: sleepTyped != null ? (sleepSrc === "health-connect" ? "health-connect" : sleepSrc === "phone-estimate" ? "estimate from phone use (not measured)" : "typed in Mizan") : num(x.sleepH) != null ? "health-connect" : undefined,
+        sleep_hours: sleepTyped != null ? sleepTyped : num(x.sleepH), sleep: hm(sleepTyped != null ? sleepTyped : num(x.sleepH)), sleep_source: sleepTyped != null ? (sleepSrc === "health-connect" ? "health-connect" : sleepSrc === "phone-estimate" ? "estimate from phone use (not measured)" : "typed in Mizan") : num(x.sleepH) != null ? "health-connect" : undefined,
         resting_heart_rate: num(x.restHr) != null ? Math.round(x.restHr) : null,
         heart_rate: num(x.hrAvg) != null ? { average: Math.round(x.hrAvg), lowest: num(x.hrMin), highest: num(x.hrMax) } : null,
         // a typed weigh-in always wins; a Health Connect weight is only shown when the day has none
@@ -340,7 +342,7 @@ export function activityTools(h) {
     const kgRows = rows.filter(r => r.weight_kg != null).map(r => ({ date: r.date, kg: r.weight_kg }));
     const roll = rolling7(kgRows), lastFat = rows.filter(r => r.body_fat_percent != null).pop(), ans = (prefs.goalSetup && prefs.goalSetup.answers) || {};
     return { from: w.from, to: w.to, days: rows,
-      summary: { average_sleep_hours: col("sleep_hours").length ? r1(mean(col("sleep_hours"))) : null, nights_with_sleep: col("sleep_hours").length,
+      summary: { average_sleep_hours: col("sleep_hours").length ? r2(mean(col("sleep_hours"))) : null, average_sleep: col("sleep_hours").length ? hm(mean(col("sleep_hours"))) : null, nights_with_sleep: col("sleep_hours").length,
         average_resting_heart_rate: col("resting_heart_rate").length ? Math.round(mean(col("resting_heart_rate"))) : null,
         average_heart_rate: rows.filter(r => r.heart_rate).length ? Math.round(mean(rows.filter(r => r.heart_rate).map(r => r.heart_rate.average))) : null,
         weight_7_day_average_kg: roll.length ? roll[roll.length - 1].avg7 : null, weigh_ins: kgRows.length,
@@ -375,7 +377,7 @@ export function activityTools(h) {
   return [
     { name: "get_activity", title: "Daily activity", description: "Day-by-day activity from the phone and watch (Samsung Health through Health Connect): steps, distance, active and total calories burned, exercise sessions and minutes, plus Mizan workouts and cardio. Give days (7, 14, 30, 90) or a from/to range of up to 92 days. Calories burned are device estimates.", inputSchema: S({ days, from: str("YYYY-MM-DD"), to: str("YYYY-MM-DD") }), run: getActivity },
     { name: "get_activity_summary", title: "Activity averages and trends", description: "Averages, totals and trends for the last 7, 14, 30 or 90 days: steps, distance, calories burned, exercise minutes, training days versus rest days, weekly breakdown, change against the period before. Use this for questions like 'how many steps did I average'.", inputSchema: S({ days }), run: getActivitySummary },
-    { name: "get_health_metrics", title: "Sleep, heart rate, weight and body composition", description: "Sleep hours, resting and average heart rate, body weight (typed weigh-ins first) and body fat percentage per day, with averages. Only what the user allowed on their phone; missing values are null.", inputSchema: S({ days, from: str("YYYY-MM-DD"), to: str("YYYY-MM-DD") }), run: getHealthMetrics },
+    { name: "get_health_metrics", title: "Sleep, heart rate, weight and body composition", description: "Sleep (say it in hours and minutes, the 'sleep' text, not decimals), resting and average heart rate, body weight (typed weigh-ins first) and body fat percentage per day, with averages. Only what the user allowed on their phone; missing values are null.", inputSchema: S({ days, from: str("YYYY-MM-DD"), to: str("YYYY-MM-DD") }), run: getHealthMetrics },
     { name: "get_energy_balance", title: "Maintenance calories and energy balance", description: "Works out BMR (Mifflin-St Jeor), maintenance calories (TDEE) from actual food intake and the weight trend when there is enough data (otherwise from BMR and activity), average intake, deficit or surplus, weekly weight trend, a recommended fat-loss calorie range with protein, carb and fat targets, whether the current target should change, a confidence level and what data is missing. This is also the adaptive calorie calculator: it uses the user's real history, not a formula alone, when there is enough of it. Use it for 'what is my maintenance', 'how much should I eat to lose fat', 'am I eating too much or too little', 'should my target change'. It only recommends: always explain the method and uncertainty it returns, and never call update_targets unless the user then asks for a specific change.", inputSchema: S({ days, target_loss_kg_per_week: { type: "number", description: "Optional: a weight-loss pace the user asks about (0.1 to 1.5 kg a week); the answer adds the calories for it." } }), run: getEnergyBalance },
   ];
 }

@@ -162,3 +162,8 @@ test("a day with only Health Connect's resting-energy total is not measured acti
   assert.equal(measured({ totalKcal: 2600, steps: 4000 }), true);
   assert.equal(measured({ totalKcal: 2600, activeKcal: 300 }), true);
 });
+
+test("sleep is worded in hours and minutes", async () => {
+  const { hm } = await import("../src/activity.js");
+  assert.equal(hm(6.33), "6 h 20 m"); assert.equal(hm(7), "7 h 0 m"); assert.equal(hm(null), null);
+});
