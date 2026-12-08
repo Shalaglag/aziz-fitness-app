@@ -138,6 +138,41 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.deepStrictEqual(errors, []);
       await page.close();
     });
+    await t.test("finishing a workout ticks Gatorade once; the Settings switch turns it off; the target stays 2,000", async () => {
+      // Aziz, Dec 8: "every time when I finish the workout, Gatorade should always tick it on".
+      const { page, errors } = await openApp(browser, PHONES[0], seed);
+      const gat = () => page.evaluate(() => { const rows = (S.docs.days[TODAY].food || []).filter(i => i.drink && i.drink.key === "gatorade"); return { n: rows.length, eaten: rows.filter(i => i.eaten).length, target: kcalTarget(TODAY) }; });
+      const finish = async () => {
+        await openTrain(page);
+        await page.evaluate(async () => {
+          const b = document.createElement("button"); b.dataset.a = "startTpl"; b.dataset.id = "push-a"; document.getElementById("lbHost").appendChild(b); b.click(); b.remove(); await new Promise(r => setTimeout(r, 300));
+          document.querySelectorAll(".lb-live-body .lb-setrow:not(.head)").forEach(r => [["w", "60"], ["r", "10"]].forEach(([k, v]) => { const i = r.querySelector(`input[data-k="${k}"]`); if (i) { i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); } }));
+          for (const c of [...document.querySelectorAll(".lb-live-body .lb-chk")]) { const x = document.querySelector(`.lb-chk[data-ei="${c.dataset.ei}"][data-si="${c.dataset.si}"]`); if (x && x.getAttribute("aria-pressed") !== "true") x.click(); }
+          document.querySelector('[data-a="finish"]').click(); await new Promise(r => setTimeout(r, 200));
+          const keep = document.querySelector('[data-a="finishSave"][data-upd="0"]'); if (keep) keep.click(); await new Promise(r => setTimeout(r, 300));
+          document.querySelectorAll('[data-a="closeSheet"]').forEach(b => b.click());
+        });
+      };
+      // Someone who never ticked Gatorade: nothing is counted for them.
+      assert.strictEqual(await page.evaluate(() => afWorkoutOn()), false, "off for someone who never used Gatorade");
+      await finish();
+      assert.strictEqual((await gat()).eaten, 0);
+      // Switch it on in Settings > Workout, finish again: ticked once.
+      await go(page, "settings");
+      await page.click('[data-act="afworkout"]');
+      await page.waitForTimeout(100);
+      assert.strictEqual(await page.evaluate(() => S.docs.prefs.main.autoFoodsAfterWorkout), true);
+      await finish();
+      let g = await gat();
+      assert.deepStrictEqual([g.n, g.eaten, g.target], [1, 1, 2000]);
+      // Untick it, finish again the same day: it stays unticked and there is still one row.
+      await page.evaluate(() => { const d = getDay(TODAY); d.food.find(i => i.drink && i.drink.key === "gatorade").eaten = false; saveDay(d); });
+      await finish();
+      g = await gat();
+      assert.deepStrictEqual([g.n, g.eaten], [1, 0]);
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
     await t.test("calorie target and eaten totals", async () => {
       const { page, errors } = await openApp(browser, PHONES[0], seed);
       const r = await page.evaluate(() => {

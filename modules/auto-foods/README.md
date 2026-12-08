@@ -13,6 +13,9 @@ Idea 24 from the app-ideas list (MacroFactor-style scheduled foods). Adonis ever
 - **Drinks go through SuppDrinks.** A rule with `drink:"gatorade"` plans through `SuppDrinks.planDrink`, so the row carries the drink tag, counts as fluid once confirmed, and respects the label-first rule (an unlabelled drink is left for the Drinks card to ask about).
 - **Supplements stay in SuppDrinks.** The card says so; this module never writes `supps` or `suppLog`.
 
+## Tick after a workout (Dec 8 2026)
+`afterWorkout(day, prefs, {uid, planDrink, now, on})` confirms the Gatorade rule's row when a workout is finished (adds the row first if the day has none). Once per day via `days/{date}.autoTicked = {ruleId: true}`, so unticking it sticks. Nothing happens when the row was already ticked, was removed that day, or the rule is off or deleted. `afterWorkoutOn(prefs, days)` reads `prefs/main.autoFoodsAfterWorkout` (true/false); unset, it is on only for someone who has ticked Gatorade before. Switch: Settings > Workout.
+
 ## Data
 - `prefs/main.autoFoods = {id: {id, name, slot, kcal, p, c, f, est, when, drink, off, created}}`, `when` one of `daily | training | rest | saturday | friday`. `prefs/main.autoFoodsSeeded = true` once the two defaults were written, so deleting them all doesn't bring them back.
 - `days/{date}.auto` as above; auto rows carry `auto: ruleId`.

@@ -7451,6 +7451,57 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MusicContr
     return { day: out, added, changed };
   }
 
+  /* Tick after a workout (Aziz, Dec 8 2026: "every time when I finish the workout, Gatorade should
+   * always tick it on"). The workout drink rule (drink:"gatorade") is confirmed on the workout's day.
+   *   prefs/main.autoFoodsAfterWorkout: true | false. Not set: on only for someone who has ticked
+   *     that drink themselves before, so nobody who never uses it starts getting it counted.
+   *   days/{date}.autoTicked = { [ruleId]: true }: done once per day, so unticking it sticks and a
+   *     second workout the same day does not count a second bottle.
+   * Left alone: rule off or deleted, row removed that day (skipped), row already ticked by hand. */
+  const WORKOUT_DRINK = 'gatorade';
+  function workoutRule(prefs) { return list(rules(prefs)).find(r => r.drink === WORKOUT_DRINK || r.id === WORKOUT_DRINK) || null; }
+  // days: map or array of day docs. Has this person ever ticked the workout drink?
+  function usesWorkoutDrink(prefs, days) {
+    const rule = workoutRule(prefs) || { drink: WORKOUT_DRINK, name: '' };
+    return Object.values(days || {}).some(d => d && (d.food || []).some(r => r && r.eaten && matches(rule, r)));
+  }
+  function afterWorkoutOn(prefs, days) {
+    const v = prefs && prefs.autoFoodsAfterWorkout;
+    if (v === true || v === false) return v && !!workoutRule(prefs);
+    return !!workoutRule(prefs) && usesWorkoutDrink(prefs, days);
+  }
+  // opts: { uid, planDrink, now (Date), on (bool, from afterWorkoutOn) }
+  // Returns { day, ticked: name | null, changed }. Never mutates its input.
+  function afterWorkout(day, prefs, opts) {
+    opts = opts || {};
+    const rule = workoutRule(prefs);
+    const out = Object.assign({ food: [] }, clone(day || {}));
+    out.food = out.food || [];
+    const none = { day: out, ticked: null, changed: false };
+    if (!opts.on || !rule || rule.off) return none;
+    if ((out.autoTicked || {})[rule.id] || (out.auto || {})[rule.id] === 'skipped') return none;
+    let row = out.food.find(r => matches(rule, r));
+    let ticked = null;
+    if (!row) {
+      if (rule.drink && opts.planDrink) {
+        const r = opts.planDrink(out, rule.drink);
+        if (r && r.day && r.day.food && r.day.food.length > out.food.length) { out.food = r.day.food; row = out.food[out.food.length - 1]; }
+        else if (r && r.error) return none; // needs a label first
+      }
+      if (!row) {
+        row = { id: (opts.uid || rid)(), name: rule.name, slot: rule.slot, kcal: rule.kcal, p: rule.p, c: rule.c, f: rule.f, eaten: false };
+        if (rule.est) row.est = true;
+        if (rule.drink) row.drink = { key: rule.drink, ml: 0 };
+        out.food.push(row);
+      }
+      row.auto = rule.id;
+      out.auto = Object.assign({}, out.auto, { [rule.id]: 'added' });
+    }
+    if (!row.eaten) { row.eaten = true; row.at = (opts.now || new Date()).toISOString(); ticked = String(row.name || rule.name); }
+    out.autoTicked = Object.assign({}, out.autoTicked, { [rule.id]: true });
+    return { day: out, ticked, changed: true };
+  }
+
   // A removed auto row counts as skipped for that day; an auto row added back clears it.
   function onRemove(day, item) {
     if (!item || !item.auto) return day;
@@ -7564,7 +7615,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MusicContr
     return Object.values(out);
   }
 
-  return { WHEN, SLOTS, defaults, seed, rules, list, due, fromFood, plan, onRemove, onRestore, upsert, remove, toggle, status, html, readForm, apply, adherence, slug };
+  return { WHEN, SLOTS, defaults, seed, rules, list, due, fromFood, plan, onRemove, onRestore, upsert, remove, toggle, status, html, readForm, apply, adherence, slug, workoutRule, usesWorkoutDrink, afterWorkoutOn, afterWorkout };
 });
 </script>
 <script>
@@ -67927,6 +67978,7 @@ function vSettings(){
     ${row("Train screen", full?"Templates, Start workout, history":"Today's plan with set rows", seg("tmode",[["full","Full logger"],["quick","Quick log"]],view.trainMode).replace(/data-k=/g,'data-m='))}
     ${lb?row("Live workout view","List is the Strong-style table; Gym is one set at a time with big buttons",seg("lbset",[["list","List"],["gym","Gym"]],lb.gym?"gym":"list",'data-s="gym"')):""}
     ${lb?row("Keep the screen on","During a workout",sw("lbtog",lb.wake,"Keep the screen on during a workout",'data-s="wake"')):""}
+    ${(()=>{ const r=window.AutoFoods&&AutoFoods.workoutRule?AutoFoods.workoutRule(m):null; if(!r) return ""; const nm=esc(String(r.name).split(" (")[0]); return row(`Tick ${nm} when I finish a workout`,`Counts it in Food for that day, once. Untick it there if you didn't drink it`,sw("afworkout",afWorkoutOn(),`Tick ${nm} when I finish a workout`)); })()}
   </div></div>`},
     {id:"rest", t:"Rest timer and sounds", sub:"Times, look, sounds, vibration", kw:"bell ding beep buzz countdown", ic:'<circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2M9 2h6"></path>', html:()=>`
   <div class="card"><h3>Rest timer and sounds</h3><div class="set-list">
@@ -68055,6 +68107,16 @@ function autoFoodsTick(){
   put("days",d,r.day,{quiet:true});
   if(r.added.length) toast("Planned for "+(d===TODAY?"today":fmt(d))+": "+r.added.map(n=>n.split(" (")[0]).join(", ")+". Tick when eaten, or remove to skip.");
 }
+/* Finishing a workout ticks the workout drink (Gatorade) on that day, once. Returns the row's name when it ticked one. */
+function afWorkoutOn(){ return !!window.AutoFoods && !!AutoFoods.afterWorkoutOn && AutoFoods.afterWorkoutOn(S.docs.prefs.main||{}, S.docs.days); }
+function afAfterWorkout(d){
+  if(!window.AutoFoods || !AutoFoods.afterWorkout) return null;
+  const prefs=S.docs.prefs.main||{};
+  const r=AutoFoods.afterWorkout(getDay(d), prefs, {uid, planDrink:afPlanDrink, on:afWorkoutOn()});
+  if(!r.changed) return null;
+  put("days",d,r.day,{quiet:true});
+  return r.ticked;
+}
 function addFood(item){ return addFoodGuarded({id:uid(),eaten:false,...item}); }
 
 main.addEventListener("change",e=>{ if(window.HealthMarkers && e.target && e.target.dataset && e.target.dataset.hmSel){ try{ HealthMarkers.onPresetChange(e.target); }catch(err){} } });
@@ -68182,6 +68244,7 @@ main.addEventListener("click",e=>{
   if(a==="musictog"){ MusicControl.setSettings({on:!MusicControl.settings().on}); render(); return; }
   if(a==="musicmeta"){ MusicControl.enableMeta(!MusicControl.settings().meta).then(()=>render()); render(); return; }
   if(a==="musiclook"){ MusicControl.setSettings({look:el.dataset.k}); render(); return; }
+  if(a==="afworkout"){ const p=clone(S.docs.prefs.main)||{}; p.autoFoodsAfterWorkout=!afWorkoutOn(); put("prefs","main",p); return; }
   if(a==="restauto"){ const p=clone(S.docs.prefs.main); p.restAuto=!(p.restAuto!==false); put("prefs","main",p); return; }
   if(a==="lbset"){ if(!window.WorkoutLogger||!WorkoutLogger.setSettings) return; const k=el.dataset.s, v=el.dataset.k; WorkoutLogger.setSettings(k==="gym" ? {gym:v==="gym"} : k==="unit" ? {unit:v} : {[k]:+v}); if(k==="restCompound"){ const p=clone(S.docs.prefs.main); p.restSec=+v; put("prefs","main",p); } else render(); return; }
   if(a==="restown"){ if(!window.WorkoutLogger||!WorkoutLogger.restOwn) return; const n=WorkoutLogger.restOwn().count; if(!n) return; if(!window.confirm(`${n} exercise${n>1?"s":""} will stop using ${n>1?"their":"its"} own rest time and follow the two times in Settings. Your workouts, weights and history stay as they are.`)) return; WorkoutLogger.restUseSettings(); toast(`${n} exercise${n>1?"s now follow":" now follows"} the Settings times`); render(); return; }
@@ -68561,7 +68624,8 @@ function syncLogger(){
         put("workouts", rec.date, w, {quiet:true});
         if(rec.treadmill){ const day=getDay(rec.date); day.treadmill=true; put("days", rec.date, day, {quiet:true}); }
         try{ const got=window.Cardio ? Cardio.fromLogger(workout) : []; if(got.length){ const cd=got[0].date, before=S.docs.cardio[cd]; const doc=Cardio.mergeLogger(before, got, cd); put("cardio", cd, doc, {quiet:true}); put("days", cd, Cardio.treadmillFlag(getDay(cd), doc, before), {quiet:true}); } }catch(e){}
-        view.date=rec.date; render(); toast("Workout saved. Rate how hard it was below.");
+        let drank=""; try{ drank=afAfterWorkout(rec.date)||""; }catch(e){ console.error("[auto foods]", e); }
+        view.date=rec.date; render(); toast("Workout saved. "+(drank?drank.split(" (")[0]+" ticked for you. ":"")+"Rate how hard it was below.");
       }
     })).then(()=>{ if(view.tab==="settings") render(); }, ()=>{});
   }catch(e){ lbMounted=false; host.innerHTML='<div class="card"><p>The full logger could not start. Use Quick log for now.</p></div>'; }
