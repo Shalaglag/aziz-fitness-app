@@ -109,6 +109,13 @@
          (so no background-location permission is needed). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- WaterH bottle over Bluetooth LE (modules/bottle-ble): opt-in, asked only when the person taps Connect the bottle.
+         Used to reach the bottle, never to work out where the phone is. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <!-- Health Connect: read WaterH / other apps' water intake. Read only, nothing else. -->
     <!-- Sleep estimated from phone use (modules/phone-sleep): screen on/off and unlock times only. A special access the
