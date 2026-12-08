@@ -154,3 +154,11 @@ test("the recommendation never goes under the configured minimum, and a flat tre
   const week = energyBalance({ today: TODAY, days: 7, weights, food: foodDays, steps, activity: {}, workoutDates: [], targets: { kcal: 2000 }, floor: 1800, person: { sex: "male", age: 30, heightCm: 175 } });
   assert.equal(week.weight.trend_kg_per_week, null); assert.equal(week.tdee.basis, "bmr_and_activity"); assert.ok(week.missing_or_incomplete.some(m => /too short/.test(m)));
 });
+
+test("a day with only Health Connect's resting-energy total is not measured activity", async () => {
+  const { measured } = await import("../src/activity.js");
+  assert.equal(measured({ totalKcal: 1900 }), false);
+  assert.equal(measured({ totalKcal: 1900, exerciseMin: 0, sessions: [] }), false);
+  assert.equal(measured({ totalKcal: 2600, steps: 4000 }), true);
+  assert.equal(measured({ totalKcal: 2600, activeKcal: 300 }), true);
+});
