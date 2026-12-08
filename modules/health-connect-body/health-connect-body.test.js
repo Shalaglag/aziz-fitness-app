@@ -25,8 +25,9 @@ test("typed sleep is kept; synced sleep is refreshed; a cleared box stays cleare
   const row = { hours: 7.2, origin: SH }, now = new Date(at("2026-12-06", 8));
   const typed = { date: "d", sleep: 6 };
   assert.strictEqual(B.applySleep(typed, row, now), typed);
-  const cleared = { date: "d", sleepSrc: { source: "manual" } };
-  assert.strictEqual(B.applySleep(cleared, row, now), cleared);
+  const cleared = { date: "d", sleepSrc: { source: "manual", cleared: true } };
+  assert.strictEqual(B.applySleep(cleared, row, now), cleared, "a synced night the person cleared stays cleared");
+  assert.strictEqual(B.applySleep({ date: "d", sleepSrc: { source: "manual" } }, row, now).sleep, 7.2, "typed then emptied: filled again");
   const fresh = B.applySleep({ date: "d" }, row, now);
   assert.strictEqual(fresh.sleep, 7.2); assert.strictEqual(fresh.sleepSrc.source, "health-connect");
   assert.strictEqual(B.applySleep(fresh, row, now), fresh, "no rewrite when unchanged");
@@ -90,7 +91,7 @@ test("only one of the two allowed still works; manual sync asks once", async () 
   assert.strictEqual(p.asked, 1); assert.strictEqual(r.sleepToday, 7); assert.strictEqual(r.weightToday, null);
   assert.deepStrictEqual(w.weights, {});
   assert.match(b.guideHTML(), /On for sleep\./);
-  assert.match(b.sleepNote({ date: "2026-12-07" }), /no saved sleep for this night[\s\S]*allow <b>Sleep[\s\S]*Record this time[\s\S]*hcbodysync/, "allowed but empty: says why");
+  assert.match(b.sleepNote({ date: "2026-12-07" }), /newest sleep Health Connect has is Dec 5, 11:00 PM to Dec 6, 6:00 AM from Samsung Health \(1 in 14 days\)[\s\S]*hcbodysync/, "allowed, other nights only: says what it has");
   assert.strictEqual(b.sleepNote({ date: "2026-12-07", sleep: 7 }), "", "typed hours: no note");
 });
 test("the compiled plugin copy matches its source and the manifest asks for both read permissions", () => {
@@ -100,4 +101,12 @@ test("the compiled plugin copy matches its source and the manifest asks for both
   for (const m of ["hasBodyAccess", "requestBodyAccess", "readSleep", "readWeight"]) assert.match(src, new RegExp("fun " + m + "\\("));
   const manifest = fs.readFileSync(path.join(root, "android/app/src/main/AndroidManifest.xml"), "utf8");
   assert.match(manifest, /health\.READ_SLEEP/); assert.match(manifest, /health\.READ_WEIGHT/);
+});
+test("allowed but Health Connect returns nothing: the box says so instead of staying silent", async () => {
+  const w = world();
+  const b = B.create(Object.assign({ plugin: fakePlugin({ sleep: true }), now: NOW }, w));
+  const r = await b.syncNow();
+  assert.strictEqual(r.sleepSeen, 0);
+  assert.match(b.sleepNote({ date: "2026-12-06" }), /gave Mizan no sleep at all for the last 14 days/);
+  assert.match(b.guideHTML(), /Sleep records read: 0\./);
 });
