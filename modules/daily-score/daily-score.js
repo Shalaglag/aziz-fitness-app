@@ -20,6 +20,8 @@
  * without a workout doc still counts as rest. Without it, workouts/{date}.session is used.
  */
 const DailyScore = (() => {
+  // Sleep as hours and minutes (6.33 → "6 h 20 m"), the way the Today box shows it.
+  const hm = h => { const t = Math.round(h * 60), H = Math.floor(t / 60), M = t % 60; return M ? `${H} h ${M} m` : `${H} h`; };
   const START = "2026-10-25", GOOD = 80;
   const PRO = 160, PRO_FLOOR = 120, KCAL_LO = 1850, KCAL_HI = 2150, KCAL_SLACK = 300;
   const WATER_TRAIN = 3500, WATER_REST = 3000, SLEEP_OK = 7, SLEEP_FLOOR = 5;
@@ -72,7 +74,7 @@ const DailyScore = (() => {
       (lifted ? "Lifted" : "No sets logged") + " · " + (tread ? "treadmill done" : "no treadmill"));
     else part("training", "Training", 15, 1, friday ? "Friday free day" : "Rest day");
     part("supps", "Supplements", 10, supps / SUPPS.length, supps + " of " + SUPPS.length);
-    if (sleep != null) part("sleep", "Sleep", 15, ramp(sleep, SLEEP_FLOOR, SLEEP_OK), sleep + " h (7+)");
+    if (sleep != null) part("sleep", "Sleep", 15, ramp(sleep, SLEEP_FLOOR, SLEEP_OK), hm(sleep) + " (7 h+)");
 
     const got = parts.reduce((s, x) => s + x.got, 0), max = parts.reduce((s, x) => s + x.max, 0);
     const pct = max ? Math.round(got / max * 100) : 0;

@@ -52,6 +52,7 @@ const RecoveryFatigue = (() => {
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const ramp = (x, lo, hi) => clamp((x - lo) / (hi - lo), 0, 1);
   const f1 = n => (Math.round(n * 10) / 10).toFixed(1);
+  const hm = h => { const t = Math.round(h * 60), H = Math.floor(t / 60), M = t % 60; return M ? `${H} h ${M} m` : `${H} h`; };
   const pct = n => (n >= 0 ? "+" : "−") + f1(Math.abs(n) * 100) + "%";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const e1rm = (w, r) => w * (1 + Math.min(r, 30) / 30);
@@ -86,10 +87,10 @@ const RecoveryFatigue = (() => {
     const parts = [];
     const part = (id, label, of, got, text) => parts.push({ id, label, of, got: Math.round(got * of * 10) / 10, text });
 
-    if (sleep != null) part("sleep", "Sleep last night", 25, ramp(sleep, 5, sleepTarget), sleep + " h");
+    if (sleep != null) part("sleep", "Sleep last night", 25, ramp(sleep, 5, sleepTarget), hm(sleep));
     if (sleep != null && prev.length) {
       const avg = mean([sleep, ...prev]);
-      part("sleep3", "Sleep, last 3 nights", 10, ramp(avg, 5, sleepTarget), f1(avg) + " h average");
+      part("sleep3", "Sleep, last 3 nights", 10, ramp(avg, 5, sleepTarget), hm(avg) + " average");
     }
     if (r.quality != null) part("quality", "Sleep quality", 15, (r.quality - 1) / 4, r.quality + "/5");
     if (r.soreness != null) part("soreness", "Soreness", 15, (r.soreness - 1) / 4, r.soreness + "/5" + (r.soreness <= 2 ? " (sore)" : ""));
@@ -223,7 +224,7 @@ const RecoveryFatigue = (() => {
       if (avg < sleepMin || shortN >= Math.ceil(nights.length / 2)) {
         signals.add("sleep");
         warnings.push({ id: "short-sleep", level: avg < sleepMin - 1 ? "act" : "watch", title: "Sleep is running short",
-          text: `${f1(avg)} h a night on average this week; ${shortN} of ${nights.length} logged nights under ${sleepMin} h. Short sleep on a cut costs muscle and strength first.`,
+          text: `${hm(avg)} a night on average this week; ${shortN} of ${nights.length} logged nights under ${sleepMin} h. Short sleep on a cut costs muscle and strength first.`,
           evidence: [`Target ${sleepMin}+ h`] });
       }
     } else notes.push("Sleep trend needs 4+ logged nights this week.");
@@ -339,9 +340,9 @@ const RecoveryFatigue = (() => {
     const s = series(docs, Object.assign({}, o, { today, days: 14 }));
     const fa = fatigue(docs, Object.assign({}, o, { today }));
     const last7 = s.slice(-7);
-    const avg = k => { const v = last7.map(x => x[k]).filter(x => x != null); return v.length ? f1(mean(v)) : "—"; };
+    const avg = k => { const v = last7.map(x => x[k]).filter(x => x != null); return v.length ? (k === "sleep" ? hm(mean(v)) : f1(mean(v))) : "—"; };
     const logged = s.filter(x => x.score != null).length;
-    const tiles = [["Sleep", avg("sleep"), "h"], ["Quality", avg("quality"), "/5"], ["Soreness", avg("soreness"), "/5"], ["Energy", avg("energy"), "/5"]]
+    const tiles = [["Sleep", avg("sleep"), ""], ["Quality", avg("quality"), "/5"], ["Soreness", avg("soreness"), "/5"], ["Energy", avg("energy"), "/5"]]
       .map(([l, v, u]) => `<div class="rf-tile"><span class="rf-muted">${l}</span><b>${v}${v === "—" ? "" : `<small>${u}</small>`}</b></div>`).join("");
     const body = logged
       ? `<div class="rf-chart"><span class="rf-muted">Readiness, last 14 days</span>${spark(s.map(x => x.score), 100, "score")}<div class="rf-ends"><span>${short(s[0].date)}</span><span>${short(today)}</span></div></div>`

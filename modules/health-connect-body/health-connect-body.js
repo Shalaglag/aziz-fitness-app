@@ -7,7 +7,7 @@
  * (web copy, iPhone) every call is a no-op and the two boxes stay hand-typed.
  *
  * What it writes (only what the person has not typed themselves):
- *   days/{date}.sleep = hours (one decimal), days/{date}.sleepSrc = {source:"health-connect", at, origin}
+ *   days/{date}.sleep = hours to the minute (two decimals), days/{date}.sleepSrc = {source:"health-connect", at, origin}
  *     - the night belongs to the day you woke up; naps and split nights that end that day are added;
  *       two apps recording the same night (phone + watch) are not added: the app with the most sleep wins.
  *     - a day whose hours were typed by hand is never touched; a synced night the person cleared stays
@@ -55,7 +55,7 @@ const HealthConnectBody = (() => {
     const out = {};
     for (const date of Object.keys(per)) {
       const best = Object.entries(per[date]).sort((a, b) => b[1] - a[1])[0];
-      const hours = r1(best[1] / 3600000);
+      const hours = Math.round(Math.round(best[1] / 60000) / 60 * 100) / 100;   // to the minute (6 h 20 m = 6.33)
       if (hours > 0 && hours <= MAX_SLEEP_H) out[date] = { hours, origin: best[0] };
     }
     return out;

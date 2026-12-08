@@ -14,7 +14,7 @@ const D0 = "2026-12-07", D1 = "2026-12-08";
 test("a plain night: last use at night to first pickup in the morning", () => {
   const ev = [...use(D0, "21:00", 20), ...use(D0, "23:40", 30), ...use(D1, "06:30", 15)];
   const e = P.estimate(ev, D1, T(D1, "07:00"));
-  assert.strictEqual(e.hours, 6.3);                       // 00:10 → 06:30
+  assert.strictEqual(e.hours, 6.33);                      // 00:10 → 06:30 = 6 h 20 m
   assert.deepStrictEqual([e.startMs, e.endMs, e.awakeMs], [T(D1, "00:10"), T(D1, "06:30"), 0]);
 });
 test("waking up and using the phone for 20 minutes joins the halves and takes the 20 minutes off", () => {
@@ -27,7 +27,7 @@ test("waking up and using the phone for 20 minutes joins the halves and takes th
 test("several screen on/offs in one wake-up are one wake-up", () => {
   const ev = [...use(D0, "23:00", 30), ...use(D1, "03:00", 4), ...use(D1, "03:07", 6), ...use(D1, "03:15", 5), ...use(D1, "07:00", 10)];
   const e = P.estimate(ev, D1, T(D1, "07:30"));
-  assert.strictEqual(e.awakeMs, 20 * 60000); assert.strictEqual(e.hours, 7.2);   // 23:30→07:00 = 7.5 h − 20 min
+  assert.strictEqual(e.awakeMs, 20 * 60000); assert.strictEqual(e.hours, 7.17);   // 23:30→07:00 = 7.5 h − 20 min
 });
 test("a quiet evening and then the phone before bed is going to bed, not a wake-up", () => {
   const ev = [...use(D0, "21:00", 20), ...use(D0, "23:40", 30), ...use(D1, "06:30", 15)];
@@ -73,7 +73,7 @@ test("off by default: nothing is read; on opens the system page once and then fi
   assert.match(s.note({ date: D1 }), /data-act="pson"/);
   assert.deepStrictEqual(await s.turnOn(), { on: true, granted: false }); assert.deepStrictEqual(w.calls, ["open"]);
   const r = await s.syncNow();
-  assert.strictEqual(r.today, 6.3); assert.strictEqual(w.days[D1].sleep, 6.3);
+  assert.strictEqual(r.today, 6.33); assert.strictEqual(w.days[D1].sleep, 6.33);
   assert.match(s.note(w.days[D1]), /Estimated from phone use: 12:10 AM to 6:30 AM\./);
   s.turnOff(); assert.strictEqual((await s.syncNow()).error, "off");
 });
