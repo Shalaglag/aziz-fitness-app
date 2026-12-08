@@ -17,7 +17,7 @@
  *     (Before 1:00 it is read as going to bed, so a quiet evening is not counted as sleep.)
  *   - awake without touching the phone counts as sleep (it cannot be seen).
  *
- * What it writes: days/{date}.sleep = hours (one decimal) and
+ * What it writes: days/{date}.sleep = hours to the minute (two decimals, 6 h 20 m = 6.33) and
  *   sleepSrc = {source:"phone-estimate", at, from, to, awakeMin}.
  * Never over a typed value, never over a night Health Connect recorded (that one replaces the estimate), and
  * a night the person cleared stays cleared (sleepSrc {source:"manual", cleared:true}).
@@ -34,7 +34,7 @@ const PhoneSleep = (() => {
   const z = n => String(n).padStart(2, "0");
   const localDate = d => `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
   const at = (date, h, back = 0) => { const [y, m, d] = date.split("-").map(Number); return new Date(y, m - 1, d - back, h, 0, 0, 0).getTime(); };
-  const r1 = n => Math.round(n * 10) / 10;
+  const toHours = ms => Math.round(Math.round(ms / MIN) / 60 * 100) / 100;   // to the minute; 2 decimals give the minutes back exactly
   const clock = ms => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
   /** Pure: events → blocks of phone use [{s, e}], merged when less than 5 minutes apart. */
@@ -70,7 +70,7 @@ const PhoneSleep = (() => {
     while (lo > 0 && wake(lo) && gaps[lo - 1].len >= MIN_HALF && gaps[lo - 1].s >= W0) { awake += useLen(lo); lo--; asleep += gaps[lo].len; }
     while (hi < gaps.length - 1 && wake(hi + 1) && gaps[hi + 1].len >= MIN_HALF && gaps[hi + 1].e <= END_HI) { awake += useLen(hi + 1); hi++; asleep += gaps[hi].len; }
     if (asleep > MAX_NIGHT) return null;
-    return { startMs: gaps[lo].s, endMs: gaps[hi].e, asleepMs: asleep, awakeMs: awake, hours: r1(asleep / HOUR) };
+    return { startMs: gaps[lo].s, endMs: gaps[hi].e, asleepMs: asleep, awakeMs: awake, hours: toHours(asleep) };
   }
 
   /** Pure: the day doc after an estimate. Same object back when nothing changes. */
