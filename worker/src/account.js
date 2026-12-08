@@ -19,6 +19,7 @@ import AppTargets from "../../modules/app-targets/app-targets.js";
 import EXERCISES from "./exercises.json" with { type: "json" };
 import { err, localDate, fdcSearchRequest, trimFdcSearch, foodsQuery } from "./core.js";
 import { activityTools } from "./activity.js";
+import { coachTools } from "./coach.js";
 
 // The plan defaults the app starts from (build/shell.html `const PLAN`, `KCAL_FLOOR`); a test keeps them equal.
 export const PLAN = { kcal: 2000, kcalLo: 1850, kcalHi: 2150, proteinMin: 160, proteinMax: 170, fatLo: 55, fatHi: 70, carbsLo: 180, carbsHi: 220, goalKg: 80, start: "2026-10-25" };
@@ -532,14 +533,22 @@ export const TOOLS = [
 export const ACTIVITY_TOOLS = activityTools({ pickDate, zonedMs, loadPrefs, targetsOf, bad, PLAN }).map(t => T(t.name, t.title, t.description, t.inputSchema, t.run, "read"));
 const ACTIVITY_NAMES = new Set(ACTIVITY_TOOLS.map(t => t.name));
 TOOLS.push(...ACTIVITY_TOOLS);
+// Coaching tools (worker/src/coach.js): nutrition averages, cardio, strength, recipes, restaurant meals, supplements,
+// measurements, weekly review, meal suggestions. COACH_TOOLS = "off" in wrangler.toml takes them out the same way.
+export const COACH_TOOLS = coachTools({ pickDate, zonedMs, loadPrefs, targetsOf, bad, PLAN, change, clean, numIn, exerciseBook, run: name => BY_NAME.get(name).run }).map(t => T(t.name, t.title, t.description, t.inputSchema, t.run, t.kind));
+const COACH_NAMES = new Set(COACH_TOOLS.map(t => t.name));
+TOOLS.push(...COACH_TOOLS);
 const BY_NAME = new Map(TOOLS.map(t => [t.name, t]));
-const activityOff = o => !!o && String(o.activity || "").toLowerCase() === "off";
-export const toolList = (o) => TOOLS.filter(t => !(activityOff(o) && ACTIVITY_NAMES.has(t.name))).map(({ name, title, description, inputSchema, readOnly, destructive }) => ({ name, title, description, inputSchema, readOnly, destructive }));
+const isOff = v => String(v || "").toLowerCase() === "off";
+const activityOff = o => !!o && isOff(o.activity);
+const hidden = (o, name) => !!o && ((isOff(o.activity) && ACTIVITY_NAMES.has(name)) || (isOff(o.coach) && COACH_NAMES.has(name)));
+export const toolList = (o) => TOOLS.filter(t => !hidden(o, t.name)).map(({ name, title, description, inputSchema, readOnly, destructive }) => ({ name, title, description, inputSchema, readOnly, destructive }));
 
 // Run one tool. ctx = {now, tz, fetch, fdcKey}. Unknown argument names are dropped, never passed on.
 export async function runTool(store, name, args, ctx) {
   const tool = BY_NAME.get(name);
   if (!tool) throw err("unknown_tool", 404);
+  if (COACH_NAMES.has(name) && isOff(ctx && ctx.coach)) throw err("tool_disabled", 403, { message: "These tools are switched off on the Mizan service for now." });
   if (ACTIVITY_NAMES.has(name) && activityOff(ctx)) throw err("tool_disabled", 403, { message: "Activity tools are switched off on the Mizan service for now." });
   const a = {}; const props = tool.inputSchema.properties || {};
   if (args && typeof args === "object" && !Array.isArray(args)) for (const k of Object.keys(props)) if (args[k] !== undefined && args[k] !== null) a[k] = args[k];

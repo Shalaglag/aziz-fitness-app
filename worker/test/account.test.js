@@ -49,7 +49,7 @@ test("plan defaults and floor match the app shell; exercise list matches the log
 test("tool list: every tool has a schema; reads are marked read-only, deletes destructive", () => {
   const l = toolList(); assert.equal(l.length, TOOLS.length); assert.ok(l.length >= 19);
   l.forEach(t => { assert.match(t.name, /^[a-z_]+$/); assert.equal(t.inputSchema.type, "object"); assert.equal(t.inputSchema.additionalProperties, false); assert.ok(t.description.length > 20); });
-  assert.deepEqual(l.filter(t => t.destructive).map(t => t.name).sort(), ["remove_food", "remove_template", "remove_weight", "remove_workout"]);
+  assert.deepEqual(l.filter(t => t.destructive).map(t => t.name).sort(), ["remove_food", "remove_recipe", "remove_template", "remove_weight", "remove_workout"]);
   assert.ok(l.filter(t => t.readOnly).every(t => /^(get_|list_|search_)/.test(t.name)));
   assert.ok(l.filter(t => !t.readOnly).every(t => !/^(get_|list_|search_)/.test(t.name)));
 });

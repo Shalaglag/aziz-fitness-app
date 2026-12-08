@@ -174,6 +174,15 @@ export function energyBalance(input) {
     method.push("Fat-loss range: 15-25% under maintenance, never faster than 1% of body weight a week" + (floor ? ", never under your minimum of " + floor + " kcal" : "") + ". Protein 1.8-2.2 g per kg" + (refKg !== kgNow ? " of a reference weight (BMI 30)" : "") + " to keep muscle, fat 0.6-1.0 g per kg, carbs fill the rest.");
   }
 
+  // -- the calories for a rate the user asked about (still advice)
+  let custom = null;
+  if (input.targetLoss > 0 && tdee != null && kgNow != null) {
+    const want = r50(tdee - input.targetLoss * KCAL_PER_KG / 7), pct = input.targetLoss / kgNow * 100;
+    custom = { asked_loss_kg_per_week: input.targetLoss, calories: floor && want < floor ? floor : want, percent_of_body_weight_per_week: r2(pct),
+      note: [floor && want < floor ? "That rate would need about " + want + " kcal, under your minimum of " + floor + " kcal, so the minimum is shown; the rest has to come from activity or a slower pace." : null, pct > 1 ? "Faster than 1% of body weight a week raises the risk of losing muscle." : null].filter(Boolean).join(" ") || undefined };
+    if (custom.calories === floor && want < floor) custom.expected_loss_kg_per_week_at_that_intake = r2((tdee - floor) * 7 / KCAL_PER_KG);
+  }
+
   // -- should the current target change? advice only
   const ratePct = perWeek != null && kgNow ? perWeek / kgNow * 100 : null;
   let review = { verdict: "keep", reason: "Not enough reliable data to justify a change. Keep the current target and keep logging." };
@@ -207,6 +216,7 @@ export function energyBalance(input) {
     activity: { average_steps: avgSteps, days_with_steps: stepVals.length, workouts_per_week: perWk, activity_factor: factor },
     eating_assessment: eating, protein_check: avgP != null && rec ? (avgP >= rec.protein_g.low ? "enough for muscle retention" : avgP >= 1.6 * kgNow ? "adequate (1.6 g per kg or more), below the 1.8-2.2 g per kg aim" : "low for muscle retention while losing fat") : null,
     recommended_fat_loss: rec,
+    for_the_rate_you_asked: custom || undefined,
     current_targets: { calories: targets.kcal || null, protein_g_min: targets.proteinMin || null, fat_g: targets.fatLo != null ? { min: targets.fatLo, max: targets.fatHi } : null, carbs_g: targets.carbsLo != null ? { min: targets.carbsLo, max: targets.carbsHi } : null, minimum_calories: floor || null },
     target_review: review,
     confidence: { level: confidence, because: why },
@@ -312,7 +322,7 @@ export function activityTools(h) {
       const x = A[d] || {}, day = D[d] || {}, wt = W[d];
       const sleepTyped = num(day.sleep), sleepSrc = day.sleepSrc && day.sleepSrc.source;
       const o = { date: d,
-        sleep_hours: sleepTyped != null ? sleepTyped : num(x.sleepH), sleep_source: sleepTyped != null ? (sleepSrc === "health-connect" ? "health-connect" : "typed in Mizan") : num(x.sleepH) != null ? "health-connect" : undefined,
+        sleep_hours: sleepTyped != null ? sleepTyped : num(x.sleepH), sleep_source: sleepTyped != null ? (sleepSrc === "health-connect" ? "health-connect" : sleepSrc === "phone-estimate" ? "estimate from phone use (not measured)" : "typed in Mizan") : num(x.sleepH) != null ? "health-connect" : undefined,
         resting_heart_rate: num(x.restHr) != null ? Math.round(x.restHr) : null,
         heart_rate: num(x.hrAvg) != null ? { average: Math.round(x.hrAvg), lowest: num(x.hrMin), highest: num(x.hrMax) } : null,
         // a typed weigh-in always wins; a Health Connect weight is only shown when the day has none
@@ -348,6 +358,7 @@ export function activityTools(h) {
       weights: wts.map(d => ({ date: d.data.date || d.id, kg: +d.data.kg, source: d.data.source || "manual" })),
       food: L.days, activity: L.act, steps, workoutDates: Object.keys(L.workouts).concat(Object.keys(L.cardio)),
       person: { sex: ans.sex, age: num(ans.age) != null ? +ans.age : num(profile.age), heightCm: num(ans.heightCm) != null ? +ans.heightCm : num(profile.heightCm) },
+      targetLoss: a.target_loss_kg_per_week === undefined || a.target_loss_kg_per_week === null || a.target_loss_kg_per_week === "" ? null : (() => { const v = +a.target_loss_kg_per_week; if (!(v >= 0.1 && v <= 1.5)) throw h.bad("target_loss_kg_per_week must be between 0.1 and 1.5"); return v; })(),
       targets: t, floor, planStart: (prefs.goalSetup && prefs.goalSetup.at ? String(prefs.goalSetup.at).slice(0, 10) : null) || profile.start || h.PLAN.start });
     out.activity_sharing = share;
     return out;
@@ -361,6 +372,6 @@ export function activityTools(h) {
     { name: "get_activity", title: "Daily activity", description: "Day-by-day activity from the phone and watch (Samsung Health through Health Connect): steps, distance, active and total calories burned, exercise sessions and minutes, plus Mizan workouts and cardio. Give days (7, 14, 30, 90) or a from/to range of up to 92 days. Calories burned are device estimates.", inputSchema: S({ days, from: str("YYYY-MM-DD"), to: str("YYYY-MM-DD") }), run: getActivity },
     { name: "get_activity_summary", title: "Activity averages and trends", description: "Averages, totals and trends for the last 7, 14, 30 or 90 days: steps, distance, calories burned, exercise minutes, training days versus rest days, weekly breakdown, change against the period before. Use this for questions like 'how many steps did I average'.", inputSchema: S({ days }), run: getActivitySummary },
     { name: "get_health_metrics", title: "Sleep, heart rate, weight and body composition", description: "Sleep hours, resting and average heart rate, body weight (typed weigh-ins first) and body fat percentage per day, with averages. Only what the user allowed on their phone; missing values are null.", inputSchema: S({ days, from: str("YYYY-MM-DD"), to: str("YYYY-MM-DD") }), run: getHealthMetrics },
-    { name: "get_energy_balance", title: "Maintenance calories and energy balance", description: "Works out BMR (Mifflin-St Jeor), maintenance calories (TDEE) from actual food intake and the weight trend when there is enough data (otherwise from BMR and activity), average intake, deficit or surplus, weekly weight trend, a recommended fat-loss calorie range with protein, carb and fat targets, whether the current target should change, a confidence level and what data is missing. Use it for 'what is my maintenance', 'how much should I eat to lose fat', 'am I eating too much or too little', 'should my target change'. It only recommends: always explain the method and uncertainty it returns, and never call update_targets unless the user then asks for a specific change.", inputSchema: S({ days }), run: getEnergyBalance },
+    { name: "get_energy_balance", title: "Maintenance calories and energy balance", description: "Works out BMR (Mifflin-St Jeor), maintenance calories (TDEE) from actual food intake and the weight trend when there is enough data (otherwise from BMR and activity), average intake, deficit or surplus, weekly weight trend, a recommended fat-loss calorie range with protein, carb and fat targets, whether the current target should change, a confidence level and what data is missing. This is also the adaptive calorie calculator: it uses the user's real history, not a formula alone, when there is enough of it. Use it for 'what is my maintenance', 'how much should I eat to lose fat', 'am I eating too much or too little', 'should my target change'. It only recommends: always explain the method and uncertainty it returns, and never call update_targets unless the user then asks for a specific change.", inputSchema: S({ days, target_loss_kg_per_week: { type: "number", description: "Optional: a weight-loss pace the user asks about (0.1 to 1.5 kg a week); the answer adds the calories for it." } }), run: getEnergyBalance },
   ];
 }

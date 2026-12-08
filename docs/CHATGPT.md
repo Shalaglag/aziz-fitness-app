@@ -82,6 +82,32 @@ How `get_energy_balance` works (every answer carries its own `methodology`, `con
 Rollback: set `ACTIVITY_TOOLS = "off"` in `worker/wrangler.toml` and merge. The four tools leave the list, calls
 answer `tool_disabled`, and the app stops offering and running the sync (saved data stays until the person deletes it).
 
+## Coaching tools (Dec 8 2026)
+
+Fourteen more tools in `worker/src/coach.js` (37 in all), mostly exposing what Mizan already keeps. `COACH_TOOLS = "off"`
+in `worker/wrangler.toml` removes them as a group.
+
+| Aziz's list | Tool(s) | Reads / writes |
+|---|---|---|
+| 1 Nutrition analysis | `get_nutrition_summary` | `days/*.food`; each day marked complete, partial, planned only or not logged; averages from complete days only |
+| 2 Cardio | `get_cardio` | `cardio/{date}` (modules/cardio): treadmill, StairMaster (`kind: "stairs"`), duration, speed, incline, distance, heart rate, intensity |
+| 3 Strength | `get_strength_progress` | `lb_workouts` + `workouts` through `StrengthAnalytics.analyze` (the same maths as the Progress card) |
+| 4 Recipe calculator | `save_recipe`, `get_recipes`, `remove_recipe` | `recipes/{id}` in the app's own shape (modules/recipes), so they open in Mizan's recipe editor |
+| 5 Restaurant meals | `save_restaurant_meal`, `get_restaurant_meals` | `barcodes/rest-…` personal foods with `restaurant:{price, currency, nutritionSource, verified, verifiedAt, sourceUrl}`; they also show in Mizan's food search |
+| 6 Supplements | `get_supplements`, `log_supplement`, `update_supplement` | `days/*.supps` + `suppLog`, `prefs/main.suppPlan` (modules/supps-drinks) |
+| 7 Body measurements | `get_body_measurements` | `weights`, `markers` (waist, typed body fat), `activity/*.bodyFatPct` |
+| 8 Weekly review | `get_weekly_review` | all of the above for one week, plus the 30-day energy balance |
+| 9 Adaptive calorie calculator | `get_energy_balance` (now also `target_loss_kg_per_week`) | see above; advice only |
+| 10 Meal recommendations | `get_meal_suggestions` | saved meals, recipes, personal and restaurant foods, items eaten in the last 30 days |
+
+Rules kept: estimated numbers are always labelled (`ESTIMATE` / `estimated`), a restaurant meal is `VERIFIED` only when
+its numbers came from the restaurant, the delivery listing or a label (with the date; older than 180 days gets a
+"check again"); a recipe's cooked weight is never guessed; replacing or deleting asks first; none of these tools can
+change a calorie or macro target; the weekly review's recommendations each name the numbers they rest on.
+
+Not in the account, so not used: a like / never-pick food list (it lives in a separate page, not in Mizan's data).
+Meal suggestions treat what is eaten often as preferred and take an `avoid` list.
+
 ## Building or rebuilding the plugin (inside Aziz's ChatGPT, Sites)
 
 A Site can only be created from inside the owner's ChatGPT (there is no outside deploy). Paste this as the request
@@ -100,6 +126,7 @@ for a new Site, then install the plugin it publishes (Plugins → Personal → C
 ## Tests
 
 - `node --test worker/test/activity.test.js` (in `npm test`): the energy maths and the four activity tools.
+- `node --test worker/test/coach.test.js` (in `npm test`): every coaching tool against an in-memory account.
 - `node --test worker/test/account.test.js` (in `npm test`): tools against an in-memory store, the link rules, the Firestore client.
 - `cd worker && npm ci && node test/e2e-link.mjs`: the Worker in the local Cloudflare runtime with mock Google sign-in
   and a mock Firestore that only serves `users/{own uid}`: pairing, wrong codes, owner-only, reads and writes, Disconnect.
