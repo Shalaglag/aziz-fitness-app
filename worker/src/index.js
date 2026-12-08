@@ -237,7 +237,7 @@ async function linkRoutes(url, req, env) {
     const r = await book.linkClaim({ codeHash: await sha256(code), tokenHash: await sha256(token), now });
     return r.ok ? json(200, { token }) : json(r.status || 400, { error: r.error });
   }
-  if (url.pathname === "/v1/gpt/tools" && req.method === "GET") return json(200, { tools: toolList({ activity: env.ACTIVITY_TOOLS }) });
+  if (url.pathname === "/v1/gpt/tools" && req.method === "GET") return json(200, { tools: toolList({ activity: env.ACTIVITY_TOOLS, coach: env.COACH_TOOLS }) });
   if (url.pathname === "/v1/gpt/call" && req.method === "POST") {
     const token = bearer(req); if (!token) throw err("not_linked", 401);
     const b = await smallBody(req, 64 * 1024);
@@ -245,7 +245,7 @@ async function linkRoutes(url, req, env) {
     if (!acc.ok) return json(acc.status || 401, { error: acc.error });
     if (!isAllowed(acc, env)) return json(403, { error: "not_allowed" });
     const store = userStore({ projectId: env.FIREBASE_PROJECT_ID, uid: acc.uid, idToken: acc.idToken, base: env.FIRESTORE_URL });
-    const result = await runTool(store, String(b.tool || ""), b.args, { now, tz: tz(env), fetch, fdcKey: env.FDC_API_KEY, activity: env.ACTIVITY_TOOLS });
+    const result = await runTool(store, String(b.tool || ""), b.args, { now, tz: tz(env), fetch, fdcKey: env.FDC_API_KEY, activity: env.ACTIVITY_TOOLS, coach: env.COACH_TOOLS });
     return json(200, { ok: true, result });
   }
   return null;

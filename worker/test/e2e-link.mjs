@@ -64,7 +64,7 @@ const post = (p, body, t) => fetch(base + p, { method: "POST", headers: Object.a
 const call = async (t, tool, args) => { const r = await post("/v1/gpt/call", { tool, args }, t); return { status: r.status, j: await r.json() }; };
 let code = "", link = "";
 try {
-  await check("tool list is public and has no data", async () => { const j = await (await fetch(base + "/v1/gpt/tools")).json(); assert.ok(j.tools.length >= 19); assert.ok(j.tools.find(t => t.name === "log_food").inputSchema); });
+  await check("tool list is public and has no data", async () => { const j = await (await fetch(base + "/v1/gpt/tools")).json(); assert.ok(j.tools.length >= 19); assert.ok(j.tools.find(t => t.name === "log_food").inputSchema); ["get_activity_summary", "get_energy_balance", "get_weekly_review", "save_recipe"].forEach(n => assert.ok(j.tools.find(t => t.name === n), n)); });
   await check("calls without a link token, or with a made-up one, are refused", async () => { assert.equal((await call("", "get_day", {})).status, 401); assert.equal((await call("mzl_" + "0".repeat(64), "get_day", {})).status, 401); assert.equal((await call(owner, "get_day", {})).status, 401); });
   await check("pairing can only be started by the signed-in owner, with the owner's own refresh token", async () => {
     assert.equal((await post("/v1/link/start", { refreshToken: "refresh-aziz-0123456789abcdef" })).status, 401);
@@ -72,7 +72,7 @@ try {
     assert.equal((await post("/v1/link/start", { refreshToken: "refresh-stranger-0123456789abc" }, owner)).status, 403, "someone else's refresh token");
     assert.equal((await post("/v1/link/start", { refreshToken: "nonsense-nonsense-nonsense" }, owner)).status, 401);
     const r = await post("/v1/link/start", { refreshToken: "refresh-aziz-0123456789abcdef" }, owner); assert.equal(r.status, 200); code = (await r.json()).code; assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-    assert.deepEqual(await (await fetch(base + "/v1/link/status", { headers: { authorization: "Bearer " + owner } })).json(), { linked: false, waiting: true, linkedAt: null, lastUsed: null, calls: 0 });
+    assert.deepEqual(await (await fetch(base + "/v1/link/status", { headers: { authorization: "Bearer " + owner } })).json(), { linked: false, waiting: true, linkedAt: null, lastUsed: null, calls: 0, features: { activity: true } });
   });
   await check("a wrong code is refused; the right code gives a token once", async () => {
     assert.equal((await post("/v1/link/claim", { code: "AAAA-AAAA" })).status, 400);

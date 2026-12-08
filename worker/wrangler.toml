@@ -14,6 +14,8 @@ COACH_TZ = "Asia/Kuwait"
 # Activity tools for the ChatGPT plugin and activity sync in the app (owner account only). "off" removes the four
 # tools and tells the app to stop syncing: the rollback switch (merge to main and it is live in a minute).
 ACTIVITY_TOOLS = "on"
+# The coaching tools (worker/src/coach.js). "off" removes them from the plugin; nothing else changes.
+COACH_TOOLS = "on"
 # Firebase web API key (the same public value as app/cloud-config.js; not a secret). The ChatGPT link uses it to
 # renew the owner's sign-in; firestore.rules still limit every read and write to that account.
 FIREBASE_API_KEY = "AIzaSyB1xvB49LW6gyXM1U7Q1NIO3cKYDkNO_a8"
