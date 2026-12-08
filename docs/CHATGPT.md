@@ -43,11 +43,44 @@ ChatGPT (web / Android)  ->  "Mizan" plugin = a private ChatGPT Site with an MCP
 - Not covered by the plugin's day target: diet-break, calorie-cycling and reverse-diet days are worked out inside
   the app; `get_day` names them when they are switched on rather than guessing the number.
 
-## Tools (19)
+## Tools (the first 19)
 
 Read: `get_day`, `search_foods`, `get_weights`, `get_targets`, `list_exercises`, `get_workouts`, `list_templates`.
 Write: `log_food`, `update_food`, `save_custom_food`, `log_weight`, `update_targets`, `log_workout`, `update_workout`, `save_template`.
 Delete (confirm first): `remove_food`, `remove_weight`, `remove_workout`, `remove_template`.
+
+## Activity and energy tools (Dec 8 2026)
+
+Four more read-only tools (`worker/src/activity.js`, 23 tools in all). The plugin loads its list from
+`/v1/gpt/tools`, so they appear without rebuilding the Site (its cache lasts an hour).
+
+| Tool | Answers |
+|---|---|
+| `get_activity` | day by day: steps, distance, active and total calories, exercise sessions and minutes, Mizan workouts and cardio |
+| `get_activity_summary` | 7 / 14 / 30 / 90-day averages, totals, trend against the period before, training days versus rest days |
+| `get_health_metrics` | sleep, heart rate and resting heart rate, weight (typed weigh-ins first), body fat, waist |
+| `get_energy_balance` | BMR, maintenance (TDEE), average intake, deficit or surplus, weekly weight trend, a fat-loss calorie range with macros, whether the target should change, confidence, what is missing |
+
+Where the data comes from: the phone syncs Health Connect into `activity/{date}` (`modules/health-activity`,
+opt-in, see its README). Steps and sleep Mizan already had are used when that sync is off.
+
+How `get_energy_balance` works (every answer carries its own `methodology`, `confidence` and `missing_or_incomplete`):
+- **BMR:** Mifflin-St Jeor on the 7-day average weight; sex, age and height from the goal questions.
+- **Maintenance:** with 14+ days, enough complete food days (60% of the window, at least 10) and enough weigh-ins
+  (6 for 14 days, 8 for 30/90): average intake minus the fitted weight trend x 7,700 kcal/kg, with a range of one
+  standard error. Otherwise BMR x a factor from average steps and workouts a week, marked low confidence. The watch's
+  "total calories burned" is reported as a cross-check only.
+- **Rules:** a day with no eaten food is left out, never 0; a partly logged day is left out; planned rows are not
+  eaten rows; exercise calories are never added on top; the weight trend is a least-squares line and a 7-day rolling
+  average, never two single weigh-ins; a 7-day window never yields a trend; early-diet water loss and noisy
+  weigh-ins are called out.
+- **Recommendation:** 15-25% under maintenance, never faster than 1% of body weight a week, never under the
+  account's minimum (`get_targets.lowest_calories_allowed`); protein 1.8-2.2 g/kg, fat 0.6-1.0 g/kg, carbs the rest.
+  `target_review` says keep / consider raising / consider lowering / keep at minimum. **Nothing is changed**:
+  a change still needs the user's own request and `update_targets` with its confirmation.
+
+Rollback: set `ACTIVITY_TOOLS = "off"` in `worker/wrangler.toml` and merge. The four tools leave the list, calls
+answer `tool_disabled`, and the app stops offering and running the sync (saved data stays until the person deletes it).
 
 ## Building or rebuilding the plugin (inside Aziz's ChatGPT, Sites)
 
@@ -66,6 +99,7 @@ for a new Site, then install the plugin it publishes (Plugins → Personal → C
 
 ## Tests
 
+- `node --test worker/test/activity.test.js` (in `npm test`): the energy maths and the four activity tools.
 - `node --test worker/test/account.test.js` (in `npm test`): tools against an in-memory store, the link rules, the Firestore client.
 - `cd worker && npm ci && node test/e2e-link.mjs`: the Worker in the local Cloudflare runtime with mock Google sign-in
   and a mock Firestore that only serves `users/{own uid}`: pairing, wrong codes, owner-only, reads and writes, Disconnect.

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: the background activity sync's saved sign-in never leaves the phone in a backup or a transfer. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="mizan_activity_sync.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="mizan_activity_sync.xml" />
+    </device-transfer>
+</data-extraction-rules>
