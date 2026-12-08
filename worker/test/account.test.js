@@ -258,3 +258,12 @@ test("firestore client: values round-trip; calls carry the person's token, paths
   assert.equal(ex.idToken, "ID"); assert.equal(ex.uid, "U1"); assert.equal(ex.refreshToken, "R2");
   assert.equal((await code(exchangeRefreshToken({ apiKey: "K", refreshToken: "R", fetch: async () => new Response("{}", { status: 400 }) }))).code, "link_expired");
 });
+
+test("get_day totals water the way the app does: manual counter plus the smart bottle", async () => {
+  const s = fakeStore({ days: { "2026-12-07": { date: "2026-12-07", food: [], water: 500, waterh: { ml: 1250, at: "2026-12-07T15:00:00.000Z", source: "google-health" } } } });
+  const d = await run(s, "get_day", { date: "2026-12-07" });
+  assert.equal(d.water_ml, 1750);
+  assert.deepEqual(d.water, { manual_ml: 500, bottle_ml: 1250, bottle_synced_at: "2026-12-07T15:00:00.000Z", bottle_source: "google-health" });
+  const e = await run(fakeStore({}), "get_day", {});
+  assert.equal(e.water_ml, 0); assert.equal(e.water.bottle_synced_at, null);
+});
