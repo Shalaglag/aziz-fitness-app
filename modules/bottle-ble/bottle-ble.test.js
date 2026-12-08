@@ -113,6 +113,67 @@ test("create: a batch split over two notifications is glued; Turn off and a serv
   assert.deepStrictEqual(plugin.calls, ["stop"]); assert.match(b.html({}), /Connect the bottle/);
 });
 
+test("sips above 255 ml use both bytes; bottle info, log and battery replies are told apart from sips", () => {
+  const big = [0x50, 0x54, 0, 13, 13, 6, 26, 12, 8, 18, 30, 5, 0x01, 0x2c, 0, 0, 1, 95, 0];
+  assert.deepStrictEqual(BottleBle.parsePacket(big).records.map(r => r.ml), [300]);
+  assert.strictEqual(BottleBle.parsePacket([0x50, 0x54, 0, 13, 13, 6, 26, 12, 8, 18, 30, 5, 0x20, 0, 0, 0, 1, 95, 0]).ok, false, "8 litres in one sip");
+  const info = [0x52, 0x50, 0, 0x27, 0, 0xff, 88, 0, 0, 26, 12, 8, 19, 0, 0].concat(new Array(17).fill(0));
+  const i = BottleBle.parsePacket(info);
+  assert.deepStrictEqual([i.kind, i.battery, i.clockMs, i.records.length], ["info", 88, NOW.getTime(), 0]);
+  assert.strictEqual(BottleBle.parsePacket([0x52, 0x50, 0, 4, 3, 6, 1]).hasData, true);
+  assert.strictEqual(BottleBle.parsePacket([0x52, 0x50, 0, 4, 3, 6, 0]).hasData, false);
+  assert.deepStrictEqual([BottleBle.parsePacket([0x52, 0x54, 0, 3, 2, 2, 71]).kind, BottleBle.parsePacket([0x52, 0x54, 0, 3, 2, 2, 71]).battery], ["battery", 71]);
+  assert.strictEqual(BottleBle.CMD.clock(new Date(2026, 11, 8, 19, 5, 9)), "5054000807031a0c08130509");
+  assert.strictEqual(BottleBle.CMD.goal(3500), "5054000403050dac"); assert.strictEqual(BottleBle.CMD.today(1250), "50540004030404e2"); assert.strictEqual(BottleBle.CMD.ack(26), "525000040306001a");
+});
+
+// A bottle that answers commands: info (with a clock that can be wrong), then its saved sips.
+function talkingBottle({ clock = NOW, saved = [], junk = false } = {}) {
+  const p = fakePlugin(); p.writes = []; let seq = 0;
+  const push = bytes => p.packets.push({ seq: ++seq, at: NOW.getTime(), hex: hex(bytes) });
+  p.saved = saved; p.clock = clock;
+  p.write = async ({ hex: h }) => {
+    p.writes.push(h);
+    if (h === "47540001ff") push([0x52, 0x50, 0, 0x27, 0, 0xff, 64, 0, 0, p.clock.getFullYear() - 2000, p.clock.getMonth() + 1, p.clock.getDate(), p.clock.getHours(), p.clock.getMinutes(), p.clock.getSeconds()].concat(new Array(17).fill(0)));
+    if (h === "4754000106") {
+      push([0x52, 0x50, 0, 4, 3, 6, p.saved.length ? 1 : 0]);
+      p.saved.forEach((r, i) => push((i ? [13, 6] : [0x50, 0x54, 0, p.saved.length * 13, 13, 6]).concat(r)));
+      if (junk) push([9, 9, 9]);
+    }
+    if (h.startsWith("525000040306")) p.saved = [];
+  };
+  return p;
+}
+
+test("the bottle's screen follows Mizan: clock corrected when off, goal sent once, sips collected and acknowledged, today's total pushed", async () => {
+  const s = store(), storage = memory(); s.days["2026-12-08"] = { water: 500 };
+  const plugin = talkingBottle({ clock: new Date(NOW.getTime() - 10 * 60000), saved: [rec(2026, 12, 8, 9, 0, 0, 200), rec(2026, 12, 8, 10, 0, 0, 44, 1)] });
+  let goal = 3000;
+  const b = BottleBle.create({ plugin, storage, HC, getDay: s.getDay, put: s.put, uid: () => "u1", now: () => NOW, wait: async () => {},
+    todayMl: () => (s.days["2026-12-08"].water || 0) + ((s.days["2026-12-08"].waterh || {}).ml || 0), goalMl: () => goal });
+  b.setFlag(true); await b.enable();
+  assert.deepStrictEqual(plugin.writes, ["47540001ff", "5054000807031a0c08130000", "5054000403050bb8", "50540004030401f4", "4754000106", "525000040306001a", "50540004030403e8"]);
+  assert.strictEqual(s.days["2026-12-08"].waterh.ml, 500, "200 + 300 (two-byte amount)"); assert.strictEqual(s.days["2026-12-08"].water, 500);
+  assert.match(b.html(s.days["2026-12-08"]), /screen follows Mizan: goal 3\.0 L · bottle battery 64%/);
+  // next round: the clock is right, the goal unchanged, nothing saved: only the two questions are asked
+  plugin.writes.length = 0; plugin.clock = NOW; await b.sync();
+  assert.deepStrictEqual(plugin.writes, ["47540001ff", "4754000106"]);
+  // water logged by hand in Mizan and a training-day target reach the bottle on the next tick
+  plugin.writes.length = 0; s.days["2026-12-08"].water = 750; goal = 3500; b.tick(); await b.sync();
+  assert.ok(plugin.writes.includes("5054000403050dac")); assert.ok(plugin.writes.includes("50540004030404e2"));
+  plugin.writes.length = 0; b.tick(); await b.sync(); assert.deepStrictEqual(plugin.writes.filter(w => w.startsWith("5054")), [], "nothing changed, nothing sent");
+});
+
+test("the bottle is only told to forget its sips when every byte was understood", async () => {
+  const s = store(), storage = memory();
+  const plugin = talkingBottle({ saved: [rec(2026, 12, 8, 9, 0, 0, 200)], junk: true });
+  const b = BottleBle.create({ plugin, storage, HC, getDay: s.getDay, put: s.put, uid: () => "u1", now: () => NOW, wait: async () => {}, todayMl: () => 0, goalMl: () => 3000 });
+  b.setFlag(true); await b.enable();
+  assert.strictEqual(s.days["2026-12-08"].waterh.ml, 200, "the sip that was understood is still logged");
+  assert.strictEqual(plugin.writes.some(w => w.startsWith("525000040306")), false);
+  assert.strictEqual(plugin.writes.some(w => w.startsWith("505400080703")), false, "a right clock is left alone");
+});
+
 test("native: the compiled copy matches, the plugin is registered and the Bluetooth permissions are declared", () => {
   const root = path.join(__dirname, "../.."), java = path.join(root, "android/app/src/main/java/com/azizfitness/app");
   assert.equal(fs.readFileSync(path.join(java, "WaterBottlePlugin.kt"), "utf8"), fs.readFileSync(path.join(__dirname, "android/WaterBottlePlugin.kt"), "utf8"), "copy modules/bottle-ble/android/WaterBottlePlugin.kt into " + java);

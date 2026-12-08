@@ -1367,7 +1367,10 @@ try{
   const plugin=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.WaterBottle)||null;
   if(window.BottleBle && window.HealthConnectSync && plugin && typeof plugin.read==="function"){
     bottle=BottleBle.create({plugin, storage:window.localStorage, HC:HealthConnectSync, getDay, put, uid:()=>{ const r=hactRaw(); return r?r.uid:null; },
-      onChange:()=>scheduleRender(), onSips:r=>{ render(); toast(`Water: ${((r.todayMl||0)/1000).toFixed(2)} L today from the bottle`); }});
+      onChange:()=>scheduleRender(), onSips:r=>{ render(); toast(`Water: ${((r.todayMl||0)/1000).toFixed(2)} L today from the bottle`); },
+      // The bottle's screen follows Mizan: today's fluid total against the same target the Water card draws.
+      todayMl:()=>dayFluid(getDay(TODAY)), goalMl:()=>{ const d=TODAY, ses=sessionFor(d); return dayType(d)!=="friday" && !(ses && ses.session==="Rest") ? 3500 : 3000; }});
+    setInterval(()=>{ if(document.visibilityState==="visible" && storeReady) bottle.tick(); }, 15000);
     const bottleAuto=()=>{ if(!storeReady) return; bottle.accountChanged(); if(bottle.flagStale()) hactFlagCheck(); bottle.resume().catch(()=>{}); };
     document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") bottleAuto(); });
     window.addEventListener("pageshow",bottleAuto);
@@ -2751,7 +2754,7 @@ main.addEventListener("click",e=>{
   else if(a==="stepsgoal"){ const p=Object.assign({},clone(S.docs.prefs.main)); p.stepGoal=Steps.stepGoal({stepGoal:document.getElementById("stepsGoalInput").value}); put("prefs","main",p); }
   else if(a==="waterh"){ applyWaterHText(document.getElementById("waterhText").value); }
   else if(a==="bottleon"){ if(!bottle) return; el.disabled=true; bottle.enable().then(r=>{ render(); toast(r&&r.error?r.error:"Looking for the bottle. Keep it close and take a sip."); }).catch(()=>render()); }
-  else if(a==="bottlesync"){ if(!bottle) return; el.disabled=true; bottle.start().then(()=>render()).catch(()=>render()); }
+  else if(a==="bottlesync"){ if(!bottle) return; el.disabled=true; bottle.start().then(()=>bottle.sync()).then(()=>render()).catch(()=>render()); }
   else if(a==="bottleoff"){ if(bottle){ bottle.disable(); render(); toast("Bottle disconnected. Logged water stays."); } }
   else if(a==="hcsync"){ if(!hcSync) return; el.disabled=true; hcSync.syncNow({reason:"manual"}).then(r=>{ render(); toast(r.error ? `Health Connect: ${r.error}` : r.imported||r.removed ? `Water: ${r.imported} new record${r.imported===1?"":"s"}${r.removed?`, ${r.removed} removed`:""}` : `Health Connect: ${r.seen||0} record${r.seen===1?"":"s"} seen, nothing new`); }); }
   else if(a==="hcperm"){ if(!hcSync) return; hcSync.requestAccess().then(ok=>{ render(); if(ok) hcSync.syncNow({reason:"manual"}).then(()=>render()); else toast("Hydration access not granted"); }); }
