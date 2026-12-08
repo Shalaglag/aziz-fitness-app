@@ -1024,6 +1024,16 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.match(nums, /^195kcal4(\.1)?protein42\.3carbs0\.5fat 150 g/, nums); // 130 kcal per 100 g × 1.5
       await page.fill("#flamt", "100 ml"); await page.waitForTimeout(100);
       assert.match(await page.$eval("#flnums", e => e.textContent), /Use .*grams/, "a per-100 g food refuses millilitres");
+      // the unit is chosen from the list next to the amount (Dec 8): only units the food supports, amount converted
+      await page.selectOption("#flunit", "g"); await page.waitForTimeout(100); await page.fill("#flamt", "300"); await page.waitForTimeout(100);
+      assert.strictEqual(await page.inputValue("#flamt"), "300");
+      const unitOpts = await page.$$eval("#flunit option", os => os.map(o => o.value));
+      assert.ok(unitOpts.includes("g") && unitOpts.includes("oz") && !unitOpts.includes("ml"), "rice: grams and ounces, no millilitres: " + unitOpts);
+      await page.selectOption("#flunit", "oz"); await page.waitForTimeout(100);
+      assert.strictEqual(await page.inputValue("#flamt"), "10.58");
+      assert.match(await page.$eval("#flnums", e => e.textContent.replace(/\s+/g, " ")), /390kcal.*10\.58 oz \(299\.9 g\)/);
+      const amtBox = await page.$eval(".fl-amt", e => { const r = e.getBoundingClientRect(); return r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; });
+      assert.ok(amtBox, "amount and unit fit the phone width");
       await page.fill("#flamt", "150 g"); await page.waitForTimeout(100);
       await page.click('[data-fl="add"]'); await page.waitForTimeout(300);
       const row = await page.evaluate(() => S.docs.days[TODAY].food.find(i => /Rice, white, cooked/.test(i.name)));

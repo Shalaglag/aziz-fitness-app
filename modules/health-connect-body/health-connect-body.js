@@ -10,7 +10,8 @@
  *   days/{date}.sleep = hours (one decimal), days/{date}.sleepSrc = {source:"health-connect", at, origin}
  *     - the night belongs to the day you woke up; naps and split nights that end that day are added;
  *       two apps recording the same night (phone + watch) are not added: the app with the most sleep wins.
- *     - a day whose hours were typed by hand (sleep set and no sleepSrc, or sleepSrc.source "manual") is never touched.
+ *     - a day whose hours were typed by hand is never touched; a synced night the person cleared stays
+ *       cleared (sleepSrc {source:"manual", cleared:true}); an empty box with nothing typed is filled.
  *   weights/{date} = {date, kg, source:"health-connect", origin, at}
  *     - the first weigh-in of the day (the morning one); a date that already has a hand-typed weigh-in
  *       is never touched; a synced one the person removed stays removed (localStorage list).
@@ -76,7 +77,8 @@ const HealthConnectBody = (() => {
   function applySleep(day, row, now = new Date()) {
     const src = day && day.sleepSrc;
     const typed = day && day.sleep != null && !(src && src.source === SOURCE);
-    if (typed || (src && src.source === "manual")) return day;
+    // "manual" blocks only with a typed value, or when the person cleared a synced night (cleared: true).
+    if (typed || (src && src.source === "manual" && (day.sleep != null || src.cleared))) return day;
     if (src && src.source === SOURCE && day.sleep === row.hours) return day;
     return Object.assign({}, day, { sleep: row.hours, sleepSrc: { source: SOURCE, at: now.toISOString(), origin: row.origin } });
   }
@@ -141,7 +143,12 @@ const HealthConnectBody = (() => {
       const res = { mode: "read", sleepDays: 0, weightDays: 0, sleepToday: null, weightToday: null };
       try {
         if (hc.sleep) {
-          const nights = sleepByDay(((await plugin.readSleep(range)) || {}).sessions);
+          const sessions = ((await plugin.readSleep(range)) || {}).sessions || [];
+          // What Health Connect actually handed over, kept so an empty box can say why (shown on Today and in Settings).
+          const latest = sessions.slice().sort((a, b) => b.endMs - a.endMs)[0];
+          res.sleepSeen = sessions.length;
+          res.sleepLatest = latest ? { startMs: +latest.startMs, endMs: +latest.endMs, origin: latest.origin || "" } : null;
+          const nights = sleepByDay(sessions);
           for (const date of Object.keys(nights)) {
             if (date > today) continue;
             const before = getDay(date), after = applySleep(before, nights[date], t);
@@ -187,12 +194,24 @@ const HealthConnectBody = (() => {
 
     const fmtTime = iso => { if (!iso) return "never"; const d = new Date(iso), n = now(); const tm = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); return d.toDateString() === n.toDateString() ? tm : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${tm}`; };
 
+    // Why a connected sleep box is empty, from what the last read returned.
+    function emptyWhy() {
+      const lr = st.lastResult || {};
+      if (st.lastError) return `Could not read sleep: ${st.lastError}`;
+      if (!lr.sleepSeen) return "Connected, but Health Connect gave Mizan no sleep at all for the last 14 days. Samsung Health has not passed it on yet: open Samsung Health, tap Record this time if it only suggests one, and give it a few minutes.";
+      const l = lr.sleepLatest, f = ms => new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      return `Connected. The newest sleep Health Connect has is ${f(l.startMs)} to ${f(l.endMs)} from ${appName(l.origin)} (${lr.sleepSeen} in 14 days), nothing for this night yet.`;
+    }
+
     // One muted line under the sleep box / the weigh-in box on Today.
     function sleepNote(day) {
       const s = status();
       if (s.state === "no-plugin" || s.state === "not-supported") return "";
       if (isSyncedSleep(day)) return `<p class="muted hcb-note" style="font-size:.82rem;margin:4px 0 0">From ${esc(appName(day.sleepSrc.origin))}. Type over it to change it.</p>`;
       if (!s.sleep && s.state !== "not-installed") return `<p class="muted hcb-note" style="font-size:.82rem;margin:4px 0 0"><button class="unitbtn" style="text-transform:none" data-act="hcbodyperm">Fill this in from Samsung Health</button></p>`;
+      // Allowed, but Health Connect has no night for this day: say so, or an empty box looks like a broken sync.
+      // Without a watch Samsung Health only suggests a sleep time; it is saved (and shared) after "Record this time".
+      if (s.sleep && (!day || day.sleep == null) && s.lastSyncAt) return `<p class="muted hcb-note" style="font-size:.82rem;margin:4px 0 0">${esc(emptyWhy())} <button class="unitbtn" style="text-transform:none" data-act="hcbodysync">Check again</button></p>`;
       return "";
     }
     function weightNote(w) {
@@ -210,7 +229,7 @@ const HealthConnectBody = (() => {
       const head = s.state === "not-installed" ? "Health Connect is not installed on this phone."
         : s.state === "not-supported" ? "Health Connect is not supported on this phone."
         : s.state === "error" ? `Health Connect: ${esc(s.lastError)}`
-        : on ? `On for ${on}. Last sync ${fmtTime(s.lastSyncAt)}.` : "Off. Tap Allow access to turn it on.";
+        : on ? `On for ${on}. Last sync ${fmtTime(s.lastSyncAt)}.${s.sleep && s.lastResult ? ` Sleep records read: ${s.lastResult.sleepSeen || 0}.` : ""}` : "Off. Tap Allow access to turn it on.";
       return `<details><summary>Sleep and weight from the phone (Health Connect)</summary>
         <p class="muted" style="font-size:.85rem;margin:6px 0">${head}</p>
         <div class="row">

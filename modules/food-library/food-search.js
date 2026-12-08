@@ -1,7 +1,7 @@
 /* Food search card for the Add food sheet (FoodSearch). Owns its DOM inside a host element so typing never
  * fights the app's re-renders. Local sources answer as you type (bundled catalog, your products, restaurants,
  * recipes); USDA (through the Mizan service, no AI cost) and Open Food Facts run only when Search is pressed.
- * Picking a result opens a review step: amount (grams / ml / servings / the record's portions), live numbers,
+ * Picking a result opens a review step: amount (a number plus a unit chooser: g, oz, ml, cup, fl oz, servings, the record's portions), live numbers,
  * the source line, a Details fold, slot and "Eaten now"; only Add writes a row.
  *
  *   FoodSearch.mount(host, {
@@ -17,11 +17,11 @@
 const FoodSearch = (() => {
   const FL = typeof FoodLib !== "undefined" ? FoodLib : (typeof require === "function" ? require("./food-library.js") : null);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const S = { q: "", local: [], remote: { usda: null, off: null }, busy: { usda: false, off: false }, pick: null, amountText: "", slot: null, eaten: null, details: false, err: {} };
+  const S = { q: "", local: [], remote: { usda: null, off: null }, busy: { usda: false, off: false }, pick: null, amt: "", unit: "", slot: null, eaten: null, details: false, err: {} };
   let host = null, O = null, timer = null;
   const fmt = (v, d = 0) => v == null ? "–" : (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toString();
 
-  function reset() { Object.assign(S, { q: "", local: [], remote: { usda: null, off: null }, busy: { usda: false, off: false }, pick: null, amountText: "", details: false, err: {}, custom: null }); }
+  function reset() { Object.assign(S, { q: "", local: [], remote: { usda: null, off: null }, busy: { usda: false, off: false }, pick: null, amt: "", unit: "", details: false, err: {}, custom: null }); }
   function mount(el, opts) {
     if (!el || !FL) return;
     host = el; O = opts || {};
@@ -34,9 +34,11 @@ const FoodSearch = (() => {
   function runLocal() { S.local = S.q.trim().length >= 2 ? FL.search(S.q, O.records ? O.records() : [], ctx()) : []; }
   function onInput(e) {
     if (e.target.id === "flq") { S.q = e.target.value; clearTimeout(timer); timer = setTimeout(() => { runLocal(); S.remote = { usda: null, off: null }; S.err = {}; drawResults(); }, 120); }
-    if (e.target.id === "flamt") { S.amountText = e.target.value; drawNumbers(); }
+    if (e.target.id === "flamt") { S.amt = e.target.value; drawNumbers(); }
   }
-  function onChange(e) { if (e.target.id === "flslot") S.slot = e.target.value; if (e.target.id === "fleaten") S.eaten = e.target.checked; }
+  function onChange(e) {
+    if (e.target.id === "flunit" && S.pick) { const to = e.target.value, n = parseFloat(String(S.amt).replace(",", ".")); S.amt = String(FL.convertUnit(S.pick, n, S.unit, to)); S.unit = to; draw(); const i = host.querySelector("#flunit"); if (i) i.focus(); return; }
+    if (e.target.id === "flslot") S.slot = e.target.value; if (e.target.id === "fleaten") S.eaten = e.target.checked; }
   function onSubmit(e) { e.preventDefault(); if (e.target.id === "flform") remote("usda"); if (e.target.id === "flreview") add(); }
   async function remote(which) {
     const fn = O[which]; if (!fn || !S.q.trim()) return;
@@ -58,7 +60,7 @@ const FoodSearch = (() => {
     else if (a === "off") { remote("off"); }
     else if (a === "pick") { pick(allResults().find(r => r.id === b.dataset.id)); }
     else if (a === "back") { S.pick = null; S.details = false; draw(); }
-    else if (a === "portion") { S.amountText = b.dataset.amt; draw(); }
+    else if (a === "portion") { S.amt = b.dataset.n; S.unit = b.dataset.u; draw(); }
     else if (a === "details") { S.details = !S.details; draw(); }
     else if (a === "fav") { if (O.toggleFavourite) O.toggleFavourite(b.dataset.id); draw(); }
     else if (a === "add") { e.preventDefault(); add(); } // preventDefault: the button also submits #flreview, which would add twice
@@ -68,16 +70,20 @@ const FoodSearch = (() => {
   }
   async function pick(rec) {
     if (!rec) return;
-    S.pick = rec; S.details = false; S.amountText = amountLabel(FL.defaultAmount(rec), rec); draw();
+    S.pick = rec; S.details = false; setDefault(rec); draw();
     if (O.details && rec.source.kind === "usda" && !rec.portions.length) {
-      try { const full = await O.details(rec); if (full && S.pick && S.pick.id === rec.id) { S.pick = full; if (!S.amountText || S.amountText === "100 g") S.amountText = amountLabel(FL.defaultAmount(full), full); draw(); } } catch (err) {}
+      try { const full = await O.details(rec); if (full && S.pick && S.pick.id === rec.id) { S.pick = full; if (!S.amt || (S.amt === "100" && S.unit === "g")) setDefault(full); draw(); } } catch (err) {}
     }
   }
-  function amountLabel(a, rec) {
-    if (!a) return ""; if (a.g != null) return a.g + " g"; if (a.ml != null) return a.ml + " ml"; if (a.servings != null) return a.servings + (a.servings === 1 ? " serving" : " servings");
-    const p = rec.portions[typeof a.portion === "number" ? a.portion : 0]; return p ? (a.count || 1) + " " + p.label.replace(/^1\s+/, "") : "";
+  function setDefault(rec) { const d = FL.defaultUnit(rec); S.amt = String(d.n); S.unit = d.key; }
+  // The amount box holds a number and the unit comes from the chooser next to it; typed text with a unit ("150 g") still works.
+  function amountOf() {
+    const t = String(S.amt || "").trim(); if (!S.pick || !t) return null;
+    if (/[a-z]/i.test(t)) return FL.parseAmount(t, S.pick);
+    const us = FL.units(S.pick), u = us.find(x => x.key === S.unit) || us[0], n = parseFloat(t.replace(",", "."));
+    return u && n > 0 ? u.make(n) : null;
   }
-  function scaled() { if (!S.pick) return null; const a = FL.parseAmount(S.amountText, S.pick); return a ? FL.scale(S.pick, a) : null; }
+  function scaled() { const a = amountOf(); return a ? FL.scale(S.pick, a) : null; }
   function add() {
     const sc = scaled(); if (!S.pick || !sc) { if (O.toast) O.toast("Enter an amount the food can be measured in (" + unitsFor(S.pick) + ")."); return; }
     if (O.onPick) { const rec = S.pick; S.pick = null; S.details = false; O.onPick(rec, sc); return; } // e.g. a recipe editor takes the food + amount itself
@@ -138,19 +144,22 @@ const FoodSearch = (() => {
   }
   function reviewHtml() {
     const r = S.pick, fav = O.favourites && O.favourites().has(r.id);
-    const chips = [];
-    for (const p of r.portions) chips.push({ label: p.label, amt: "1 " + p.label.replace(/^1\s+/, "") });
-    if (r.basis.kind === "serving") { chips.push({ label: "1 serving", amt: "1 serving" }); chips.push({ label: "½ serving", amt: "0.5 serving" }); if (r.basis.unit === "g") chips.push({ label: "100 g", amt: "100 g" }); }
-    else if (r.basis.kind === "per100ml") { chips.push({ label: "100 ml", amt: "100 ml" }); chips.push({ label: "250 ml", amt: "250 ml" }); }
-    else { chips.push({ label: "100 g", amt: "100 g" }); chips.push({ label: "150 g", amt: "150 g" }); chips.push({ label: "200 g", amt: "200 g" }); }
-    const seen = new Set(); const uniq = chips.filter(c => !seen.has(c.amt) && seen.add(c.amt)).slice(0, 7);
+    const us = FL.units(r), has = k => us.some(u => u.key === k), chips = [];
+    r.portions.forEach((p, i) => { if (has("p" + i)) chips.push({ label: p.label, n: 1, u: "p" + i }); });
+    if (r.basis.kind === "serving") { chips.push({ label: "1 serving", n: 1, u: "serving" }); chips.push({ label: "½ serving", n: 0.5, u: "serving" }); if (r.basis.unit === "g") chips.push({ label: "100 g", n: 100, u: "g" }); }
+    else if (r.basis.kind === "per100ml") { chips.push({ label: "100 ml", n: 100, u: "ml" }); chips.push({ label: "250 ml", n: 250, u: "ml" }); }
+    else if (has("ml")) { chips.push({ label: "100 g", n: 100, u: "g" }); chips.push({ label: "250 ml", n: 250, u: "ml" }); chips.push({ label: "330 ml", n: 330, u: "ml" }); }
+    else { chips.push({ label: "100 g", n: 100, u: "g" }); chips.push({ label: "150 g", n: 150, u: "g" }); chips.push({ label: "200 g", n: 200, u: "g" }); }
+    const seen = new Set(); const uniq = chips.filter(c => !seen.has(c.n + c.u) && seen.add(c.n + c.u)).slice(0, 7);
+    const curUnit = us.some(u => u.key === S.unit) ? S.unit : (us[0] || {}).key;
     const slots = O.slots || ["Meal 1", "Meal 2", "Snack", "Breakfast", "Extra"];
     return `<form id="flreview" class="fl-review" autocomplete="off">
       <div class="fl-head"><button type="button" class="btn ghost small" data-fl="back">‹ Results</button><button type="button" class="fl-favbtn ${fav ? "on" : ""}" data-fl="fav" data-id="${esc(r.id)}" aria-pressed="${!!fav}" aria-label="Favourite">${fav ? "★" : "☆"}</button></div>
       <h3 class="fl-title">${esc(r.name)}${r.brand ? ` <small>${esc(r.brand)}</small>` : ""}</h3>
       <p class="fl-source">${esc(FL.sourceLine(r))}${r.portionEst ? " · portion estimated" : ""}</p>
-      <label class="field"><span class="label">Amount</span><input type="text" id="flamt" inputmode="decimal" value="${esc(S.amountText)}" placeholder="${esc(unitsFor(r))}" aria-label="Amount"></label>
-      <div class="fl-chips">${uniq.map(c => `<button type="button" class="chip ${c.amt === S.amountText ? "on" : ""}" data-fl="portion" data-amt="${esc(c.amt)}">${esc(c.label)}</button>`).join("")}</div>
+      <div class="field"><span class="label">Amount</span><div class="fl-amt"><input type="text" id="flamt" inputmode="decimal" value="${esc(S.amt)}" placeholder="How much" aria-label="Amount">
+        <select id="flunit" aria-label="Unit">${us.map(u => `<option value="${esc(u.key)}" ${u.key === curUnit ? "selected" : ""}>${esc(u.label)}</option>`).join("")}</select></div></div>
+      <div class="fl-chips">${uniq.map(c => `<button type="button" class="chip ${String(c.n) === String(S.amt).trim() && c.u === curUnit ? "on" : ""}" data-fl="portion" data-n="${c.n}" data-u="${esc(c.u)}">${esc(c.label)}</button>`).join("")}</div>
       <div id="flnums">${numbersHtml()}</div>
       ${r.includes && r.includes.length ? `<p class="muted fl-hint">Includes: ${esc(r.includes.join(", "))}</p>` : ""}
       <button type="button" class="fl-detbtn" data-fl="details" aria-expanded="${S.details}">${S.details ? "Hide details" : "Details"}</button>
@@ -193,6 +202,7 @@ const FoodSearch = (() => {
 .fl-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center}.fl-nums div{background:var(--surface-2,var(--sunk));border-radius:10px;padding:8px 4px}.fl-nums b{display:block;font-size:1.1rem}.fl-nums small{color:var(--fg-muted);font-size:.7rem}.fl-nums .unk b{color:var(--fg-faint)}.fl-nums.fl-bad{color:var(--bad);font-size:.85rem}
 .fl-detbtn{align-self:flex-start;border:0;background:transparent;color:var(--accent);font:inherit;font-size:.85rem;padding:0;text-decoration:underline}
 .fl-details{margin:0;padding-left:18px;font-size:.8rem;color:var(--fg-muted);word-break:break-word}.fl-details a{color:var(--accent)}
+.fl-amt{display:flex;gap:8px}.fl-amt input{flex:1 1 0;min-width:0;box-sizing:border-box}.fl-amt select{flex:0 1 46%;min-width:0;max-width:46%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg);font:inherit;font-weight:700}
 .fl-acts{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center}.fl-acts select{min-width:0;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg)}
 .fl-eaten{display:flex;align-items:center;gap:6px;font-size:.85rem;white-space:nowrap}
 .fl-custom{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:12px;background:var(--surface-2,var(--sunk))}.fl-custom .field input{width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--fg);font:inherit}
