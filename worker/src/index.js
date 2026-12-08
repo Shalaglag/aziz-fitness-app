@@ -19,7 +19,8 @@
  *
  *   ChatGPT plugin (link.js, account.js; the plugin is a ChatGPT Site that forwards its tools here):
  *   POST /v1/link/start  {refreshToken} -> {code}   owner only, from Mizan's Settings; a one-time pairing code
- *   GET  /v1/link/status, POST /v1/link/revoke      owner only
+ *   GET  /v1/link/status, POST /v1/link/revoke      owner only (status also carries features.activity, the
+ *                                                   per-account switch the app reads before it offers activity sync)
  *   POST /v1/link/claim  {code} -> {token}          the plugin trades the code for its link token (once)
  *   GET  /v1/gpt/tools                              the tool list (names, descriptions, input schemas)
  *   POST /v1/gpt/call    {tool, args}               link token only; runs one tool as the owner, through firestore.rules
@@ -227,7 +228,7 @@ async function linkRoutes(url, req, env) {
     await book.linkStart({ uid: who.uid, email: who.email, refreshToken: fresh.refreshToken, codeHash: await sha256(normCode(code)), now });
     return json(200, { code, expiresInSec: 600 });
   }
-  if (url.pathname === "/v1/link/status" && req.method === "GET") { const who = await owner(req, env); return json(200, await book.linkStatus({ uid: who.uid })); }
+  if (url.pathname === "/v1/link/status" && req.method === "GET") { const who = await owner(req, env); return json(200, Object.assign(await book.linkStatus({ uid: who.uid }), { features: { activity: String(env.ACTIVITY_TOOLS || "").toLowerCase() !== "off" } })); }
   if (url.pathname === "/v1/link/revoke" && req.method === "POST") { const who = await owner(req, env); await book.linkRevoke({ uid: who.uid }); return json(200, { linked: false, waiting: false }); }
   if (url.pathname === "/v1/link/claim" && req.method === "POST") {
     const b = await smallBody(req, 1024);
@@ -236,7 +237,7 @@ async function linkRoutes(url, req, env) {
     const r = await book.linkClaim({ codeHash: await sha256(code), tokenHash: await sha256(token), now });
     return r.ok ? json(200, { token }) : json(r.status || 400, { error: r.error });
   }
-  if (url.pathname === "/v1/gpt/tools" && req.method === "GET") return json(200, { tools: toolList() });
+  if (url.pathname === "/v1/gpt/tools" && req.method === "GET") return json(200, { tools: toolList({ activity: env.ACTIVITY_TOOLS }) });
   if (url.pathname === "/v1/gpt/call" && req.method === "POST") {
     const token = bearer(req); if (!token) throw err("not_linked", 401);
     const b = await smallBody(req, 64 * 1024);
@@ -244,7 +245,7 @@ async function linkRoutes(url, req, env) {
     if (!acc.ok) return json(acc.status || 401, { error: acc.error });
     if (!isAllowed(acc, env)) return json(403, { error: "not_allowed" });
     const store = userStore({ projectId: env.FIREBASE_PROJECT_ID, uid: acc.uid, idToken: acc.idToken, base: env.FIRESTORE_URL });
-    const result = await runTool(store, String(b.tool || ""), b.args, { now, tz: tz(env), fetch, fdcKey: env.FDC_API_KEY });
+    const result = await runTool(store, String(b.tool || ""), b.args, { now, tz: tz(env), fetch, fdcKey: env.FDC_API_KEY, activity: env.ACTIVITY_TOOLS });
     return json(200, { ok: true, result });
   }
   return null;

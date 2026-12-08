@@ -1373,6 +1373,64 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.deepStrictEqual(errors, []);
       await page.close();
     });
+    await t.test("Activity for ChatGPT: hidden and silent unless the account is offered it; reads only after Switch on; off and delete work", async () => {
+      // Aziz, Dec 8: three people use Mizan; the other two must not notice anything unless they opt in.
+      const init = () => {
+        const today = new Date(); const z = n => String(n).padStart(2, "0"); const iso = `${today.getFullYear()}-${z(today.getMonth() + 1)}-${z(today.getDate())}`;
+        window.__hact = [];
+        const granted = { steps: true, distance: true, activeCalories: true, totalCalories: true, exercise: true, heartRate: true, restingHeartRate: true, sleep: true, weight: true, bodyFat: true, background: false, history: false };
+        window.Capacitor = { isNativePlatform: () => true, getPlatform: () => "android", Plugins: { HealthActivity: {
+          status: async () => { window.__hact.push("status"); return { available: "available", granted }; },
+          requestAccess: async a => { window.__hact.push("request:" + a.set); return { available: "available", granted: Object.assign({}, granted, a.set === "extras" ? { background: true, history: true } : {}) }; },
+          read: async () => { window.__hact.push("read"); return { days: { [iso]: { steps: 4321, distanceM: 3000, totalKcal: 2100, src: { steps: ["com.sec.android.app.shealth"] } } }, sessions: [], bodyFat: [], weights: [{ timeMs: Date.now(), kg: 70.5, origin: "com.sec.android.app.shealth" }], sleep: [], granted, errors: [] }; },
+          setBackground: async a => { window.__hact.push("bg:" + a.enabled); window.__hactBg = a; return { enabled: a.enabled }; } } } };
+      };
+      const { page, errors } = await openApp(browser, PHONES[0], seed, { init });
+      const fold = () => page.evaluate(() => { const d = [...document.querySelectorAll("#main details")].find(x => /Activity for ChatGPT/.test(x.querySelector("summary").textContent)); if (d) { d.open = true; d.scrollIntoView(); } return d ? d.textContent : null; });
+      const tap = async act => { await page.evaluate(a => document.querySelector(`[data-act="${a}"]`).click(), act); await page.waitForTimeout(450); };
+      let features = { activity: false }, status = 200;
+      await page.route("https://mizan.test/v1/link/**", async route => { await route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(status === 200 ? { linked: true, waiting: false, features } : { error: "not_allowed" }) }); });
+      const signIn = () => page.evaluate(() => { window.__fs = {}; const docRef = (path) => ({ ref: null, set: async (d, o) => { window.__fs[path] = Object.assign({}, o && o.merge ? window.__fs[path] : {}, d); }, collection: c => colRef(path + "/" + c) });
+        const colRef = path => ({ doc: id => docRef(path + "/" + id), get: async () => ({ docs: Object.keys(window.__fs).filter(k => k.startsWith(path + "/")).map(k => ({ ref: k })) }) });
+        const fs = { collection: c => colRef(c), batch: () => { const del = []; return { delete: r => del.push(r), commit: async () => del.forEach(k => delete window.__fs[k]) }; } };
+        window.FITNESS_CLOUD_CONFIG = Object.assign({}, window.FITNESS_CLOUD_CONFIG, { coachEndpoint: "https://mizan.test", apiKey: "KEY", projectId: "proj" });
+        window.CloudStore = Object.assign(window.CloudStore || {}, { currentEmail: () => "someone@example.com", idToken: () => Promise.resolve("ID.TOKEN"), refreshToken: () => "REFRESH-TOKEN", raw: () => ({ fs, uid: "u1", email: "someone@example.com" }) }); gptLink = { state: "idle" }; render(); });
+      // 1. signed out: no card, the plugin is never touched
+      await go(page, "settings"); await page.waitForTimeout(300);
+      assert.strictEqual(await fold(), null);
+      // 2. signed in, but the service does not offer it to this account (and then: refuses the account outright)
+      await signIn(); await page.waitForTimeout(400); assert.strictEqual(await fold(), null);
+      status = 403; await page.evaluate(() => { gptLink = { state: "idle" }; render(); }); await page.waitForTimeout(400); assert.strictEqual(await fold(), null);
+      assert.deepStrictEqual(await page.evaluate(() => window.__hact), [], "nothing read or asked for an account without the feature");
+      assert.strictEqual(await page.evaluate(() => !!S.docs.prefs.activity), false);
+      // 3. offered: the card explains and waits; still nothing read
+      status = 200; features = { activity: true }; await page.evaluate(() => { gptLink = { state: "idle" }; render(); }); await page.waitForTimeout(450);
+      assert.match(await fold(), /Off until you switch it on/);
+      assert.deepStrictEqual(await page.evaluate(() => window.__hact), []);
+      // 4. Switch on: consent saved, the phone's sheet, one read, the day lands in the account's own activity collection
+      await tap("hacton");
+      assert.deepStrictEqual(await page.evaluate(() => window.__hact.slice(0, 2)), ["status", "request:data"]);
+      const saved = await page.evaluate(() => { const k = Object.keys(window.__fs); return { keys: k, doc: window.__fs[k[0]], meta: S.docs.prefs.activity, weights: Object.values(S.docs.weights).filter(w => w.kg === 70.5).length, target: (S.docs.prefs.main.profile || {}).cutKcal }; });
+      assert.strictEqual(saved.keys.length, 1); assert.match(saved.keys[0], /^users\/u1\/activity\/\d{4}-\d{2}-\d{2}$/);
+      assert.strictEqual(saved.doc.steps, 4321); assert.strictEqual(saved.doc.via, "app"); assert.strictEqual(saved.doc.hcKg, 70.5); assert.ok(!("activeKcal" in saved.doc), "a missing metric is not written as 0");
+      assert.strictEqual(saved.meta.enabled, true); assert.ok(saved.meta.consentAt && saved.meta.lastSyncAt);
+      assert.strictEqual(saved.weights, 0, "a Health Connect weight never becomes a weigh-in");
+      assert.match(await fold(), /Last synced today/); assert.match(await fold(), /Active calories\s*nothing in Health Connect/);
+      assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      // 5. background is a separate yes; the sign-in goes to the native job only
+      await tap("hactbg");
+      assert.deepStrictEqual(await page.evaluate(() => window.__hactBg), { enabled: true, refreshToken: "REFRESH-TOKEN", apiKey: "KEY", projectId: "proj", uid: "u1" });
+      assert.strictEqual(await page.evaluate(() => JSON.stringify(localStorage).includes("REFRESH-TOKEN") || JSON.stringify(S.docs).includes("REFRESH-TOKEN")), false);
+      // 6. delete asks twice, removes the synced days, stops the job and switches the feature off
+      await fold(); await tap("hactdel"); assert.strictEqual(await page.evaluate(() => Object.keys(window.__fs).length), 1);
+      await fold(); await tap("hactdel");
+      assert.strictEqual(await page.evaluate(() => Object.keys(window.__fs).length), 0); assert.strictEqual(await page.evaluate(() => window.__hactBg.enabled), false);
+      assert.strictEqual(await page.evaluate(() => S.docs.prefs.activity.enabled), false); assert.match(await fold(), /Off until you switch it on/);
+      // 7. rollback from the service: the card goes away
+      features = { activity: false }; await page.evaluate(() => { gptLink = { state: "idle" }; render(); }); await page.waitForTimeout(450); assert.strictEqual(await fold(), null);
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
   } finally {
     await browser.close();
   }

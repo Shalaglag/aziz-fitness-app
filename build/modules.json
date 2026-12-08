@@ -27,6 +27,7 @@
     { "file": "modules/steps/steps.js", "esm": "Steps" },
     { "file": "modules/steps/health-connect-steps.js", "expose": ["HealthConnectSteps"] },
     { "file": "modules/health-connect-body/health-connect-body.js", "expose": ["HealthConnectBody"] },
+    { "file": "modules/health-activity/health-activity.js", "expose": ["HealthActivity"] },
     { "file": "modules/ramadan/ramadan.js", "expose": ["Ramadan"] },
     { "file": "modules/trend-tdee/trend-tdee.js", "expose": ["TrendTDEE"] },
     { "file": "modules/form-cues/exercise-form-guide.json", "json": "FORM_GUIDE" },
