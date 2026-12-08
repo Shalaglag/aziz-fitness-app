@@ -1203,7 +1203,8 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       const home = await page.evaluate(() => ({ pages: [...document.querySelectorAll("#main .setnav [data-p]")].map(b => b.dataset.p), rows: document.querySelectorAll("#main .set-row").length, search: !!document.getElementById("setq"), tall: document.documentElement.scrollHeight, dio: document.getElementById("dioHost").hidden, wide: document.documentElement.scrollWidth - window.innerWidth }));
       assert.ok(home.pages.length >= 8 && home.pages.length <= 10, "pages: " + home.pages);
       assert.deepStrictEqual([home.rows, home.search, home.dio], [0, true, true]);
-      assert.ok(home.tall < 1100, "the list is short (" + home.tall + "px)");
+      // 1200, was 1100: since Dec 8 the page keeps 108 px more empty room at its end so the bottom bar and Coach button cover nothing.
+      assert.ok(home.tall < 1200, "the list is short (" + home.tall + "px)");
       assert.ok(home.wide <= 1);
       const onPages = [];
       for (const id of home.pages) {
@@ -1257,6 +1258,29 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
         }
       });
     }
+
+    await t.test("the end of every page scrolls clear of the bottom bar and the Coach button", async () => {
+      // Aziz, Dec 8 (recording of Settings > Reminders): "The bottom part is blocking something". The phone rule that
+      // makes room for the bar sat before the base `main` rule and lost to it, so the last rows of every page stayed under the bar.
+      const { page, errors } = await openApp(browser, PHONES[0], seed);
+      const end = () => page.evaluate(() => {
+        window.scrollTo(0, 1e6);
+        const shown = [...document.querySelectorAll("#main,#lbHost,#ppHost,#dioHost")].filter(e => !e.hidden && e.getBoundingClientRect().height > 0);
+        const last = shown.sort((a, b) => a.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom).pop();
+        const fab = document.querySelector(".co-fab");
+        return { nav: document.documentElement.dataset.nav, content: last.getBoundingClientRect().bottom - parseFloat(getComputedStyle(last).paddingBottom),
+          bar: document.querySelector(".bottombar").getBoundingClientRect().top, fab: fab && getComputedStyle(fab).display !== "none" ? fab.getBoundingClientRect().top : null };
+      });
+      for (const tab of TABS.concat("settings")) {
+        await go(page, tab);
+        const r = await end();
+        assert.strictEqual(r.nav, "bottom", "the bottom bar is the default");
+        assert.ok(r.content <= r.bar, `${tab}: the page ends ${Math.round(r.content - r.bar)}px under the bottom bar`);
+        if (r.fab != null) assert.ok(r.content <= r.fab, `${tab}: the page ends ${Math.round(r.content - r.fab)}px under the Coach button`);
+      }
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
 
     await t.test("weigh-in reminders: off by default with no native calls; on, off and a notification reply reach the weight log", async () => {
       // Aziz, Dec 3: optional, OFF for new and existing users; no prompt or reminder until switched on in Settings.
