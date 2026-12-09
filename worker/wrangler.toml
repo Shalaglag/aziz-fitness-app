@@ -19,6 +19,10 @@ COACH_TOOLS = "on"
 # WaterH bottle read directly over Bluetooth in the app (modules/bottle-ble, owner account only). "off" hides the
 # card and stops the listening on the next check; logged water stays.
 BOTTLE_BLE = "on"
+# A fixed daily food to take off the owner's list in the app, once (Aziz, Dec 9 2026: he no longer eats the Adonis).
+# The app removes the rule and that day's unticked automatic row, then remembers it did (prefs/main.autoFoodsRetired).
+# Empty = nothing. Owner account only, like the two switches above; the other people using Mizan never see it.
+RETIRE_FIXED = "adonis"
 # Firebase web API key (the same public value as app/cloud-config.js; not a secret). The ChatGPT link uses it to
 # renew the owner's sign-in; firestore.rules still limit every read and write to that account.
 FIREBASE_API_KEY = "AIzaSyB1xvB49LW6gyXM1U7Q1NIO3cKYDkNO_a8"

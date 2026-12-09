@@ -1566,6 +1566,53 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.deepStrictEqual(errors, []);
       await page.close();
     });
+    await t.test("Fixed daily foods: managed in Settings; taking Adonis off one account clears only its unticked row and the plan follows", async () => {
+      const data = today => { const d = seed(today), y = addDays(today, -1);
+        d.days[y] = { date: y, food: [{ id: "ya", name: "Adonis Protein Cookie Dough (50 g)", slot: "Fixed", kcal: 192, p: 22, c: 11.4, f: 6.2, eaten: true, auto: "adonis" }, { id: "yb", name: "Adonis Protein Cookie Dough (50 g)", slot: "Fixed", kcal: 192, p: 22, c: 11.4, f: 6.2, eaten: false, auto: "adonis" }], auto: { adonis: "added" } };
+        return d; };
+      const { page, errors } = await openApp(browser, PHONES[0], data);
+      await page.waitForTimeout(200);
+      const state = () => page.evaluate(() => { const y = Object.keys(S.docs.days).sort()[0]; return { rules: Object.keys((S.docs.prefs.main || {}).autoFoods || {}).sort(), today: (S.docs.days[TODAY].food || []).map(f => f.name + (f.eaten ? " ✓" : "")), yesterday: JSON.stringify(S.docs.days[y]), retired: (S.docs.prefs.main || {}).autoFoodsRetired || null, profile: JSON.stringify((S.docs.prefs.main || {}).profile || null), kcal: kcalTarget(TODAY) }; });
+      let st = await state();
+      assert.ok(st.rules.includes("adonis")); assert.ok(st.today.includes("Adonis Protein Cookie Dough (50 g)"), "planned by itself, unticked");
+      const before = st;
+      // Settings has its own page for it, with on/off, change and delete
+      await go(page, "settings");
+      await page.evaluate(() => setPage("targets")); await page.waitForTimeout(150);
+      let txt = await page.evaluate(() => document.querySelector("#main").textContent);
+      assert.match(txt, /Fixed daily foods/); assert.match(txt, /Adonis Protein Cookie Dough/); assert.match(txt, /count only when you tick them/);
+      assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await page.evaluate(() => document.querySelector('#main [data-af="edit"][data-id="adonis"]').click()); await page.waitForTimeout(150);
+      assert.equal(await page.evaluate(() => document.getElementById("afName").value), "Adonis Protein Cookie Dough (50 g)");
+      await page.evaluate(() => document.querySelector('#main [data-af="edit"][data-id=""]').click()); await page.waitForTimeout(150);
+      assert.equal(await page.evaluate(() => !!document.getElementById("afId")), false, "Cancel closes the change form");
+      // an account the service does not flag: nothing happens
+      await page.evaluate(() => { setFeatureFlags(null); setFeatureFlags({ activity: false, bottle: false }); render(); });
+      assert.deepEqual((await state()).rules, before.rules);
+      // the flagged account, once its data has synced
+      await page.evaluate(() => {
+        const ref = () => ({ set: async () => {}, update: async () => {}, delete: async () => {} });
+        S.db = { collection: () => ({ doc: ref }) }; S.mode = "sync"; S.synced.add("days"); S.synced.add("prefs");
+        setFeatureFlags({ retireFixed: "adonis" }); render();
+      });
+      await page.waitForTimeout(200);
+      st = await state();
+      assert.equal(st.rules.includes("adonis"), false, "rule gone"); assert.deepEqual(st.rules.filter(r => r !== "adonis"), before.rules.filter(r => r !== "adonis"), "other rules stay");
+      assert.deepEqual(st.today, before.today.filter(n => !/Adonis/.test(n)), "only today's unticked Adonis row went");
+      assert.equal(st.yesterday, before.yesterday, "earlier days are not touched");
+      assert.ok(st.retired && st.retired.adonis); assert.equal(st.profile, before.profile); assert.equal(st.kcal, before.kcal, "targets untouched");
+      // the rest of the plan follows: no Adonis in the picker line, the Quick button, the Food check note or Settings
+      await go(page, "food"); await page.waitForTimeout(150);
+      txt = await page.evaluate(() => document.querySelector("#main").textContent);
+      assert.doesNotMatch(txt, /\+ Adonis/); assert.doesNotMatch(txt, /No Adonis yet/);
+      assert.equal(await page.evaluate(() => proteinGapRes(getDay(TODAY)) ? JSON.stringify(proteinGapRes(getDay(TODAY))).includes("Adonis") : false), false);
+      // adding it back by hand sticks: the service's note is acted on once
+      await page.evaluate(() => { const r = AutoFoods.apply("save", { name: "Adonis Protein Cookie Dough (50 g)", slot: "Fixed", kcal: 192, p: 22, c: 11.4, f: 6.2, when: "daily" }, S.docs.prefs.main, getDay(TODAY)); put("prefs", "main", r.prefs); setFeatureFlags({ retireFixed: "adonis" }); render(); });
+      await page.waitForTimeout(200);
+      assert.ok((await state()).rules.some(r => /adonis/.test(r)), "his own choice is kept");
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
   } finally {
     await browser.close();
   }

@@ -76,6 +76,9 @@ function pickSlot(v, ctx) {
 const sum = rows => rows.reduce((a, i) => ({ kcal: a.kcal + (+i.kcal || 0), p: a.p + (+i.p || 0), c: a.c + (+i.c || 0), f: a.f + (+i.f || 0) }), { kcal: 0, p: 0, c: 0, f: 0 });
 const round4 = t => ({ kcal: Math.round(t.kcal), protein: r1(t.p), carbs: r1(t.c), fat: r1(t.f) });
 const rowOut = i => ({ id: i.id, name: i.name, slot: i.slot, kcal: Math.round(+i.kcal || 0), protein: r1(+i.p || 0), carbs: r1(+i.c || 0), fat: r1(+i.f || 0), eaten: !!i.eaten });
+const WHEN_WORDS = { daily: "every day", training: "training days", rest: "rest days", saturday: "Saturdays", friday: "Fridays" };
+const fixedFoods = prefs => Object.values((prefs && prefs.autoFoods) || {}).filter(r => r && r.name && !r.off)
+  .map(r => ({ name: r.name, when: WHEN_WORDS[r.when] || WHEN_WORDS.daily, kcal: Math.round(+r.kcal || 0), protein: r1(+r.p || 0), carbs: r1(+r.c || 0), fat: r1(+r.f || 0) }));
 const dupKey = i => norm(i.name) + "|" + Math.round(+i.kcal || 0);
 
 // Read, change, write back only if nobody else wrote in between; a few tries, then say so.
@@ -135,6 +138,8 @@ async function getDay(store, a, ctx) {
     target: { calories: dk.kcal, protein_g_min: t.proteinMin, carbs_g_max: t.carbsHi, fat_g_max: t.fatHi },
     remaining: { calories: Math.round(dk.kcal - eaten.kcal), protein_g_to_minimum: r1(Math.max(0, (t.proteinMin || 0) - eaten.p)), carbs_g: r1((t.carbsHi || 0) - eaten.c), fat_g: r1((t.fatHi || 0) - eaten.f) },
     food: rows.map(rowOut),
+    // Settings > Fixed daily foods in the app: what Mizan puts on a day by itself as planned rows. Only these repeat.
+    fixed_daily_foods: fixedFoods(prefs),
     // The app's own total: the manual counter plus what the smart bottle (WaterH via Fitbit / Health Connect) reported.
     water_ml: Math.round((+day.water || 0) + (day.waterh && +day.waterh.ml || 0)),
     water: { manual_ml: +day.water || 0, bottle_ml: day.waterh && +day.waterh.ml ? Math.round(+day.waterh.ml) : 0, bottle_synced_at: day.waterh && day.waterh.at || null, bottle_source: day.waterh && day.waterh.source || null },

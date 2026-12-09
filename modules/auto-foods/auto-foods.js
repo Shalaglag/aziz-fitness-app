@@ -175,6 +175,30 @@
     return { day: out, ticked, changed: true };
   }
 
+  // Is this rule on this account's list and switched on? (The shell asks before it mentions a fixed food.)
+  function active(prefs, id) { const r = rules(prefs)[id]; return !!r && !r.off; }
+
+  /* Take a rule off the list and clear its planned, unticked rows from fromDate on (default: none).
+   * Ticked rows and every earlier day stay exactly as they are. days: { [date]: dayDoc }.
+   * Returns { prefs, days: { [date]: changed day } , changed }. Never mutates its input. */
+  function retire(prefs, days, id, fromDate) {
+    prefs = prefs || {};
+    const map = rules(prefs), rule = map[id];
+    const out = { prefs: null, days: {}, changed: false };
+    if (rule) { out.prefs = Object.assign({}, prefs, { autoFoods: remove(map, id), autoFoodsSeeded: true }); out.changed = true; }
+    if (fromDate) for (const date of Object.keys(days || {})) {
+      const day = days[date];
+      if (date < fromDate || !day || !Array.isArray(day.food)) continue;
+      const gone = day.food.filter(r => r && !r.eaten && r.auto === id); // only rows this rule added itself
+      if (!gone.length) continue;
+      const d = clone(day);
+      d.food = d.food.filter(r => !gone.some(g => g.id === r.id));
+      d.auto = Object.assign({}, d.auto, { [id]: 'skipped' });
+      out.days[date] = d; out.changed = true;
+    }
+    return out;
+  }
+
   // A removed auto row counts as skipped for that day; an auto row added back clears it.
   function onRemove(day, item) {
     if (!item || !item.auto) return day;
@@ -212,29 +236,34 @@
         ' · <span style="color:' + col + '">' + esc(st) + '</span></small></div>' +
         '<div class="mac">' + r0(r.kcal) + ' kcal<br><span style="color:var(--protein)">' + num(r.p) + 'P</span> <span style="color:var(--carbs)">' + num(r.c) + 'C</span> <span style="color:var(--fat)">' + num(r.f) + 'F</span></div>' +
         '<button class="btn ghost small" data-af="toggle" data-id="' + esc(r.id) + '" aria-pressed="' + (!r.off) + '">' + (r.off ? 'Off' : 'On') + '</button>' +
+        '<button class="btn ghost small" data-af="edit" data-id="' + esc(r.id) + '">Edit</button>' +
         '<button class="x" data-af="del" data-id="' + esc(r.id) + '" aria-label="Delete rule">×</button>' +
         '</div>';
     }).join('');
     const known = new Set(rs.map(r => norm(r.name)));
     const chips = (day.food || []).filter(i => i && i.name && !i.auto && !known.has(norm(i.name)))
       .map(i => '<button class="chip" data-af="from" data-id="' + esc(i.id) + '" title="Repeat this food">↻ ' + esc(String(i.name).split(' (')[0]) + '</button>').join('');
-    const whenOpts = Object.keys(WHEN).map(k => '<option value="' + k + '">' + esc(WHEN[k]) + '</option>').join('');
-    const slotOpts = SLOTS.filter(s => s !== 'Drink').map(s => '<option' + (s === 'Extra' ? ' selected' : '') + '>' + s + '</option>').join('');
+    const ed = opts.edit && (map || {})[opts.edit] || null; // the rule being changed, if any
+    const v = k => ed ? ' value="' + esc(ed[k]) + '"' : '';
+    const whenOpts = Object.keys(WHEN).map(k => '<option value="' + k + '"' + (ed && ed.when === k ? ' selected' : '') + '>' + esc(WHEN[k]) + '</option>').join('');
+    const slotOpts = SLOTS.filter(s => s !== 'Drink' || (ed && ed.slot === 'Drink')).map(s => '<option' + (s === (ed ? ed.slot : 'Extra') ? ' selected' : '') + '>' + s + '</option>').join('');
     return '<div class="card af-card">' +
       '<div class="spread"><h3>Repeats automatically</h3><span class="muted" style="font-size:.85rem">Added as planned when you open the day</span></div>' +
       (rows ? '<div class="items">' + rows + '</div>' : '<p class="muted">Nothing repeats yet. Add a food below and it shows up planned on the days you choose; tick it when eaten or remove it to skip that day.</p>') +
       (chips ? '<div style="margin-top:8px"><span class="label">Repeat a food from this day</span><div class="row" style="margin-top:6px">' + chips + '</div></div>' : '') +
-      '<details style="margin-top:10px"><summary>Add a repeating food</summary>' +
+      '<details style="margin-top:10px"' + (ed ? ' open' : '') + '><summary>' + (ed ? 'Change ' + esc(String(ed.name).split(' (')[0]) : 'Add a repeating food') + '</summary>' +
       '<form data-form="af-save" style="display:flex;flex-direction:column;gap:10px;margin-top:8px">' +
-      '<div class="row"><input type="text" id="afName" placeholder="Name, e.g. ISO100 scoop" style="flex:1;min-width:12em" required maxlength="80" aria-label="Food name">' +
+      (ed ? '<input type="hidden" id="afId" value="' + esc(ed.id) + '">' : '') +
+      '<div class="row"><input type="text" id="afName" placeholder="Name, e.g. ISO100 scoop" style="flex:1;min-width:12em" required maxlength="80" aria-label="Food name"' + v('name') + '>' +
       '<select id="afSlot" aria-label="Slot">' + slotOpts + '</select></div>' +
-      '<div class="row"><label class="field"><span class="label">kcal</span><input type="number" id="afK" step="1" required></label>' +
-      '<label class="field"><span class="label">Protein</span><input type="number" id="afP" step="0.1"></label>' +
-      '<label class="field"><span class="label">Carbs</span><input type="number" id="afC" step="0.1"></label>' +
-      '<label class="field"><span class="label">Fat</span><input type="number" id="afF" step="0.1"></label></div>' +
+      '<div class="row"><label class="field"><span class="label">kcal</span><input type="number" id="afK" step="1" required' + v('kcal') + '></label>' +
+      '<label class="field"><span class="label">Protein</span><input type="number" id="afP" step="0.1"' + v('p') + '></label>' +
+      '<label class="field"><span class="label">Carbs</span><input type="number" id="afC" step="0.1"' + v('c') + '></label>' +
+      '<label class="field"><span class="label">Fat</span><input type="number" id="afF" step="0.1"' + v('f') + '></label></div>' +
       '<div class="row"><select id="afWhen" aria-label="When">' + whenOpts + '</select>' +
-      '<label class="row" style="font-size:.9rem"><input type="checkbox" id="afEst"> Estimate</label>' +
-      '<button class="btn small" type="submit">Repeat it</button></div>' +
+      '<label class="row" style="font-size:.9rem"><input type="checkbox" id="afEst"' + (ed && ed.est ? ' checked' : '') + '> Estimate</label>' +
+      '<button class="btn small" type="submit">' + (ed ? 'Save changes' : 'Repeat it') + '</button>' +
+      (ed ? '<button class="btn ghost small" type="button" data-af="edit" data-id="">Cancel</button>' : '') + '</div>' +
       '</form></details>' +
       (opts.hasDrinks ? '<p class="muted" style="font-size:.85rem;margin-top:8px">Supplements (creatine, D3, omega-3, magnesium) are scheduled in the Drinks and supplements card on Today, not here.</p>' : '') +
       '</div>';
@@ -243,7 +272,7 @@
   function readForm(doc) {
     const g = id => { const el = doc.getElementById(id); return el ? el.value : ''; };
     const est = doc.getElementById('afEst');
-    return { name: g('afName'), slot: g('afSlot'), kcal: g('afK'), p: g('afP'), c: g('afC'), f: g('afF'), when: g('afWhen'), est: !!(est && est.checked) };
+    return { id: g('afId'), name: g('afName'), slot: g('afSlot'), kcal: g('afK'), p: g('afP'), c: g('afC'), f: g('afF'), when: g('afWhen'), est: !!(est && est.checked) };
   }
 
   // One entry point for the shell's click/submit handlers.
@@ -262,7 +291,15 @@
       if (out) { out = clone(out); out.food = out.food.map(i => i.id === item.id ? Object.assign({}, i, { auto: r.id }) : i); out.auto = Object.assign({}, out.auto, { [r.id]: 'added' }); }
       return { prefs: setRules(upsert(map, r)), day: out, toast: r.name + ' now repeats every day. Change when in the Repeats card.' };
     }
+    if (action === 'edit') return { edit: map[data.id] ? data.id : null };
     if (action === 'save') {
+      const old = data.id && map[data.id];
+      if (old) { // change a rule in place: same id, so days that already have it are not given a second row
+        const r = fromFood(Object.assign({}, data, { drink: old.drink ? { key: old.drink } : null, slot: old.drink ? 'Drink' : data.slot }), { when: data.when, id: old.id, now: old.created });
+        if (!r) return { toast: 'Give the food a name.' };
+        if (old.off) r.off = true;
+        return { prefs: setRules(upsert(map, r)), edit: null, toast: r.name + ' saved. Days that already have it keep their row.' };
+      }
       const r = fromFood(data, { when: data.when, existing: map, now: opts.now });
       if (!r) return { toast: 'Give the food a name.' };
       return { prefs: setRules(upsert(map, r)), toast: r.name + ' repeats ' + WHEN[r.when].toLowerCase() + ', starting with today.' };
@@ -288,5 +325,5 @@
     return Object.values(out);
   }
 
-  return { WHEN, SLOTS, defaults, seed, rules, list, due, fromFood, plan, onRemove, onRestore, upsert, remove, toggle, status, html, readForm, apply, adherence, slug, workoutRule, usesWorkoutDrink, afterWorkoutOn, afterWorkout };
+  return { WHEN, SLOTS, defaults, seed, rules, list, due, fromFood, plan, onRemove, onRestore, upsert, remove, toggle, status, html, readForm, apply, active, retire, adherence, slug, workoutRule, usesWorkoutDrink, afterWorkoutOn, afterWorkout };
 });
