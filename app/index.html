@@ -67353,7 +67353,8 @@ function waterFluid(ml, goal){
   ml=Math.max(0, Math.round(+ml||0));
   const pct=goal?ml/goal:0, lvl=Math.round(Math.min(1,pct)*88)+4, from=lastWaterLvl; lastWaterLvl=lvl;
   const wave='<path d="M0 8 Q50 0 100 8 T200 8 T300 8 T400 8 V16 H0Z"/>';
-  const sub = pct>=1 ? `Goal hit · ${Math.round(pct*100)}% of ${goal.toLocaleString("en-US")} ml` : `${Math.round(pct*100)}% of ${goal.toLocaleString("en-US")} ml goal`;
+  // Whole percents are cut, not rounded up: the same rule the WaterH bottle's own screen uses, so the two always agree.
+  const sub = pct>=1 ? `Goal hit · ${Math.floor(pct*100)}% of ${goal.toLocaleString("en-US")} ml` : `${Math.floor(pct*100)}% of ${goal.toLocaleString("en-US")} ml goal`;
   return `<div class="wfill" role="img" aria-label="${ml} ml of water, ${sub}">
     <div class="wfill-liq" style="--lvl:${lvl}%;--from:${from}%"><svg class="wv2" viewBox="0 0 400 16" preserveAspectRatio="none" aria-hidden="true">${wave}</svg><svg class="wv1" viewBox="0 0 400 16" preserveAspectRatio="none" aria-hidden="true">${wave}</svg></div>
     <div class="wfill-txt"><div class="wfill-n">${ml.toLocaleString("en-US")}<small>ml</small></div><div class="wfill-sub">${sub}</div></div>
