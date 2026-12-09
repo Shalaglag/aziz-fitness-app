@@ -664,8 +664,10 @@
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const r0 = n => Math.round(n);
-  const ST = { date: '', items: null, warnings: [], source: '', busy: '', error: '', text: '', showText: false, result: null, opts: { adonis: true, onlyConfirmed: false, priority: 'protein', avoid: [], lockSnacks: [] }, canImage: null, ctl: null, loadedFor: '' };
+  const ST = { date: '', items: null, warnings: [], source: '', busy: '', error: '', text: '', showText: false, result: null, opts: { adonis: null, onlyConfirmed: false, priority: 'protein', avoid: [], lockSnacks: [] }, canImage: null, ctl: null, loadedFor: '' };
   let H = null;
+  // Adonis in the plan: the tick box when it was touched, otherwise whether it is one of this account's fixed foods.
+  const adonisOn = () => ST.opts.adonis == null ? !(H && H.adonis) || !!H.adonis() : !!ST.opts.adonis;
 
   function sync() {
     const d = H.date();
@@ -797,9 +799,9 @@
   function runOptimizer() {
     const d = H.date();
     const dt = H.dayType(d);
-    ST.result = optimize(ST.items, H.engine, { dayType: dt, adonis: ST.opts.adonis, dislikes: H.dislikes(), targets: H.targets ? H.targets(d) : null, onlyConfirmed: ST.opts.onlyConfirmed, top: 3, priority: ST.opts.priority, avoid: ST.opts.avoid, lockSnacks: ST.opts.lockSnacks });
+    ST.result = optimize(ST.items, H.engine, { dayType: dt, adonis: adonisOn(), dislikes: H.dislikes(), targets: H.targets ? H.targets(d) : null, onlyConfirmed: ST.opts.onlyConfirmed, top: 3, priority: ST.opts.priority, avoid: ST.opts.avoid, lockSnacks: ST.opts.lockSnacks });
     // A locked snack pair that no longer fits (menu changed, items skipped): fall back to free snacks.
-    if (ST.opts.lockSnacks.length && (!ST.result.options || !ST.result.options.length)) { ST.opts.lockSnacks = []; ST.result = optimize(ST.items, H.engine, { dayType: dt, adonis: ST.opts.adonis, dislikes: H.dislikes(), targets: H.targets ? H.targets(d) : null, onlyConfirmed: ST.opts.onlyConfirmed, top: 3, priority: ST.opts.priority, avoid: ST.opts.avoid }); }
+    if (ST.opts.lockSnacks.length && (!ST.result.options || !ST.result.options.length)) { ST.opts.lockSnacks = []; ST.result = optimize(ST.items, H.engine, { dayType: dt, adonis: adonisOn(), dislikes: H.dislikes(), targets: H.targets ? H.targets(d) : null, onlyConfirmed: ST.opts.onlyConfirmed, top: 3, priority: ST.opts.priority, avoid: ST.opts.avoid }); }
     ST.result.dayType = dt;
   }
   // Priority and leave-out words are remembered (host.setPickPrefs, synced) so the next menu uses them too.
@@ -1032,7 +1034,7 @@
     if (has && !ST.result && !ST.busy) { try { runOptimizer(); } catch (e) { ST.result = null; } }
     const flagged = has ? ST.items.filter(it => it.needsCheck && !it.skip).length : 0;
     return `<div class="card mi" id="menuPicker">
-      <div class="spread"><h3>Pick from a menu</h3><span class="muted" style="font-size:.85rem">2 meals + 2 snacks${ST.opts.adonis ? ' + Adonis' : ''}</span></div>
+      <div class="spread"><h3>Pick from a menu</h3><span class="muted" style="font-size:.85rem">2 meals + 2 snacks${adonisOn() ? ' + Adonis' : ''}</span></div>
       ${has ? '' : `<p class="muted mi-sub">Upload the Nutreeze meal-prep menu as a PDF${ST.canImage === false ? '' : ' or screenshots'}. It picks the best day for your ${T.kcal.toLocaleString('en-US')} kcal budget the way you choose (most protein, lower fat…), says why, and leaves out what you don't want.</p>`}
       <div class="mi-drop">
         <label class="btn ${has ? 'ghost small ' : ''}mi-file">${has ? 'New menu' : 'Upload menu'}<input type="file" id="miFile" accept="${accept}" multiple${ST.busy ? ' disabled' : ''}></label>
@@ -1049,7 +1051,7 @@
         <details class="mi-alt mi-menu"${flagged ? ' open' : ''}><summary><span class="mi-sum" style="margin-left:0">Menu items (${ST.items.length}) and settings</span></summary>
           ${itemsTable(ST.items, bans, T)}
           <div class="row" style="flex-wrap:wrap;gap:12px">
-            <label class="mi-sub"><input type="checkbox" id="miAdonis"${ST.opts.adonis ? ' checked' : ''}> Adonis cookie dough</label>
+            <label class="mi-sub"><input type="checkbox" id="miAdonis"${adonisOn() ? ' checked' : ''}> Adonis cookie dough</label>
             <label class="mi-sub"><input type="checkbox" id="miConfirmed"${ST.opts.onlyConfirmed ? ' checked' : ''}> Only use checked numbers</label>
           </div>
         </details>` : ''}

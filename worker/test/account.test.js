@@ -267,3 +267,12 @@ test("get_day totals water the way the app does: manual counter plus the smart b
   const e = await run(fakeStore({}), "get_day", {});
   assert.equal(e.water_ml, 0); assert.equal(e.water.bottle_synced_at, null);
 });
+
+test("get_day lists the account's fixed daily foods: only rules that are on", async () => {
+  const autoFoods = { gatorade: { id: "gatorade", name: "Gatorade 1 L", slot: "Drink", kcal: 240, p: 0, c: 60, f: 0, when: "training", drink: "gatorade" }, iso: { id: "iso", name: "ISO100 scoop", kcal: 120, p: 25, c: 2, f: 0.5, when: "daily", off: true } };
+  const s = fakeStore({ prefs: { main: { autoFoods, autoFoodsRetired: { adonis: "2026-12-09" } } }, days: { "2026-12-07": { date: "2026-12-07", food: [{ id: "g", name: "Gatorade 1 L", slot: "Drink", kcal: 240, p: 0, c: 60, f: 0, eaten: false, auto: "gatorade" }] } } });
+  const d = await run(s, "get_day", {});
+  assert.deepEqual(d.fixed_daily_foods, [{ name: "Gatorade 1 L", when: "training days", kcal: 240, protein: 0, carbs: 60, fat: 0 }]);
+  assert.equal(d.eaten.kcal, 0); assert.equal(d.planned_including_not_eaten.kcal, 240); assert.equal(d.remaining.calories, 2000);
+  assert.deepEqual((await run(fakeStore({}), "get_day", {})).fixed_daily_foods, []);
+});

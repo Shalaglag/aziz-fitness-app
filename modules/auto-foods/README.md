@@ -16,6 +16,9 @@ Idea 24 from the app-ideas list (MacroFactor-style scheduled foods). Adonis ever
 ## Tick after a workout (Dec 8 2026)
 `afterWorkout(day, prefs, {uid, planDrink, now, on})` confirms the Gatorade rule's row when a workout is finished (adds the row first if the day has none). Once per day via `days/{date}.autoTicked = {ruleId: true}`, so unticking it sticks. Nothing happens when the row was already ticked, was removed that day, or the rule is off or deleted. `afterWorkoutOn(prefs, days)` reads `prefs/main.autoFoodsAfterWorkout` (true/false); unset, it is on only for someone who has ticked Gatorade before. Switch: Settings > Workout.
 
+## Managing the list (Dec 9 2026)
+The card is in Settings > Your numbers > Fixed daily foods and in the Food fold of the same name: On/Off, **Edit** (`apply("edit", {id})` returns `{edit}`; the shell passes it back as `html(..., {edit})` and the form saves in place under the same id), delete, add. `active(prefs, id)` says whether a rule is on the list and on; the shell's `afOn` uses it so the picker, the Quick button and the notes stop mentioning a food that was removed. `retire(prefs, days, id, fromDate)` removes a rule and its unticked automatic rows from `fromDate` on (ticked rows and earlier days stay); the shell runs it once for an account the Mizan service names (`features.retireFixed`, `prefs/main.autoFoodsRetired`).
+
 ## Data
 - `prefs/main.autoFoods = {id: {id, name, slot, kcal, p, c, f, est, when, drink, off, created}}`, `when` one of `daily | training | rest | saturday | friday`. `prefs/main.autoFoodsSeeded = true` once the two defaults were written, so deleting them all doesn't bring them back.
 - `days/{date}.auto` as above; auto rows carry `auto: ruleId`.

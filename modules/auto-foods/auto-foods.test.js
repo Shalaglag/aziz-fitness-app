@@ -219,3 +219,45 @@ test('after a workout: on by default only for someone who has ticked Gatorade be
   assert.equal(AF.afterWorkoutOn(Object.assign({}, prefs, { autoFoodsAfterWorkout: true }), never), true);
   assert.equal(AF.afterWorkoutOn({ autoFoodsAfterWorkout: true }, used), false, 'no Gatorade rule, nothing to tick');
 });
+
+test('retire: the rule goes, unticked auto rows from the given date go, everything else stays', () => {
+  const prefs = AF.seed({ dislikes: ['tuna'] }, 1);
+  const mk = (date, eaten) => { const d = AF.plan({ date, food: [{ id: 'm' + date, name: 'Chicken Majboos', slot: 'Meal 1', kcal: 600, p: 60, c: 60, f: 12, eaten: true }] }, prefs, TRAIN, { uid }).day; d.food.find(f => f.auto === 'adonis').eaten = eaten; return d; };
+  const days = { '2026-12-07': mk('2026-12-07', true), '2026-12-08': mk('2026-12-08', false), '2026-12-09': mk('2026-12-09', false), '2026-12-10': mk('2026-12-10', true) };
+  const before = JSON.stringify(days);
+  const r = AF.retire(prefs, days, 'adonis', '2026-12-09');
+  assert.equal(JSON.stringify(days), before, 'input untouched');
+  assert.equal(r.prefs.autoFoods.adonis, undefined);
+  assert.ok(r.prefs.autoFoods.gatorade, 'other rules stay');
+  assert.deepEqual(r.prefs.dislikes, ['tuna']);
+  assert.equal(r.prefs.autoFoodsSeeded, true, 'defaults do not come back');
+  assert.deepEqual(Object.keys(r.days), ['2026-12-09'], 'only the day with an unticked row from that date on');
+  const d9 = r.days['2026-12-09'];
+  assert.equal(d9.food.some(f => f.auto === 'adonis'), false);
+  assert.equal(d9.food.filter(f => f.auto === 'gatorade').length, 1);
+  assert.equal(d9.food.some(f => f.name === 'Chicken Majboos' && f.eaten), true);
+  assert.equal(d9.auto.adonis, 'skipped');
+  // nothing is planned again afterwards, and a second run changes nothing
+  assert.equal(AF.plan(d9, r.prefs, TRAIN, { uid }).changed, false);
+  assert.equal(AF.plan({ date: '2026-12-11', food: [] }, r.prefs, TRAIN, { uid }).day.food.some(f => /Adonis/.test(f.name)), false);
+  assert.equal(AF.retire(r.prefs, Object.assign({}, days, r.days), 'adonis', '2026-12-09').changed, false);
+  assert.equal(AF.active(prefs, 'adonis'), true);
+  assert.equal(AF.active(r.prefs, 'adonis'), false);
+  assert.equal(AF.active({ autoFoods: AF.toggle(prefs.autoFoods, 'adonis') }, 'adonis'), false);
+});
+
+test('edit: a rule is changed in place and keeps its id, drink and on/off', () => {
+  const prefs = AF.seed({}, 1);
+  assert.equal(AF.apply('edit', { id: 'adonis' }, prefs).edit, 'adonis');
+  assert.equal(AF.apply('edit', { id: '' }, prefs).edit, null);
+  const r = AF.apply('save', { id: 'adonis', name: 'Legendary Pastry Strawberry (61 g)', slot: 'Snack', kcal: 180, p: 20, c: 22, f: 9, when: 'training' }, prefs);
+  assert.deepEqual(Object.keys(r.prefs.autoFoods).sort(), ['adonis', 'gatorade']);
+  const a = r.prefs.autoFoods.adonis;
+  assert.equal(a.name, 'Legendary Pastry Strawberry (61 g)');
+  assert.equal(a.kcal, 180); assert.equal(a.when, 'training'); assert.equal(a.slot, 'Snack'); assert.equal(a.created, 1);
+  const g = AF.apply('save', { id: 'gatorade', name: 'Gatorade Zero 1 L', slot: 'Extra', kcal: 10, when: 'daily' }, prefs).prefs.autoFoods.gatorade;
+  assert.equal(g.drink, 'gatorade'); assert.equal(g.slot, 'Drink'); assert.equal(g.kcal, 10);
+  const h = AF.html(prefs.autoFoods, { edit: 'adonis' });
+  assert.match(h, /id="afId" value="adonis"/); assert.match(h, /Save changes/); assert.match(h, /value="192"/);
+  assert.doesNotMatch(AF.html(prefs.autoFoods, {}), /afId/);
+});

@@ -459,6 +459,7 @@ input[type=number]{width:5.2em}
 /* list items */
 .items{display:flex;flex-direction:column}
 .item{display:grid;grid-template-columns:auto 1fr auto auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.af-row{grid-template-columns:minmax(0,1fr) auto auto auto;row-gap:6px}.af-row .nm{grid-column:1/-1}.af-row .mac{text-align:left;white-space:normal;min-width:0}
 .item:first-child{border-top:0}
 .item .nm{min-width:0}
 .item .nm small{display:block;color:var(--muted);font-size:.78rem}
@@ -7502,6 +7503,30 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MusicContr
     return { day: out, ticked, changed: true };
   }
 
+  // Is this rule on this account's list and switched on? (The shell asks before it mentions a fixed food.)
+  function active(prefs, id) { const r = rules(prefs)[id]; return !!r && !r.off; }
+
+  /* Take a rule off the list and clear its planned, unticked rows from fromDate on (default: none).
+   * Ticked rows and every earlier day stay exactly as they are. days: { [date]: dayDoc }.
+   * Returns { prefs, days: { [date]: changed day } , changed }. Never mutates its input. */
+  function retire(prefs, days, id, fromDate) {
+    prefs = prefs || {};
+    const map = rules(prefs), rule = map[id];
+    const out = { prefs: null, days: {}, changed: false };
+    if (rule) { out.prefs = Object.assign({}, prefs, { autoFoods: remove(map, id), autoFoodsSeeded: true }); out.changed = true; }
+    if (fromDate) for (const date of Object.keys(days || {})) {
+      const day = days[date];
+      if (date < fromDate || !day || !Array.isArray(day.food)) continue;
+      const gone = day.food.filter(r => r && !r.eaten && r.auto === id); // only rows this rule added itself
+      if (!gone.length) continue;
+      const d = clone(day);
+      d.food = d.food.filter(r => !gone.some(g => g.id === r.id));
+      d.auto = Object.assign({}, d.auto, { [id]: 'skipped' });
+      out.days[date] = d; out.changed = true;
+    }
+    return out;
+  }
+
   // A removed auto row counts as skipped for that day; an auto row added back clears it.
   function onRemove(day, item) {
     if (!item || !item.auto) return day;
@@ -7539,29 +7564,34 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MusicContr
         ' · <span style="color:' + col + '">' + esc(st) + '</span></small></div>' +
         '<div class="mac">' + r0(r.kcal) + ' kcal<br><span style="color:var(--protein)">' + num(r.p) + 'P</span> <span style="color:var(--carbs)">' + num(r.c) + 'C</span> <span style="color:var(--fat)">' + num(r.f) + 'F</span></div>' +
         '<button class="btn ghost small" data-af="toggle" data-id="' + esc(r.id) + '" aria-pressed="' + (!r.off) + '">' + (r.off ? 'Off' : 'On') + '</button>' +
+        '<button class="btn ghost small" data-af="edit" data-id="' + esc(r.id) + '">Edit</button>' +
         '<button class="x" data-af="del" data-id="' + esc(r.id) + '" aria-label="Delete rule">×</button>' +
         '</div>';
     }).join('');
     const known = new Set(rs.map(r => norm(r.name)));
     const chips = (day.food || []).filter(i => i && i.name && !i.auto && !known.has(norm(i.name)))
       .map(i => '<button class="chip" data-af="from" data-id="' + esc(i.id) + '" title="Repeat this food">↻ ' + esc(String(i.name).split(' (')[0]) + '</button>').join('');
-    const whenOpts = Object.keys(WHEN).map(k => '<option value="' + k + '">' + esc(WHEN[k]) + '</option>').join('');
-    const slotOpts = SLOTS.filter(s => s !== 'Drink').map(s => '<option' + (s === 'Extra' ? ' selected' : '') + '>' + s + '</option>').join('');
+    const ed = opts.edit && (map || {})[opts.edit] || null; // the rule being changed, if any
+    const v = k => ed ? ' value="' + esc(ed[k]) + '"' : '';
+    const whenOpts = Object.keys(WHEN).map(k => '<option value="' + k + '"' + (ed && ed.when === k ? ' selected' : '') + '>' + esc(WHEN[k]) + '</option>').join('');
+    const slotOpts = SLOTS.filter(s => s !== 'Drink' || (ed && ed.slot === 'Drink')).map(s => '<option' + (s === (ed ? ed.slot : 'Extra') ? ' selected' : '') + '>' + s + '</option>').join('');
     return '<div class="card af-card">' +
       '<div class="spread"><h3>Repeats automatically</h3><span class="muted" style="font-size:.85rem">Added as planned when you open the day</span></div>' +
       (rows ? '<div class="items">' + rows + '</div>' : '<p class="muted">Nothing repeats yet. Add a food below and it shows up planned on the days you choose; tick it when eaten or remove it to skip that day.</p>') +
       (chips ? '<div style="margin-top:8px"><span class="label">Repeat a food from this day</span><div class="row" style="margin-top:6px">' + chips + '</div></div>' : '') +
-      '<details style="margin-top:10px"><summary>Add a repeating food</summary>' +
+      '<details style="margin-top:10px"' + (ed ? ' open' : '') + '><summary>' + (ed ? 'Change ' + esc(String(ed.name).split(' (')[0]) : 'Add a repeating food') + '</summary>' +
       '<form data-form="af-save" style="display:flex;flex-direction:column;gap:10px;margin-top:8px">' +
-      '<div class="row"><input type="text" id="afName" placeholder="Name, e.g. ISO100 scoop" style="flex:1;min-width:12em" required maxlength="80" aria-label="Food name">' +
+      (ed ? '<input type="hidden" id="afId" value="' + esc(ed.id) + '">' : '') +
+      '<div class="row"><input type="text" id="afName" placeholder="Name, e.g. ISO100 scoop" style="flex:1;min-width:12em" required maxlength="80" aria-label="Food name"' + v('name') + '>' +
       '<select id="afSlot" aria-label="Slot">' + slotOpts + '</select></div>' +
-      '<div class="row"><label class="field"><span class="label">kcal</span><input type="number" id="afK" step="1" required></label>' +
-      '<label class="field"><span class="label">Protein</span><input type="number" id="afP" step="0.1"></label>' +
-      '<label class="field"><span class="label">Carbs</span><input type="number" id="afC" step="0.1"></label>' +
-      '<label class="field"><span class="label">Fat</span><input type="number" id="afF" step="0.1"></label></div>' +
+      '<div class="row"><label class="field"><span class="label">kcal</span><input type="number" id="afK" step="1" required' + v('kcal') + '></label>' +
+      '<label class="field"><span class="label">Protein</span><input type="number" id="afP" step="0.1"' + v('p') + '></label>' +
+      '<label class="field"><span class="label">Carbs</span><input type="number" id="afC" step="0.1"' + v('c') + '></label>' +
+      '<label class="field"><span class="label">Fat</span><input type="number" id="afF" step="0.1"' + v('f') + '></label></div>' +
       '<div class="row"><select id="afWhen" aria-label="When">' + whenOpts + '</select>' +
-      '<label class="row" style="font-size:.9rem"><input type="checkbox" id="afEst"> Estimate</label>' +
-      '<button class="btn small" type="submit">Repeat it</button></div>' +
+      '<label class="row" style="font-size:.9rem"><input type="checkbox" id="afEst"' + (ed && ed.est ? ' checked' : '') + '> Estimate</label>' +
+      '<button class="btn small" type="submit">' + (ed ? 'Save changes' : 'Repeat it') + '</button>' +
+      (ed ? '<button class="btn ghost small" type="button" data-af="edit" data-id="">Cancel</button>' : '') + '</div>' +
       '</form></details>' +
       (opts.hasDrinks ? '<p class="muted" style="font-size:.85rem;margin-top:8px">Supplements (creatine, D3, omega-3, magnesium) are scheduled in the Drinks and supplements card on Today, not here.</p>' : '') +
       '</div>';
@@ -7570,7 +7600,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MusicContr
   function readForm(doc) {
     const g = id => { const el = doc.getElementById(id); return el ? el.value : ''; };
     const est = doc.getElementById('afEst');
-    return { name: g('afName'), slot: g('afSlot'), kcal: g('afK'), p: g('afP'), c: g('afC'), f: g('afF'), when: g('afWhen'), est: !!(est && est.checked) };
+    return { id: g('afId'), name: g('afName'), slot: g('afSlot'), kcal: g('afK'), p: g('afP'), c: g('afC'), f: g('afF'), when: g('afWhen'), est: !!(est && est.checked) };
   }
 
   // One entry point for the shell's click/submit handlers.
@@ -7589,7 +7619,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MusicContr
       if (out) { out = clone(out); out.food = out.food.map(i => i.id === item.id ? Object.assign({}, i, { auto: r.id }) : i); out.auto = Object.assign({}, out.auto, { [r.id]: 'added' }); }
       return { prefs: setRules(upsert(map, r)), day: out, toast: r.name + ' now repeats every day. Change when in the Repeats card.' };
     }
+    if (action === 'edit') return { edit: map[data.id] ? data.id : null };
     if (action === 'save') {
+      const old = data.id && map[data.id];
+      if (old) { // change a rule in place: same id, so days that already have it are not given a second row
+        const r = fromFood(Object.assign({}, data, { drink: old.drink ? { key: old.drink } : null, slot: old.drink ? 'Drink' : data.slot }), { when: data.when, id: old.id, now: old.created });
+        if (!r) return { toast: 'Give the food a name.' };
+        if (old.off) r.off = true;
+        return { prefs: setRules(upsert(map, r)), edit: null, toast: r.name + ' saved. Days that already have it keep their row.' };
+      }
       const r = fromFood(data, { when: data.when, existing: map, now: opts.now });
       if (!r) return { toast: 'Give the food a name.' };
       return { prefs: setRules(upsert(map, r)), toast: r.name + ' repeats ' + WHEN[r.when].toLowerCase() + ', starting with today.' };
@@ -7615,7 +7653,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = MusicContr
     return Object.values(out);
   }
 
-  return { WHEN, SLOTS, defaults, seed, rules, list, due, fromFood, plan, onRemove, onRestore, upsert, remove, toggle, status, html, readForm, apply, adherence, slug, workoutRule, usesWorkoutDrink, afterWorkoutOn, afterWorkout };
+  return { WHEN, SLOTS, defaults, seed, rules, list, due, fromFood, plan, onRemove, onRestore, upsert, remove, toggle, status, html, readForm, apply, active, retire, adherence, slug, workoutRule, usesWorkoutDrink, afterWorkoutOn, afterWorkout };
 });
 </script>
 <script>
@@ -63822,8 +63860,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = CalendarRe
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const r0 = n => Math.round(n);
-  const ST = { date: '', items: null, warnings: [], source: '', busy: '', error: '', text: '', showText: false, result: null, opts: { adonis: true, onlyConfirmed: false, priority: 'protein', avoid: [], lockSnacks: [] }, canImage: null, ctl: null, loadedFor: '' };
+  const ST = { date: '', items: null, warnings: [], source: '', busy: '', error: '', text: '', showText: false, result: null, opts: { adonis: null, onlyConfirmed: false, priority: 'protein', avoid: [], lockSnacks: [] }, canImage: null, ctl: null, loadedFor: '' };
   let H = null;
+  // Adonis in the plan: the tick box when it was touched, otherwise whether it is one of this account's fixed foods.
+  const adonisOn = () => ST.opts.adonis == null ? !(H && H.adonis) || !!H.adonis() : !!ST.opts.adonis;
 
   function sync() {
     const d = H.date();
@@ -63955,9 +63995,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = CalendarRe
   function runOptimizer() {
     const d = H.date();
     const dt = H.dayType(d);
-    ST.result = optimize(ST.items, H.engine, { dayType: dt, adonis: ST.opts.adonis, dislikes: H.dislikes(), targets: H.targets ? H.targets(d) : null, onlyConfirmed: ST.opts.onlyConfirmed, top: 3, priority: ST.opts.priority, avoid: ST.opts.avoid, lockSnacks: ST.opts.lockSnacks });
+    ST.result = optimize(ST.items, H.engine, { dayType: dt, adonis: adonisOn(), dislikes: H.dislikes(), targets: H.targets ? H.targets(d) : null, onlyConfirmed: ST.opts.onlyConfirmed, top: 3, priority: ST.opts.priority, avoid: ST.opts.avoid, lockSnacks: ST.opts.lockSnacks });
     // A locked snack pair that no longer fits (menu changed, items skipped): fall back to free snacks.
-    if (ST.opts.lockSnacks.length && (!ST.result.options || !ST.result.options.length)) { ST.opts.lockSnacks = []; ST.result = optimize(ST.items, H.engine, { dayType: dt, adonis: ST.opts.adonis, dislikes: H.dislikes(), targets: H.targets ? H.targets(d) : null, onlyConfirmed: ST.opts.onlyConfirmed, top: 3, priority: ST.opts.priority, avoid: ST.opts.avoid }); }
+    if (ST.opts.lockSnacks.length && (!ST.result.options || !ST.result.options.length)) { ST.opts.lockSnacks = []; ST.result = optimize(ST.items, H.engine, { dayType: dt, adonis: adonisOn(), dislikes: H.dislikes(), targets: H.targets ? H.targets(d) : null, onlyConfirmed: ST.opts.onlyConfirmed, top: 3, priority: ST.opts.priority, avoid: ST.opts.avoid }); }
     ST.result.dayType = dt;
   }
   // Priority and leave-out words are remembered (host.setPickPrefs, synced) so the next menu uses them too.
@@ -64190,7 +64230,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = CalendarRe
     if (has && !ST.result && !ST.busy) { try { runOptimizer(); } catch (e) { ST.result = null; } }
     const flagged = has ? ST.items.filter(it => it.needsCheck && !it.skip).length : 0;
     return `<div class="card mi" id="menuPicker">
-      <div class="spread"><h3>Pick from a menu</h3><span class="muted" style="font-size:.85rem">2 meals + 2 snacks${ST.opts.adonis ? ' + Adonis' : ''}</span></div>
+      <div class="spread"><h3>Pick from a menu</h3><span class="muted" style="font-size:.85rem">2 meals + 2 snacks${adonisOn() ? ' + Adonis' : ''}</span></div>
       ${has ? '' : `<p class="muted mi-sub">Upload the Nutreeze meal-prep menu as a PDF${ST.canImage === false ? '' : ' or screenshots'}. It picks the best day for your ${T.kcal.toLocaleString('en-US')} kcal budget the way you choose (most protein, lower fat…), says why, and leaves out what you don't want.</p>`}
       <div class="mi-drop">
         <label class="btn ${has ? 'ghost small ' : ''}mi-file">${has ? 'New menu' : 'Upload menu'}<input type="file" id="miFile" accept="${accept}" multiple${ST.busy ? ' disabled' : ''}></label>
@@ -64207,7 +64247,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = CalendarRe
         <details class="mi-alt mi-menu"${flagged ? ' open' : ''}><summary><span class="mi-sum" style="margin-left:0">Menu items (${ST.items.length}) and settings</span></summary>
           ${itemsTable(ST.items, bans, T)}
           <div class="row" style="flex-wrap:wrap;gap:12px">
-            <label class="mi-sub"><input type="checkbox" id="miAdonis"${ST.opts.adonis ? ' checked' : ''}> Adonis cookie dough</label>
+            <label class="mi-sub"><input type="checkbox" id="miAdonis"${adonisOn() ? ' checked' : ''}> Adonis cookie dough</label>
             <label class="mi-sub"><input type="checkbox" id="miConfirmed"${ST.opts.onlyConfirmed ? ' checked' : ''}> Only use checked numbers</label>
           </div>
         </details>` : ''}
@@ -66866,7 +66906,7 @@ let hAct=null;
 const hactRaw=()=>{ const r=window.CloudStore && CloudStore.raw ? CloudStore.raw() : null; return r && r.fs && r.uid ? r : null; };
 /* WaterH bottle read directly over Bluetooth (BottleBle): opt-in, offered only to an account the Mizan service flags
  * (features.bottle); for everyone else bottle.offered() is false: no card, no scan, no permission prompt. */
-const setFeatureFlags=f=>{ if(hAct) hAct.setFlag(!!(f&&f.activity)); if(bottle){ bottle.setFlag(!!(f&&f.bottle)); if(bottle.enabled()) bottle.resume().catch(()=>{}); } };
+const setFeatureFlags=f=>{ if(f&&f.retireFixed){ afRetireId=String(f.retireFixed); try{ afRetire(); }catch(e){ console.error("[auto foods]",e); } } if(hAct) hAct.setFlag(!!(f&&f.activity)); if(bottle){ bottle.setFlag(!!(f&&f.bottle)); if(bottle.enabled()) bottle.resume().catch(()=>{}); } };
 function hactFlagCheck(){ if(!(hAct||bottle) || !hactRaw() || !coachBase()) return; gptLinkCall("/v1/link/status","GET").then(j=>{ setFeatureFlags(j.features); scheduleRender(); }).catch(e=>{ if(e && e.message==="not_allowed") setFeatureFlags(null); }); }
 try{
   const plugin=(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.HealthActivity)||null;
@@ -67345,7 +67385,7 @@ function vToday(){
   ${fold("drinks","Drinks and supplements","", safeMod("SuppDrinks",()=>SuppDrinks.html(day, S.docs.prefs.main||{}, {date:d, today:TODAY, training})))}
   ${fold("steps","Steps", safeMod("Steps",()=>Steps.stepCount(day)?Steps.stepCount(day).toLocaleString("en-US"):""), safeMod("Steps",()=>{ const g=Steps.stepGoal(S.docs.prefs.main||{}); return Steps.stepsCardHTML(day,{goal:g, week:Steps.weekSteps(getDay,d,g), syncHTML: hcSteps?safeMod("HealthConnectSteps",()=>hcSteps.html(day)):""}); }))}
   ${fold("score","Daily score","", safeMod("DailyScore",()=>DailyScore.html(S.docs, d, {today:TODAY, sessionFor:x=>sessionFor(x)?.session, targets:dayTargets})))}
-  ${fold("sched","Schedule", DAYTYPE_LABEL[type], `<ul class="tl" style="padding-top:8px">${SCHEDULE[type].map(([t,x])=>`<li><span class="t">${t}</span><span>${x}</span></li>`).join("")}</ul>`)}
+  ${fold("sched","Schedule", DAYTYPE_LABEL[type], `<ul class="tl" style="padding-top:8px">${SCHEDULE[type].filter(([t,x])=>afOn("adonis")||!/^Adonis cookie dough/.test(x)).map(([t,x])=>[t,afOn("adonis")?x:x.replace("Adonis, then 2","2")]).map(([t,x])=>`<li><span class="t">${t}</span><span>${x}</span></li>`).join("")}</ul>`)}
   ${fold("cal","Calendar","", ddCalendar(d))}`;
 }
 /* Water fluid panel: big number over a liquid that rises to the share of the goal (capped so the waves stay visible). */
@@ -67608,11 +67648,11 @@ function vFood(){
   ${window.MenuImport ? safeMod("MenuImport",()=>MenuImport.html(d)) : ""}
   ${day.food.length?fold("fcheck","Food check","Grades, protein gap, tips", `${safe("Protein gap",()=>proteinGapHtml(day))}
     ${meals.length&&mealP<135?`<p class="note" style="font-size:.9rem">The 2 meals carry <b class="num">${r0(mealP)} g</b> protein. They need ~135–145 g combined, because snacks add 6 g or less.</p>`:""}
-    ${!day.food.some(i=>/Adonis/.test(i.name))?`<p class="note">No Adonis yet. It's every day unless you skip it on purpose, and it doesn't count as one of the 2 snacks.</p>`:""}
+    ${afOn("adonis")&&!day.food.some(i=>/Adonis/.test(i.name))?`<p class="note">No Adonis yet. It's every day unless you skip it on purpose, and it doesn't count as one of the 2 snacks.</p>`:""}
     ${window.MealGrade?`<div class="items" style="padding-top:6px">${day.food.map(i=>`<div class="item" style="grid-template-columns:auto 1fr auto"><span>${mgBadge(i)}</span><span>${esc(i.name)}</span><small class="muted">${i.eaten?"eaten":"planned"}</small></div>`).join("")}</div>`:""}`):""}
   ${slots.map(group).join("")}
   ${day.food.length?`<div class="row"><button class="btn ghost small" data-act="copyday">Copy to next day</button><button class="btn ghost small" data-act="clearday">New day (clear)</button></div>`:""}
-  ${fold("fauto","Automatic foods","Adonis, Gatorade rules", safeMod("AutoFoods",()=>AutoFoods.html((S.docs.prefs.main||{}).autoFoods,{day,training,type,hasDrinks:!!window.SuppDrinks})))}
+  ${fold("fauto","Fixed daily foods",afNames()||"Nothing repeats", safeMod("AutoFoods",()=>afCardHtml(day,training,type)))}
   ${fold("fprefs","Likes and never-pick","", foodPrefsHtml())}
   ${fold("fcycle","Calorie cycling","", safeMod("CalorieCycling",()=>CalorieCycling.html(ccTargets(), ccState(), ccOpts())))}
   ${view.foodSheet?foodSheet(d,day,training):""}${view.recipeEdit?`<div class="sheet-wrap" role="dialog" aria-modal="true" aria-label="Recipe" id="recipeSheet"><div class="fsheet"><div class="sheet-head"><button class="iconbtn" data-act="rc-close" data-close aria-label="Close">✕</button><h2>${view.recipeEdit.isNew?"New recipe":"Edit recipe"}</h2><span></span></div><div class="sheet-body"><div id="rcHost"></div></div></div></div>`:""}`;
@@ -67688,7 +67728,7 @@ function foodSheet(d, day, training){
         <div class="pad" role="group" aria-label="Number pad">${["1","2","3","4","5","6","7","8","9",".","0","del"].map(k=>`<button type="button" data-act="pad" data-k="${k}" class="${k==="del"?"pk-del":""}" aria-label="${k==="del"?"Delete":k}">${k==="del"?"⌫":k}</button>`).join("")}<button type="button" class="pk-next" data-act="padnext">Next</button><button class="pk-add" type="submit">${edit?"Save":"Add"}</button></div>
         ${edit?"":`<p class="muted" style="font-size:.82rem;margin:0;text-align:center">Not eaten yet? Leave "Eaten now" off and tick it later.</p>`}</form>
       ${edit||typeof MacroTarget==="undefined" ? "" : MacroTarget.html(d)}`; }
-  else if(tab==="quick") body = `<div class="card"><h3>Your usual</h3><div class="row"><button class="btn small" data-act="fixed">Add Adonis${training?" + Gatorade":""}</button>${FIXED.filter(f=>!/^Legendary /.test(f.name)).map(f=>`<button class="chip" data-act="quick" data-k="${f.key}">${esc(f.name.split(" (")[0].split(":")[0])}</button>`).join("")}</div></div>
+  else if(tab==="quick") body = `<div class="card"><h3>Your usual</h3><div class="row">${(()=>{ const n=[afOn("adonis")&&"Adonis", training&&afOn("gatorade")&&"Gatorade"].filter(Boolean); return n.length?`<button class="btn small" data-act="fixed">Add ${n.join(" + ")}</button>`:""; })()}${FIXED.filter(f=>!/^Legendary /.test(f.name) && (f.key!=="adonis" || afOn("adonis"))).map(f=>`<button class="chip" data-act="quick" data-k="${f.key}">${esc(f.name.split(" (")[0].split(":")[0])}</button>`).join("")}</div></div>
       <div class="card"><h3>Legendary</h3><div class="row">${FIXED.filter(f=>/^Legendary /.test(f.name)).map(f=>`<button class="chip" data-act="quick" data-k="${f.key}">${esc(f.name.split(" (")[0].replace(/^Legendary /,""))}</button>`).join("")}</div></div>
       <div class="card"><div class="spread"><h3>Nutreeze snacks</h3><span class="muted" style="font-size:.85rem">Pick any 2</span></div>
       <div class="tablewrap"><table><thead><tr><th>Snack</th><th class="n">kcal</th><th class="n">P</th><th class="n">C</th><th class="n">F</th><th></th></tr></thead>
@@ -67715,7 +67755,7 @@ function pickerCard(d, training){
   const res = view.pick && view.pick.date===d ? view.pick : null;
   const line = (it,kind) => `<li>${mgBadge(it,kind,d)} ${esc(it.name)} <span class="muted num" style="font-size:.85rem">${r0(it.kcal)} kcal · ${r1(it.p)} P</span></li>`;
   return `<div class="card">
-    <div class="spread"><h3>Pick my meals</h3><span class="muted" style="font-size:.85rem">2 meals + 2 snacks + Adonis${training?" + Gatorade":""}</span></div>
+    <div class="spread"><h3>Pick my meals</h3><span class="muted" style="font-size:.85rem">2 meals + 2 snacks${afOn("adonis")?" + Adonis":""}${training?" + Gatorade":""}</span></div>
     <p class="muted" style="font-size:.9rem">Paste the day's Nutreeze meals, one per line: <span class="num">name kcal protein carbs fat</span>. Never-pick meals are removed automatically.</p>
     <textarea id="menuText" rows="5" style="width:100%;border:1px solid var(--line);background:var(--sunk);border-radius:8px;padding:8px;font-family:var(--mono);font-size:.85rem" placeholder="French Tacos Chicken 650 55 60 18&#10;Buffalo Chicken with Sweet Potato 496 65 41 8&#10;Chicken Masala 607 67 60 11">${esc(draft)}</textarea>
     <div class="row"><button class="btn" data-act="pick">Find the best combo</button>${res?`<button class="btn ghost small" data-act="pickclear">Clear results</button>`:""}</div>
@@ -67737,7 +67777,7 @@ function runPicker(){
   if(ok.length<2){ view.pick={date:d,error:"Add at least 2 meals, each as: name kcal protein carbs fat."}; render(); return; }
   const dt=pickerDayType(d);
   const bans=S.docs.prefs.main?.dislikes||[];
-  const r=P.pick({meals:ok, dayType:dt, gatorade:dt!=="rest"&&dt!=="friday", eggs:dt==="saturday", extraBans:bans, top:3});
+  const r=P.pick({meals:ok, dayType:dt, adonis:afOn("adonis"), gatorade:dt!=="rest"&&dt!=="friday", eggs:dt==="saturday", extraBans:bans, top:3});
   const skipped = ok.filter(m=>P.bannedReason(m,bans)).map(m=>m.name);
   view.pick = r.options && r.options.length ? {date:d, options:r.options, fixed:r.fixed, skipped} : {date:d, error:"No combination fits. Add more meals from the menu.", skipped};
   render();
@@ -68010,8 +68050,9 @@ function vSettings(){
     ${mc.on?row("Workout playlist","Paste a YouTube Music playlist or song link. Opens in the YouTube Music app with one tap.",`<input type="url" id="musicUrl" data-music-url inputmode="url" enterkeyhint="done" placeholder="https://music.youtube.com/playlist?list=…" value="${esc(mc.playlist||"")}" style="width:min(100%,22em)" aria-label="Workout playlist link">`):""}
     ${mc.on?`<p class="note info" style="margin-top:8px">YouTube Music keeps playing while you use Mizan only with YouTube Music Premium or YouTube Premium. The free app stops when it leaves the screen.</p>`:""}
   </div></div>`; })():""}`},
-    {id:"targets", t:"Your numbers", sub:"Calories, protein, goal, food likes", kw:"targets kcal macros goal weight questionnaire plan likes never-pick", ic:'<circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><circle cx="12" cy="12" r="1"></circle>', html:()=>`
+    {id:"targets", t:"Your numbers", sub:"Calories, goal, fixed daily foods", kw:"targets kcal macros goal weight questionnaire plan likes never-pick food automatic auto repeat repeating daily adonis gatorade scheduled", ic:'<circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><circle cx="12" cy="12" r="1"></circle>', html:()=>`
   ${yourNumbersCard()}
+  ${window.AutoFoods?fold("fauto2","Fixed daily foods",afNames()||"Nothing repeats", (()=>{ const d=view.date, c=afCtx(d); return `<p class="muted" style="font-size:.9rem;margin:8px 2px">These foods are put on your day as planned rows and count only when you tick them. Switch one off, change it, delete it or add another here. Your targets do not change.</p>${safeMod("AutoFoods",()=>afCardHtml(getDay(d),c.training,c.type))}`; })()):""}
   ${fold("fprefs2","Food preferences","Likes, never-pick", foodPrefsHtml())}`},
     {id:"reminders", t:"Reminders", sub:"Weigh-in, weekly summary, widget", kw:"notification notifications home screen widget", ic:'<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2 2 0 0 0 4 0"></path>', html:()=>`
   ${window.WeighInRemind?safeMod("WeighInRemind",()=>WeighInRemind.html()):""}
@@ -68097,9 +68138,32 @@ function saveDay(day,opts){ put("days",day.date,day,opts); }
 /* Auto foods: rules in prefs/main.autoFoods are added to the viewed day as planned rows the first time it is opened */
 function afCtx(d){ const type=dayType(d), ses=sessionFor(d); return {date:d, today:TODAY, type, training:type!=="friday" && !(ses && ses.session==="Rest")}; }
 function afPlanDrink(day,key){ return window.SuppDrinks ? SuppDrinks.planDrink(day,key,S.docs.prefs.main||{},{uid}) : null; }
+/* Is this fixed food on this account's list and switched on? Everything that mentions Adonis or Gatorade asks here,
+ * so the picker, the Quick button and the notes follow the list in Settings > Fixed daily foods. */
+function afOn(id){ const p=S.docs.prefs.main||{}; return !window.AutoFoods || !AutoFoods.active || !p.autoFoods || AutoFoods.active(p,id); }
+function afNames(){ try{ return AutoFoods.list((S.docs.prefs.main||{}).autoFoods).filter(r=>!r.off).map(r=>String(r.name).split(" (")[0].split(" ").slice(0,2).join(" ")).slice(0,3).join(", "); }catch(e){ return ""; } }
+function afCardHtml(day,training,type){ return AutoFoods.html((S.docs.prefs.main||{}).autoFoods,{day,training,type,hasDrinks:!!window.SuppDrinks,edit:view.afEdit}); }
+/* One account's fixed food taken off its list by the Mizan service (features.retireFixed on /v1/link/status, owner only;
+ * Aziz, Dec 9 2026: "I no longer eat the Adonis"). Once per account (prefs/main.autoFoodsRetired), so adding it back
+ * later sticks. Removes the rule and its unticked automatic rows from the day he asked on; ticked rows and earlier days stay. */
+const AF_RETIRE_FROM="2026-12-09";
+let afRetireId=null;
+function afRetire(){
+  const id=afRetireId; if(!id || !window.AutoFoods || !AutoFoods.retire) return;
+  if(S.mode!=="sync" || !(S.synced.has("days") && S.synced.has("prefs"))) return;
+  afRetireId=null;
+  const prefs=S.docs.prefs.main||{};
+  if((prefs.autoFoodsRetired||{})[id] || !prefs.autoFoods) return;
+  const r=AutoFoods.retire(prefs, S.docs.days, id, AF_RETIRE_FROM);
+  const p=clone(r.prefs||prefs); p.autoFoodsRetired=Object.assign({}, p.autoFoodsRetired, {[id]:TODAY});
+  put("prefs","main",p,{quiet:true});
+  Object.keys(r.days).forEach(d=>put("days",d,r.days[d],{quiet:true}));
+  if(r.changed) toast("Adonis is no longer added to your day. Fixed daily foods are in Settings.");
+}
 function autoFoodsTick(){
   if(!window.AutoFoods) return;
   if(S.mode==="loading" || (S.mode==="sync" && !(S.synced.has("days") && S.synced.has("prefs")))) return;
+  if(afRetireId) afRetire();
   let prefs=S.docs.prefs.main||{};
   const seeded=AutoFoods.seed(prefs); if(seeded){ prefs=seeded; put("prefs","main",prefs,{quiet:true}); }
   const d=view.date; if(d<TODAY) return;
@@ -68159,7 +68223,7 @@ main.addEventListener("click",e=>{
     return;
   }
   const af=e.target.closest("[data-af]");
-  if(af && window.AutoFoods){ const r=AutoFoods.apply(af.dataset.af, af.dataset, S.docs.prefs.main||{}, getDay(view.date)); if(r.day) put("days",view.date,r.day,{quiet:true}); if(r.prefs) put("prefs","main",r.prefs); if(r.toast) toast(r.toast); return; }
+  if(af && window.AutoFoods){ const r=AutoFoods.apply(af.dataset.af, af.dataset, S.docs.prefs.main||{}, getDay(view.date)); if("edit" in r){ view.afEdit=r.edit; scheduleRender(); } if(r.day) put("days",view.date,r.day,{quiet:true}); if(r.prefs) put("prefs","main",r.prefs); if(r.toast) toast(r.toast); return; }
   const mr=e.target.closest("[data-mr-month],[data-mr-save],[data-mr-copy]");
   if(mr && window.MonthlyRecap){
     if(mr.hasAttribute("data-mr-month")){ view.mrYm=mr.dataset.mrMonth||undefined; render(); }
@@ -68260,7 +68324,7 @@ main.addEventListener("click",e=>{
   else if(a==="delweight"){ const old=S.docs.weights[d]; remove("weights",d); const hcw=!!(old&&hcBody&&old.source==="health-connect"); if(hcw) hcBody.dismissWeight(d); if(old) undoToast("Weigh-in removed", ()=>{ if(hcw) hcBody.restoreWeight(d); put("weights",d,old); }); }
   else if(a==="timer"){ startTimer(+el.dataset.s); }
   else if(a==="addset"){ const n=el.dataset.n; const w=Object.assign({date:d,sets:{}},clone(S.docs.workouts[d])); const ses=sessionFor(d); if(!w.session){w.session=ses.session;w.idx=ses.idx;} const base=PROGRAM[w.session].find(x=>x[0]===n); const arr=w.sets[n]||[]; while(arr.length<(base?base[3]:0)) arr.push({}); arr.push({}); w.sets[n]=arr; put("workouts",d,w); }
-  else if(a==="fixed"){ const day=getDay(d); const type=dayType(d), ses=sessionFor(d); const training=type!=="friday"&&!(ses&&ses.session==="Rest"); const keys=training?["adonis","gatorade"]:["adonis"]; let out=day; keys.forEach(k=>{ const f=fixedItem(k); if(out.food.some(i=>i.name===f.name || (k==="gatorade" && i.drink && i.drink.key==="gatorade"))) return; if(k==="gatorade" && window.SuppDrinks){ const r=SuppDrinks.planDrink(out,"gatorade",S.docs.prefs.main||{},{uid}); if(r.day){ out=r.day; return; } } out.food.push({id:uid(),eaten:false,...f}); }); saveDay(out); }
+  else if(a==="fixed"){ const day=getDay(d); const type=dayType(d), ses=sessionFor(d); const training=type!=="friday"&&!(ses&&ses.session==="Rest"); const keys=(training?["adonis","gatorade"]:["adonis"]).filter(afOn); let out=day; keys.forEach(k=>{ const f=fixedItem(k); if(out.food.some(i=>i.name===f.name || (k==="gatorade" && i.drink && i.drink.key==="gatorade"))) return; if(k==="gatorade" && window.SuppDrinks){ const r=SuppDrinks.planDrink(out,"gatorade",S.docs.prefs.main||{},{uid}); if(r.day){ out=r.day; return; } } out.food.push({id:uid(),eaten:false,...f}); }); saveDay(out); }
   else if(a==="quick"){ const f=fixedItem(el.dataset.k); if(f){ addFood({...f}); toast("Added "+f.name.split(" (")[0]); } }
   else if(a==="snack"){ const s=SNACKS[+el.dataset.i]; addFood({name:s[1],slot:"Snack",kcal:s[2],p:s[3],c:s[4],f:s[5]}); toast("Added "+s[1]); }
   else if(a==="meal-add"){ const m=S.docs.meals[el.dataset.id]; if(!m) return; const r=SavedMeals.applyToDay(getDay(d),m,{uid}); put("meals",m.id,SavedMeals.markUsed(m),{quiet:true}); if(r.added.length){ saveDay(r.day); toast("Added "+m.name+(r.skipped.length?" ("+r.skipped.length+" already on the day)":"")+". Tick items as you eat them."); } else toast("Everything in "+m.name+" is already on this day"); }
@@ -68361,7 +68425,7 @@ main.addEventListener("submit",e=>{
     if(isNever(name)) toast("Heads up: that's on your never-pick list");
     document.activeElement.blur(); view.foodSheet=null; addFood(item); toast("Added "+name+(item.eaten?"":". Tick it when you eat it."));
   }
-  else if(f==="af-save"){ if(!window.AutoFoods) return; const r=AutoFoods.apply("save", AutoFoods.readForm(document), S.docs.prefs.main||{}, getDay(d)); document.activeElement.blur(); if(r.prefs) put("prefs","main",r.prefs); if(r.toast) toast(r.toast); }
+  else if(f==="af-save"){ if(!window.AutoFoods) return; const r=AutoFoods.apply("save", AutoFoods.readForm(document), S.docs.prefs.main||{}, getDay(d)); document.activeElement.blur(); if("edit" in r) view.afEdit=r.edit; if(r.prefs) put("prefs","main",r.prefs); if(r.toast) toast(r.toast); }
   else if(f==="meal-save"){ const nm=document.getElementById("mealName").value; const m=SavedMeals.fromItems(getDay(d).food,{name:nm,existing:S.docs.meals}); if(!m) return; document.activeElement.blur(); put("meals",m.id,m); toast("Saved "+m.name+". Add it to any day with one tap."); }
   else if(f==="profile"){ const p=Object.assign({},clone(S.docs.prefs.main)); const pr={}; ["start","startKg","goalKg","cutKcal","maintenance","protein","fat"].forEach(k=>{ const v=document.getElementById("pf_"+k).value.trim(); if(v) pr[k]= k==="start"?v:+v; }); let v=null; try{ v=window.AppTargets?AppTargets.validate(pr):null; }catch(e){}
     if(v && v.errors && v.errors.length){ toast(v.errors.map(x=>x.msg).join(". ")); return; }
@@ -68415,7 +68479,7 @@ function swInto(card, why){ if(!card||!why) return card||""; const m=card.match(
 function trendSeries(){ try{ return window.TrendTDEE ? TrendTDEE.series(S.docs.weights,{today:TODAY}) : undefined; }catch(e){ return undefined; } }
 function mgBadge(it, kind, date){ try{ return window.MealGrade ? MealGrade.badge(MealGrade.gradeItem(it,{kind, targets:dayTargets(date||view.date)||{kcal:kcalTarget(date||view.date), pMin:TARGET.pMin, pMax:TARGET.pMax, fMin:TARGET.fMin, fMax:TARGET.fMax, cMin:TARGET.cMin, cMax:TARGET.cMax}}),{small:true}) : ""; }catch(e){ return ""; } }
 function mgDay(day){ try{ if(!window.MealGrade || !day.food.length) return ""; const all=day.food.every(i=>i.eaten); const T=dayTargets(day.date||view.date)||{kcal:kcalTarget(day.date||view.date), pMin:TARGET.pMin, pMax:TARGET.pMax, fMin:TARGET.fMin, fMax:TARGET.fMax, cMin:TARGET.cMin, cMax:TARGET.cMax}; return MealGrade.dayBadge(MealGrade.gradeDay(day.food,{targets:T, basis: all?"eaten":"plan"})); }catch(e){ return ""; } }
-function proteinGapRes(day){ try{ return (window.ProteinGap && day.food.length) ? ProteinGap.suggest(day.food,{dislikes:S.docs.prefs.main?.dislikes||[], targets:{kcal:kcalTarget(day.date||view.date), proteinMin:TARGET.pMin, proteinMax:TARGET.pMax}}) : null; }catch(e){ return null; } }
+function proteinGapRes(day){ try{ return (window.ProteinGap && day.food.length) ? ProteinGap.suggest(day.food,{dislikes:S.docs.prefs.main?.dislikes||[], exclude:afOn("adonis")?[]:["adonis"], targets:{kcal:kcalTarget(day.date||view.date), proteinMin:TARGET.pMin, proteinMax:TARGET.pMax}}) : null; }catch(e){ return null; } }
 function proteinGapHtml(day){
   if(day.food.filter(i=>/Meal/.test(i.slot)).length<2) return "";
   const r=proteinGapRes(day); if(!r || r.status==="met") return "";
@@ -68736,6 +68800,7 @@ try{
     getMenu: d => S.docs.menus[d] || null,
     saveMenu: (d, rec) => rec ? put("menus", d, rec, {quiet:true}) : remove("menus", d),
     dayType: pickerDayType,
+    adonis: () => afOn("adonis"),   // leave Adonis out of the plan when it is not one of this account's fixed foods
     dislikes: () => (S.docs.prefs.main && S.docs.prefs.main.dislikes) || [],
     targets: menuTargets,
     // What to pick for + words to leave out, remembered across menus (prefs/main.menuPick, synced).
