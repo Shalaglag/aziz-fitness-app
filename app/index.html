@@ -9679,7 +9679,7 @@ window.HealthActivity = (() => {
   // Health Connect ExerciseSessionRecord types worth naming; anything else is "exercise".
   const TYPES = { 0: "other workout", 8: "cycling", 9: "stationary bike", 13: "calisthenics", 25: "elliptical", 36: "HIIT", 37: "hiking", 48: "pilates", 53: "rowing", 54: "rowing machine", 56: "running", 57: "treadmill run", 64: "football", 68: "stair climbing", 69: "stair machine", 70: "strength training", 71: "stretching", 73: "swimming", 74: "swimming", 79: "walking", 81: "weightlifting", 83: "yoga" };
   const NUM = ["steps", "distanceM", "activeKcal", "totalKcal", "exerciseMin", "hrAvg", "hrMin", "hrMax", "restHr"];
-  const PICKED = ["steps", "distanceM", "activeKcal", "totalKcal", "exerciseMin"], FMT = 2;
+  const PICKED = ["steps", "distanceM", "activeKcal", "totalKcal", "exerciseMin"], FMT = 3;
   const APPS = { "com.sec.android.app.shealth": "Samsung Health", "com.fitbit.FitbitMobile": "Fitbit", "com.google.android.apps.fitness": "Google Fit", "android": "This phone", "com.google.android.apps.healthdata": "Health Connect", "com.garmin.android.apps.connectmobile": "Garmin Connect", "com.huami.watch.hmwatchmanager": "Zepp", "com.xiaomi.wearable": "Mi Fitness", "com.strava": "Strava", "com.azizfitness.app": "Mizan" };
   const appName = id => APPS[id] || String(id || "").split(".").filter(p => !/^(com|org|net|android|app|apps|mobile)$/i.test(p)).pop() || String(id || "");
 

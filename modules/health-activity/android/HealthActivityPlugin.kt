@@ -104,25 +104,38 @@ object ActivityReader {
 
     private suspend fun <T : Any> each(
         c: HealthConnectClient, metric: AggregateMetric<T>, start: LocalDateTime, end: LocalDateTime,
-        days: JSONObject, srcKey: String, field: String?, value: (T) -> Any, put: (JSONObject, T) -> Unit
+        days: JSONObject, srcKey: String, apps: MutableSet<String>, put: (JSONObject, T) -> Unit
     ) {
         val range = TimeRangeFilter.between(start, end)
         val buckets = c.aggregateGroupByPeriod(AggregateGroupByPeriodRequest(setOf(metric), range, Period.ofDays(1)))
-        val seen = LinkedHashSet<String>()
         for (b in buckets) {
             val v = b.result[metric] ?: continue
             val d = day(days, b.startTime.toLocalDate().toString())
             put(d, v)
             val origins = JSONArray()
-            b.result.dataOrigins.forEach { origins.put(it.packageName); seen.add(it.packageName) }
+            b.result.dataOrigins.forEach { origins.put(it.packageName); apps.add(it.packageName) }
             d.getJSONObject("src").put(srcKey, origins)
         }
-        if (field == null) return
-        // the same metric once per app, so one app's day can be told from Health Connect's mix
-        for (pkg in seen.take(6)) {
-            val per = c.aggregateGroupByPeriod(
-                AggregateGroupByPeriodRequest(setOf(metric), range, Period.ofDays(1), setOf(DataOrigin(pkg)))
-            )
+    }
+
+    /**
+     * The same metric once per app, so one app's day can be told from Health Connect's mix. Every app in apps is
+     * asked, not only the ones Health Connect named for this metric: its merged result lists the apps that won
+     * its priority order, so an app whose records were outranked (Samsung Health's distance behind the phone's)
+     * is never named there although it has data.
+     */
+    private suspend fun <T : Any> perApp(
+        c: HealthConnectClient, metric: AggregateMetric<T>, start: LocalDateTime, end: LocalDateTime,
+        days: JSONObject, field: String, apps: Set<String>, value: (T) -> Any
+    ) {
+        val range = TimeRangeFilter.between(start, end)
+        for (pkg in apps.take(8)) {
+            // one app failing (not installed, nothing shared) must not stop the others or the sync
+            val per = try {
+                c.aggregateGroupByPeriod(
+                    AggregateGroupByPeriodRequest(setOf(metric), range, Period.ofDays(1), setOf(DataOrigin(pkg)))
+                )
+            } catch (e: Exception) { continue }
             for (b in per) {
                 val v = b.result[metric] ?: continue
                 byOf(day(days, b.startTime.toLocalDate().toString()), field).put(pkg, value(v))
@@ -179,12 +192,21 @@ object ActivityReader {
             if (!g.contains(DATA[name])) return
             try { block() } catch (e: Exception) { errors.put(name + ": " + (e.message ?: e.javaClass.simpleName)) }
         }
-        guarded("steps") { each(c, StepsRecord.COUNT_TOTAL, start, end, days, "steps", "steps", { v -> v }) { d, v -> d.put("steps", v) } }
-        guarded("distance") { each(c, DistanceRecord.DISTANCE_TOTAL, start, end, days, "distance", "distanceM", { v -> Math.round(v.inMeters) }) { d, v -> d.put("distanceM", Math.round(v.inMeters)) } }
-        guarded("activeCalories") { each(c, ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL, start, end, days, "active", "activeKcal", { v -> Math.round(v.inKilocalories) }) { d, v -> d.put("activeKcal", Math.round(v.inKilocalories)) } }
-        guarded("totalCalories") { each(c, TotalCaloriesBurnedRecord.ENERGY_TOTAL, start, end, days, "total", "totalKcal", { v -> Math.round(v.inKilocalories) }) { d, v -> d.put("totalKcal", Math.round(v.inKilocalories)) } }
-        guarded("exercise") { each(c, ExerciseSessionRecord.EXERCISE_DURATION_TOTAL, start, end, days, "exercise", "exerciseMin", { v -> v.toMinutes() }) { d, v -> d.put("exerciseMin", v.toMinutes()) } }
-        guarded("restingHeartRate") { each(c, RestingHeartRateRecord.BPM_AVG, start, end, days, "rest", null, { v -> v }) { d, v -> d.put("restHr", v) } }
+        val apps = LinkedHashSet<String>()
+        apps.add(SAMSUNG)
+        if (!preferred.isNullOrEmpty() && preferred != "auto" && preferred != "merged") apps.add(preferred)
+        guarded("steps") { each(c, StepsRecord.COUNT_TOTAL, start, end, days, "steps", apps) { d, v -> d.put("steps", v) } }
+        guarded("distance") { each(c, DistanceRecord.DISTANCE_TOTAL, start, end, days, "distance", apps) { d, v -> d.put("distanceM", Math.round(v.inMeters)) } }
+        guarded("activeCalories") { each(c, ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL, start, end, days, "active", apps) { d, v -> d.put("activeKcal", Math.round(v.inKilocalories)) } }
+        guarded("totalCalories") { each(c, TotalCaloriesBurnedRecord.ENERGY_TOTAL, start, end, days, "total", apps) { d, v -> d.put("totalKcal", Math.round(v.inKilocalories)) } }
+        guarded("exercise") { each(c, ExerciseSessionRecord.EXERCISE_DURATION_TOTAL, start, end, days, "exercise", apps) { d, v -> d.put("exerciseMin", v.toMinutes()) } }
+        guarded("restingHeartRate") { each(c, RestingHeartRateRecord.BPM_AVG, start, end, days, "rest", LinkedHashSet()) { d, v -> d.put("restHr", v) } }
+        // second pass: every metric from every app seen for any metric (plus Samsung Health and the chosen app)
+        guarded("steps") { perApp(c, StepsRecord.COUNT_TOTAL, start, end, days, "steps", apps) { v -> v } }
+        guarded("distance") { perApp(c, DistanceRecord.DISTANCE_TOTAL, start, end, days, "distanceM", apps) { v -> Math.round(v.inMeters) } }
+        guarded("activeCalories") { perApp(c, ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL, start, end, days, "activeKcal", apps) { v -> Math.round(v.inKilocalories) } }
+        guarded("totalCalories") { perApp(c, TotalCaloriesBurnedRecord.ENERGY_TOTAL, start, end, days, "totalKcal", apps) { v -> Math.round(v.inKilocalories) } }
+        guarded("exercise") { perApp(c, ExerciseSessionRecord.EXERCISE_DURATION_TOTAL, start, end, days, "exerciseMin", apps) { v -> v.toMinutes() } }
         guarded("heartRate") {
             val buckets = c.aggregateGroupByPeriod(
                 AggregateGroupByPeriodRequest(setOf(HeartRateRecord.BPM_AVG, HeartRateRecord.BPM_MIN, HeartRateRecord.BPM_MAX), TimeRangeFilter.between(start, end), Period.ofDays(1))
