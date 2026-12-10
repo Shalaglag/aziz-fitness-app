@@ -1570,7 +1570,8 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       const data = today => { const d = seed(today), y = addDays(today, -1);
         d.days[y] = { date: y, food: [{ id: "ya", name: "Adonis Protein Cookie Dough (50 g)", slot: "Fixed", kcal: 192, p: 22, c: 11.4, f: 6.2, eaten: true, auto: "adonis" }, { id: "yb", name: "Adonis Protein Cookie Dough (50 g)", slot: "Fixed", kcal: 192, p: 22, c: 11.4, f: 6.2, eaten: false, auto: "adonis" }], auto: { adonis: "added" } };
         return d; };
-      const { page, errors } = await openApp(browser, PHONES[0], data);
+      // The clean-up starts on Dec 9 2026 (AF_RETIRE_FROM): pin the clock to that day so "yesterday" is before it.
+      const { page, errors } = await openApp(browser, PHONES[0], data, { fixedTime: new Date("2026-12-09T12:00:00") });
       await page.waitForTimeout(200);
       const state = () => page.evaluate(() => { const y = Object.keys(S.docs.days).sort()[0]; return { rules: Object.keys((S.docs.prefs.main || {}).autoFoods || {}).sort(), today: (S.docs.days[TODAY].food || []).map(f => f.name + (f.eaten ? " ✓" : "")), yesterday: JSON.stringify(S.docs.days[y]), retired: (S.docs.prefs.main || {}).autoFoodsRetired || null, profile: JSON.stringify((S.docs.prefs.main || {}).profile || null), kcal: kcalTarget(TODAY) }; });
       let st = await state();
@@ -1612,6 +1613,34 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.ok((await state()).rules.some(r => /adonis/.test(r)), "his own choice is kept");
       assert.deepStrictEqual(errors, []);
       await page.close();
+    });
+    await t.test("a fresh open lands on Today, not the last screen", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 800 } });
+      await ctx.route(/^https:\/\/(fonts\.|www\.gstatic\.com)/, r => r.fulfill({ body: "" })); await ctx.route(/\/vendor\/firebase-/, r => r.fulfill({ body: "" }));
+      const ready = async p => { await p.waitForFunction(() => document.querySelector("#main").children.length > 0); await p.evaluate(() => { const b = document.querySelector('.gs-wrap [data-gs="skip"]'); if (b) b.click(); }); };
+      const tabOf = async () => { const p = await ctx.newPage(); await p.goto(APP); await ready(p); return p; };
+      let page = await tabOf();
+      await go(page, "food");
+      assert.equal(await page.evaluate(() => view.tab), "food");
+      // a reload inside the same run (sign-in, update) keeps the screen
+      await page.reload(); await page.waitForFunction(() => document.querySelector("#main").children.length > 0);
+      assert.equal(await page.evaluate(() => view.tab), "food");
+      await page.close();
+      // a new run of the app (new tab = new session, same saved data)
+      page = await tabOf();
+      assert.equal(await page.evaluate(() => view.tab), "today");
+      // closed by Android in the middle of a workout: back on Train
+      await page.evaluate(() => { localStorage.setItem("aziz-cut-tab", "train"); localStorage.setItem("lb_active", JSON.stringify({ id: "w1", name: "Upper", start: Date.now(), updated: Date.now(), exercises: [] })); });
+      await page.close(); page = await tabOf();
+      assert.equal(await page.evaluate(() => view.tab), "train");
+      // an old unfinished workout does not hold the app on Train
+      await page.evaluate(() => { localStorage.setItem("aziz-cut-tab", "train"); localStorage.setItem("lb_active", JSON.stringify({ id: "w1", name: "Upper", start: 1, updated: Date.now() - 7 * 3600e3, exercises: [] })); });
+      await page.close(); page = await tabOf();
+      assert.equal(await page.evaluate(() => view.tab), "today");
+      // a link that names a screen still opens it
+      await page.close(); page = await ctx.newPage(); await page.goto(APP + "#progress"); await ready(page);
+      assert.equal(await page.evaluate(() => view.tab), "progress");
+      await ctx.close();
     });
   } finally {
     await browser.close();

@@ -1398,7 +1398,17 @@ try{
   }
 }catch(e){ console.warn("GoogleHealthWater", e); }
 try{ const m=localStorage.getItem("aziz-cut-tmode"); if(m) view.trainMode=m; }catch(e){}
-try{ const t=localStorage.getItem("aziz-cut-tab"); if(t) view.tab=t; }catch(e){}
+// A fresh open lands on Today (Aziz, Dec 10). The last screen comes back only when the page reloads inside the same
+// run of the app (sign-in, update), or when Android closed the app in the middle of a workout: then Train.
+try{
+  const t=localStorage.getItem("aziz-cut-tab"); let again=false;
+  try{ again=sessionStorage.getItem("aziz-cut-run")==="1"; sessionStorage.setItem("aziz-cut-run","1"); }catch(_){}
+  if(again){ if(t) view.tab=t; }
+  else{
+    let live=false; try{ const w=JSON.parse(localStorage.getItem("lb_active")||"null"); live=!!w && t==="train" && Date.now()-(w.updated||0)<6*3600e3; }catch(_){}
+    view.tab=live?"train":"today"; if(t && t!==view.tab) localStorage.setItem("aziz-cut-tab",view.tab);
+  }
+}catch(e){}
 if(["today","train","food","progress","friends","guide","settings"].includes(location.hash.slice(1))) view.tab=location.hash.slice(1);
 const main = document.getElementById("main");
 main.before(document.getElementById("lbHost")); // the full logger sits above the Train extras
