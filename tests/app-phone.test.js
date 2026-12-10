@@ -1567,7 +1567,8 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       await page.close();
     });
     await t.test("Fixed daily foods: managed in Settings; taking Adonis off one account clears only its unticked row and the plan follows", async () => {
-      const data = today => { const d = seed(today), y = addDays(today, -1);
+      // the earlier day is fixed before AF_RETIRE_FROM (2026-12-09): "yesterday" is inside the retired range from Dec 10 on
+      const data = today => { const d = seed(today), y = "2026-12-08";
         d.days[y] = { date: y, food: [{ id: "ya", name: "Adonis Protein Cookie Dough (50 g)", slot: "Fixed", kcal: 192, p: 22, c: 11.4, f: 6.2, eaten: true, auto: "adonis" }, { id: "yb", name: "Adonis Protein Cookie Dough (50 g)", slot: "Fixed", kcal: 192, p: 22, c: 11.4, f: 6.2, eaten: false, auto: "adonis" }], auto: { adonis: "added" } };
         return d; };
       // The clean-up starts on Dec 9 2026 (AF_RETIRE_FROM): pin the clock to that day so "yesterday" is before it.
