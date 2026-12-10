@@ -82,6 +82,21 @@ export function diaryOf(day, targetKcal) {
 /** True when the day has activity the phone or watch measured, not only Health Connect's resting-energy fill-in. */
 export function measured(a) { return !!a && (num(a.steps) != null || num(a.activeKcal) != null || num(a.exerciseMin) > 0 || (Array.isArray(a.sessions) && a.sessions.length > 0)); }
 
+/**
+ * The day's total calories as the main app itself recorded them, or null. Health Connect answers a "total calories"
+ * question for any app, even one that never wrote calories, with its own calculation (seen Dec 10 2026: Samsung
+ * Health, Google Fit and the phone all "had" the same 1,983 while Samsung Health's own screen said 2,083). So when
+ * the main app shared no active calories and its total equals another app's, it is not that app's number.
+ */
+export function ownTotal(a) {
+  const t = a ? num(a.totalKcal) : null; if (t == null) return null;
+  const by = a.by && typeof a.by === "object" ? a.by : null;
+  if (!by || !a.main || !by.totalKcal) return t;
+  const hasActive = by.activeKcal && num(by.activeKcal[a.main]) != null;
+  const twin = Object.keys(by.totalKcal).some(app => app !== a.main && num(by.totalKcal[app]) === num(by.totalKcal[a.main]));
+  return !hasActive && twin ? null : t;
+}
+
 export function energyBalance(input) {
   const N = input.days, to = addDays(input.today, -1), from = addDays(input.today, -N);
   const dates = datesIn(from, to), missing = [], method = [], notes = [];
@@ -131,7 +146,7 @@ export function energyBalance(input) {
   if (formula != null) method.push("Activity estimate: BMR x " + factor + " for an average of " + avgSteps.toLocaleString("en-US") + " steps a day and " + perWk + " workouts a week. Step-based factors are rough (about 15% either way).");
   // The watch's total already contains resting energy and exercise, so nothing is added to it.
   // Health Connect fills 'total calories burned' with resting energy alone on days with no activity records, so only days with measured activity count.
-  const devVals = dates.map(d => { const a = input.activity && input.activity[d]; return a && measured(a) ? num(a.totalKcal) : null; }).filter(v => v != null && (bmr == null ? v > 800 : v >= bmr * 0.8));
+  const devVals = dates.map(d => { const a = input.activity && input.activity[d]; return a && measured(a) ? ownTotal(a) : null; }).filter(v => v != null && (bmr == null ? v > 800 : v >= bmr * 0.8));
   const device = devVals.length >= Math.min(5, N) ? r50(mean(devVals)) : null;
   if (device != null) method.push("Watch / phone total: average of " + devVals.length + " day(s) of Health Connect 'total calories burned'. Wearables are often 20% or more off, so this is only a cross-check, and exercise calories are not added on top of it.");
 
@@ -283,6 +298,7 @@ export function activityTools(h) {
       Object.keys(m).forEach(app => { if (app === a.main || num(m[app]) == null) return; (other[label] = other[label] || {})[appName(app)] = fmt(num(m[app])); });
       if (a.main && num(m[a.main]) == null) missing.push(label);
     });
+    if (a.main && num(a.totalKcal) != null && ownTotal(a) == null) { missing.push("total_calories_burned"); out.health_connect_calculated_total = Math.round(num(a.totalKcal)); out.health_connect_calculated_total_note = "Health Connect's own calculation, returned identically for several apps. It is not the source app's figure and will not match it."; }
     out.source = a.main ? appName(a.main) : "Health Connect's own mix of apps (each number may come from a different app)";
     if (missing.length) out.not_shared_by_source = missing;
     if (Object.keys(other).length) out.other_apps_recorded = other;
@@ -292,7 +308,7 @@ export function activityTools(h) {
     const a = L.act[d] || {}, wk = L.workouts[d] || [], ca = L.cardio[d] || [];
     const sessions = (Array.isArray(a.sessions) ? a.sessions : []).map(s => ({ type: s.type || "exercise", minutes: num(s.min), source: s.o || undefined }));
     const row = { date: d, steps: stepsOf(L, d), distance_km: num(a.distanceM) != null ? r2(a.distanceM / 1000) : null, active_calories: num(a.activeKcal) != null ? Math.round(a.activeKcal) : null,
-      total_calories_burned: num(a.totalKcal) != null && measured(a) ? Math.round(a.totalKcal) : null, exercise_minutes: num(a.exerciseMin) != null ? Math.round(a.exerciseMin) : null,
+      total_calories_burned: ownTotal(a) != null && measured(a) ? Math.round(ownTotal(a)) : null, exercise_minutes: num(a.exerciseMin) != null ? Math.round(a.exerciseMin) : null,
       exercise_sessions: sessions.length ? sessions : undefined, mizan_workouts: wk.length ? wk : undefined, mizan_cardio: ca.length ? ca : undefined,
       training_day: wk.length > 0 || ca.length > 0 || sessions.some(s => s.minutes >= 20) };
     // resting = total minus active, only when one app supplied both (never across apps)

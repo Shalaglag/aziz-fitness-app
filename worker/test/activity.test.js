@@ -181,3 +181,19 @@ test("7 Dec 2026: the day comes from Samsung Health alone; Fitbit's and the phon
   assert.deepEqual(d.other_apps_recorded, { distance_km: { "the phone itself (Android)": 1.79 }, active_calories: { "the phone itself (Android)": 230 }, total_calories_burned: { Fitbit: 1850 }, exercise_minutes: { Fitbit: 12 } });
   assert.equal(r.activity_sharing.main_source, "Samsung Health (automatic)");
 });
+
+test("10 Dec 2026: a total that Health Connect returns identically for several apps is not Samsung Health's own number", async () => {
+  const SH = "com.sec.android.app.shealth", GF = "com.google.android.apps.fitness", FB = "com.fitbit.FitbitMobile";
+  const { ownTotal } = await import("../src/activity.js");
+  const day = { date: "2026-12-07", main: SH, steps: 2793, distanceM: null, activeKcal: null, totalKcal: 1983,
+    by: { steps: { [SH]: 2793, android: 2792 }, distanceM: { android: 1790 }, activeKcal: { android: 230 }, totalKcal: { [SH]: 1983, android: 1983, [GF]: 1983, [FB]: 1850 } }, at: NOW };
+  assert.equal(ownTotal(day), null);
+  assert.equal(ownTotal(Object.assign({}, day, { activeKcal: 153, by: Object.assign({}, day.by, { activeKcal: { [SH]: 153 } }) })), 1983, "an app that shares active calories keeps its total");
+  assert.equal(ownTotal({ totalKcal: 2700 }), 2700, "older documents without per-app values are unchanged");
+  const s = account(); s.activity["2026-12-07"] = day;
+  const r = await run(fakeStore(s), "get_activity", { days: 7 });
+  const d = r.days.find(x => x.date === "2026-12-07");
+  assert.equal(d.total_calories_burned, null); assert.equal(d.resting_calories, null); assert.equal(d.health_connect_calculated_total, 1983);
+  assert.deepEqual(d.not_shared_by_source, ["distance_km", "active_calories", "total_calories_burned"]);
+  assert.equal(d.steps, 2793);
+});
