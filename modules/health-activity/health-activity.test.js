@@ -72,7 +72,7 @@ test("account 3 (switched on): consent is saved first, then the phone's sheet, t
   assert.ok(r.calls.includes("read:90")); assert.equal(res.written, 2);
   assert.equal(r.meta().enabled, true); assert.ok(r.meta().consentAt); assert.equal(r.meta().lastSyncAt, NOW); assert.equal(r.meta().from, "2026-12-07"); assert.equal(r.meta().granted.steps, true);
   assert.equal(r.docs["2026-12-07"].via, "app"); assert.equal(r.docs["2026-12-07"].at, NOW); assert.equal(r.docs["2026-12-07"].steps, 9120);
-  assert.match(r.inst.html(), /Last synced today 12:00/); assert.match(r.inst.html(), /Resting heart rate<\/span><span class="muted">nothing in Health Connect/);
+  assert.match(r.inst.html(), /Last synced today 12:00 · last 2 days\./); assert.doesNotMatch(r.inst.html(), /from 2026-/); assert.match(r.inst.html(), /Resting heart rate<\/span><span class="muted">nothing in Health Connect/);
   // again: throttled, then a 3-day re-read that writes nothing when nothing changed
   const n = r.calls.length; assert.deepEqual(await r.inst.autoSync(), { skipped: "recent" }); assert.equal(r.calls.length, n);
   r.tick(16 * 60000); const again = await r.inst.autoSync();
