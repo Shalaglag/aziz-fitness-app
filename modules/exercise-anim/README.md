@@ -8,7 +8,9 @@ All 318 exercises in the workout logger's library: the 33 in the Push/Pull/Lower
 Nothing is uncovered: the 11 swap-only suggestions in ExerciseSwap now map to logger exercises (Copenhagen Plank was added). Plank is a still hold, so its view turns slowly instead of repeating a rep. Gundam Chest Press is drawn as a generic seated chest press (the card says so).
 
 ## In the app
-- **Gym mode:** a 210 px card under the exercise name. It auto-plays and loops. You can switch between 3D, Front and Side views or drag to turn it, and there's pause, ½× speed and full screen. The Demo button opens the full-screen view.
+- **Gym mode:** a 210 px card under the exercise name. It auto-plays and loops. You can switch between 3D, Front, Side and Top views or drag to turn it, and there's pause, a speed button (1×, ½×, ¼×, 1.5×) and full screen. The card starts on the demo's best view (`Exercise3D.best(id)`). The Demo button opens the full-screen view.
+- **Full screen tools (Dec 13 2026):** a scrubber and ‹ › one-frame steps (both pause), **Other side** (mirrors the picture; only for single-arm / single-leg / split-stance names, `mirrorable(id)`), **Muscles** on/off with a legend of the worked muscles in plain words (red main, amber helping; the muscles glow while the weight moves), and **Flag this demo**: pick what looks wrong, add a note, saved on the phone in `localStorage['mizan.demoFlags']`. **Fix list** shows them with Copy list (plain lines with the exercise id, `flags.text()`) to paste into the animation project.
+- **Rest timer:** `cardHtml(id, 'ea-mini')` is a picture-only 150 px card with a full-screen button; the workout logger shows the next exercise's demo in it during a rest that ends an exercise.
 - **Exercise sheet → About:** the same card at the top.
 - **Full screen:** large animation, the form cues and steps from the form guide, and nothing external: no video links and no search buttons.
 - Only visible cards animate, and the loop stops when nothing is on screen. Reduced-motion users start paused. Card state (view, speed, position in the rep) survives Gym mode re-renders.

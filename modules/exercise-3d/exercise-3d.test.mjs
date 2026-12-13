@@ -97,3 +97,17 @@ test('speed pass (Dec 13): pre-baked muscle masks match the engine, body has no 
   for (const m of doc.meshes) for (const p of m.primitives) assert.ok(!p.attributes.TANGENT, 'no tangents (no normal map in the app)');
   assert.ok(!fs.existsSync(R + 'app/3d/body.glb'), 'the unused phase-1 body is no longer shipped in the app');
 });
+
+test('best starting views name only demos in the app and known views', () => {
+  const b = DATA.best || {};
+  for (const [id, v] of Object.entries(b)) { assert.ok(DATA.recipes[id], id + ' has a demo'); assert.ok(['front', 'side', 'top'].includes(v), id + ' view ' + v); }
+  window.EXERCISE_3D = DATA; assert.equal(window.Exercise3D.best('no-such-demo'), '3d');
+});
+
+test('muscles glow only while the weight moves, and every recipe muscle has a plain name', () => {
+  const tempo = [['hold', 1, 'top'], ['move', 1, 'bottom'], ['hold', 1, 'bottom'], ['move', 1, 'top']];
+  const P = window.Exercise3D.pulseAt;
+  assert.equal(P(tempo, 0.1), 0); assert.ok(P(tempo, 0.375) > 0.99); assert.equal(P(tempo, 0.6), 0); assert.ok(P(tempo, 0.875) > 0.99);
+  const recipes = JSON.parse(fs.readFileSync(R + 'app/3d/rx/recipes.json', 'utf8')), L = window.Exercise3D.labels;
+  for (const [id, r] of Object.entries(recipes)) for (const m of [...r.muscles.primary, ...r.muscles.secondary]) assert.ok(L[m], id + ': no plain name for ' + m);
+});
