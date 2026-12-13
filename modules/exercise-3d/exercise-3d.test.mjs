@@ -159,7 +159,7 @@ test('every equipment piece the app demos draw has at least 10,000 triangles (Az
 
 test('one dumbbell in both hands is held by its heads, with a cached hand pose for the head size (Dec 13)', () => {
   const recipes = JSON.parse(fs.readFileSync(R + 'app/3d/rx/recipes.json', 'utf8')), cache = JSON.parse(fs.readFileSync(R + 'app/3d/rx/gripcache.json', 'utf8')).models;
-  const want = { 'goblet-squat-dumbbell': 'head', 'sumo-squat-dumbbell': 'ends', 'overhead-triceps-extension-dumbbell': 'ends', 'hip-thrust-dumbbell': 'ends' };
+  const want = { 'goblet-squat-dumbbell': 'head', 'sumo-squat-dumbbell': 'ends', 'overhead-triceps-extension-dumbbell': 'ends', 'hip-thrust-dumbbell': 'ends', 'pullover-dumbbell': 'ends' };
   for (const [id, hold] of Object.entries(want)) { const r = recipes[id]; if (!r) continue;
     assert.equal(r.equipment.find(e => e.kit === 'dumbbell').hold, hold, id + ' hold');
     for (const s of ['L', 'R']) { const g = r.grips[s]; assert.ok(g.radius > 0.08 && g.axis, id + ' ' + s + ' grips the ~8.8 cm head');
