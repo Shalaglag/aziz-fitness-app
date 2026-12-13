@@ -17,6 +17,21 @@ const M = {
 };
 const HIDE = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 // turn the qaId meshes of a group into invisible collision shapes
+const DB_HEAD = { r: 0.0876, w: 0.091, x: 0.118 };
+// polish Dec 13: ONE dumbbell held in both hands. hold 'head': both palms squeeze the sides of the top head (grip axis = the
+// dumbbell's own axis, grip radius ~ the head), the bell hangs below. hold 'ends': one hand on each head (hip thrust).
+// A flat of the hex faces the palms either way, so the palm lies on a face and the fingers wrap the corners.
+function holdBoth(d, mode, a, b) {
+  const c = (a.center || a.p).clone().add(b.center || b.p).multiplyScalar(0.5);
+  let ax = mode === 'ends' ? (a.center || a.p).clone().sub(b.center || b.p).normalize() : a.axis.clone().normalize();
+  if (mode === 'head' && ax.y < 0) ax.negate();
+  const q = new THREE.Quaternion().setFromUnitVectors(V3(1, 0, 0), ax);
+  const sum = a.palm.clone().add(b.palm), dif = a.palm.clone().sub(b.palm), pick = v => v.addScaledVector(ax, -v.dot(ax));
+  const ws = pick(sum), wd = pick(dif), w = ws.lengthSq() > wd.lengthSq() ? ws : wd;
+  if (w.lengthSq() > 1e-8) { w.normalize(); const z = V3(0, 0, 1).applyQuaternion(q);
+    q.premultiply(new THREE.Quaternion().setFromAxisAngle(ax, Math.atan2(z.clone().cross(w).dot(ax), z.dot(w)))); }
+  d.position.copy(mode === 'head' ? c.addScaledVector(ax, -DB_HEAD.x) : c); d.quaternion.copy(q);
+}
 function proxify(g) { g.traverse(o => { if (o.isMesh && o.userData.qaId && !o.userData.keep) { o.material = HIDE; o.castShadow = o.receiveShadow = false; } }); }
 function visual(id, dofs = {}, opts = {}) { const P = GK.build(id, opts); for (const [k, v] of Object.entries(dofs)) P.set(k, v);
   P.object.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); P.object.updateMatrixWorld(true); return P; }
@@ -98,8 +113,9 @@ export const KIT = {
     const make = side => {
       const g = new THREE.Group();
       mesh(cylX(0.016, 0.106, 28), M.knurl, `dumbbell.${side}.handle`, g);
-      const head = new THREE.CylinderGeometry(0.083, 0.083, 0.106, 6); head.rotateZ(Math.PI / 2); head.rotateX(Math.PI / 2);
-      for (const s of [-1, 1]) mesh(head, M.plate, `dumbbell.${side}.head`, g, s * 0.11, 0, 0);
+      // checker proxy = the drawn 20 kg hex head (kit free2: corner radius 0.0876, 0.091 wide, centre 0.118 from the middle)
+      const head = new THREE.CylinderGeometry(DB_HEAD.r, DB_HEAD.r, DB_HEAD.w, 6); head.rotateZ(Math.PI / 2); head.rotateX(Math.PI / 2);
+      for (const s of [-1, 1]) mesh(head, M.plate, `dumbbell.${side}.head`, g, s * DB_HEAD.x, 0, 0);
       proxify(g); g.add(visual('dumbbell').object);
       return g;
     };
@@ -108,7 +124,10 @@ export const KIT = {
     return { group: g, update(out) {
       for (const [s, d] of [['L', L], ['R', R]]) { const gr = out.grips[s], rg = globalThis.__demo && globalThis.__demo.poser && globalThis.__demo.poser.grips && globalThis.__demo.poser.grips[s];
         // audit (run3 #646): no dumbbell in a free hand (grip type none) or on a side the recipe leaves empty (e.sides)
-        if (!gr || (o.sides && !o.sides.includes(s)) || (rg && rg.type === 'none')) { d.visible = false; continue; } d.visible = true; d.position.copy(gr.center || gr.p); q.setFromUnitVectors(V3(1, 0, 0), gr.axis.clone().normalize()); d.quaternion.copy(q); }
+        if (!gr || (o.sides && !o.sides.includes(s)) || (rg && rg.type === 'none')) { d.visible = false; continue; } d.visible = true;
+        const g2 = out.grips[s === 'L' ? 'R' : 'L'];
+        if (o.hold && g2) { holdBoth(d, o.hold, gr, g2); continue; }
+        d.position.copy(gr.center || gr.p); q.setFromUnitVectors(V3(1, 0, 0), gr.axis.clone().normalize()); d.quaternion.copy(q); }
     } };
   },
   'cable-tower'(o) { // column at o.at, pulley at height o.pulleyY; attachment follows the hands
