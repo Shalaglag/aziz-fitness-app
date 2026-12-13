@@ -174,3 +174,8 @@ test('see-through equipment: only fixed pieces fade, never the lifted weight, an
   assert.match(s, /now - en\.stAt < 250/, 'raycasts at most 4 times a second while turning');
   assert.match(s, /seeThrough\(camera\);\s*gl\.U\.mus/, 'checked after framing, before drawing');
 });
+
+test('gear sees the grip plan in the app (one-hand cable demos draw their cable, Aziz Dec 13 "no cable")', () => {
+  const s = fs.readFileSync(R + 'modules/exercise-3d/exercise-3d.js', 'utf8');
+  assert.match(s, /dm\.poser = poser; dm\.period = poser\.period;[\s\S]{0,80}poser\.solve/, 'root.__demo.poser is set before the gear updates');
+});
