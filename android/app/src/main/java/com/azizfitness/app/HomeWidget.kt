@@ -158,10 +158,11 @@ open class HomeWidget : AppWidgetProvider() {
         fun nutritionFor(ctx: Context, w: Int, h: Int): RemoteViews = when {
             w in 1..219 -> compact(ctx)
             h in 1..99 -> nutrition(ctx, R.layout.widget_today_short, false)
-            else -> nutrition(ctx, R.layout.widget_today, h == 0 || h >= 150)
+            else -> nutrition(ctx, R.layout.widget_today, h == 0 || h >= 150, w == 0 || w >= 300)
         }
 
-        fun nutrition(ctx: Context, layout: Int, header: Boolean): RemoteViews {
+        /** buttons: the round Water / Food / Workout column, left out below about 3.5 cells wide so the numbers fit. */
+        fun nutrition(ctx: Context, layout: Int, header: Boolean, buttons: Boolean = true): RemoteViews {
             val v = RemoteViews(ctx.packageName, layout); val d = Day(ctx)
             kcal(v, d, layout == R.layout.widget_today)
             macro(v, d, "protein", R.id.w_p_val, R.id.w_p_bar)
@@ -174,7 +175,7 @@ open class HomeWidget : AppWidgetProvider() {
                 val day = SimpleDateFormat("EEE d", Locale.US).format(Date())
                 val label = if (d.fresh) d.o.optString("dayLabel", "") else ""
                 v.setTextViewText(R.id.w_day, if (label.isNotEmpty()) "$day · $label" else day)
-                v.setViewVisibility(R.id.widget_buttons, if (d.ready) View.VISIBLE else View.GONE)
+                v.setViewVisibility(R.id.widget_buttons, if (d.ready && buttons) View.VISIBLE else View.GONE)
                 v.setOnClickPendingIntent(R.id.widget_btn_water, intent(ctx, "add-water", 7302))
                 v.setOnClickPendingIntent(R.id.widget_btn_food, intent(ctx, "log-food", 7303))
                 v.setOnClickPendingIntent(R.id.widget_btn_workout, intent(ctx, "start-workout", 7304))
