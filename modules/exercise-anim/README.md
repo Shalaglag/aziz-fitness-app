@@ -37,3 +37,8 @@ Look (Nov 1): neutral grey body, target muscles drawn red with fibre lines (seco
 
 ## Shared 3D body (Nov 1)
 When `window.Exercise3D.has(id)` (modules/exercise-3d), the Rotate view paints the real-time 3D body instead of the line mannequin, tagged "3D body · preview". The line mannequin shows while the body loads or if WebGL fails. With the body ready the card loop is capped at 60 fps. Motion keys may set `ease: 'in' | 'out' | 'linear'` per key so a movement can pass through middle keys without stopping (the Bayesian curl's hand arc uses this).
+
+## Tempo strip, swaps, warm-up cards (Dec 13 2026)
+- Every 3D card has `.ea-tp`: one block per part of the rep (red work, amber slow return, grey pause), a marker at the card's phase and the current part's name and seconds at the card speed (`Exercise3D.tempo`). Hidden in Video mode; in the mistake split only the bar shows. The full view adds a "Rep tempo" line.
+- The full view lists "Swaps for the same muscles" from `ExerciseMatch.similar` (exercises with a 3D demo only); a tap opens that demo.
+- `cardHtml(id, 'ea-mini', {tag})` sets the small card's label (default `Next · name`); the warm-up card uses it.

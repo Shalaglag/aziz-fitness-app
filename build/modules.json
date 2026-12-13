@@ -42,6 +42,8 @@
     { "file": "modules/exercise-anim/exercise-anim.js" },
     { "file": "modules/exercise-3d/exercises.json", "json": "EXERCISE_3D" },
     { "file": "modules/exercise-3d/exercise-3d.js" },
+    { "file": "modules/exercise-match/exercise-match.json", "json": "EXERCISE_MATCH" },
+    { "file": "modules/exercise-match/exercise-match.js" },
     { "file": "modules/form-check/exercises.json", "json": "FORM_CHECK" },
     { "file": "modules/form-check/reference.json", "json": "FORM_CHECK_REF" },
     { "file": "modules/form-check/form-check.js" },
