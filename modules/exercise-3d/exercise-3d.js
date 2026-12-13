@@ -606,6 +606,18 @@
     for (const s of en.tempo) { if (x < s.d) return s.move ? Math.sin(Math.PI * x / s.d) : 0; x -= s.d; }
     return 0;
   }
+  // Rep tempo guide (Dec 13 2026): EXERCISE_3D.tempo {id: one letter per recipe tempo segment | 'static'}, made by
+  // tools/exercise-3d/tempo_guide.cjs. u = work (the lift / pull / press), d = slow return, h = pause, m = move (alternating
+  // sides, swings). Neighbouring segments of one kind are joined, so a press split over keyframes reads as one 'work'.
+  // -> null (no guide: continuous cardio, or before load), {static: true} (planks, hangs) or {segs: [{k, d}], total}
+  function tempoGuide(id) {
+    const code = (DATA().tempo || {})[id]; if (!code) return null;
+    if (code === 'static') return { static: true };
+    const r = gl && gl.recipes[id], t = r && r.tempo; if (!t || t.length !== code.length) return null;
+    const segs = [];
+    t.forEach((x, i) => { const k = code[i], d = +x[1] || 0, l = segs[segs.length - 1]; if (l && l.k === k) l.d += d; else segs.push({ k, d }); });
+    return { segs, total: segs.reduce((n, s) => n + s.d, 0) };
+  }
   // the mistake poser for the current recipe (null = off); both halves are framed on the same points so they match in size
   function setMistake(id, key) {
     const m = key ? mistakeOf(id, key) : null;
@@ -696,7 +708,7 @@
   }
   // Starting view per demo (tools/exercise-3d/best_view.js): the view that shows the worked muscles best, '3d' if none is clearly better
   const best = id => { const v = (DATA().best || {})[id]; return ['3d', 'front', 'side', 'top'].includes(v) ? v : '3d'; };
-  const api = { muscles, best, labels: LABEL, pulseAt: (tempo, t) => pulseAt({ tempo: tempo.map(x => ({ move: x[0] === 'move', d: +x[1] || 0 })), total: tempo.reduce((n, x) => n + (+x[1] || 0), 0) }, t), core, has, load, paint, decodeMasks, mistakes, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
+  const api = { muscles, best, labels: LABEL, tempo: tempoGuide, pulseAt: (tempo, t) => pulseAt({ tempo: tempo.map(x => ({ move: x[0] === 'move', d: +x[1] || 0 })), total: tempo.reduce((n, x) => n + (+x[1] || 0), 0) }, t), core, has, load, paint, decodeMasks, mistakes, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Exercise3D = api;
 })(typeof window !== 'undefined' ? window : globalThis);
