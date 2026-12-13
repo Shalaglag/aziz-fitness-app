@@ -21,8 +21,14 @@ The Rotate view plays the recipe demos Aziz reviewed (the project's recipe viewe
 - Fit: `setRecipe` samples every bone at 8 phases of the rep plus the held bar (and its plate height). When any of those points would fall outside the card (7% margin), `paint` re-centres the camera on them and backs it out until they fit. It never zooms in, so a framing that already fits stays as reviewed. This applies to every view, including drags.
 - Raised views: `exercises.json` `views` {id: {front|side: lift}} adds `lift` rad to the elevation of the Front / Side buttons where equipment hid the body. `node tools/exercise-3d/view_fix.js [id ...]` measures it (rays from the camera to head, chest, forearms and shins at 4 phases, lifts 0.15–0.6, kept only for a clear gain). Run it again after an import (`VIEW_SHARD=i/4 VIEW_PART=part_i.json` for 4 parallel parts, then `--merge part_*.json`; about 10 min).
 
+## Viewer controls (Dec 13 2026)
+- `st.muscles === false` hides the red / amber; otherwise the colours glow up to 32% brighter over each `move` segment of the recipe tempo (`pulseAt`).
+- `st.mirror` draws the frame flipped left-right. `st.view` 'top' looks down from the reviewed camera's side.
+- `exercises.json` `best` {id: front|side|top}: starting view, measured by `node tools/exercise-3d/best_view.js` (renders 4 views x 4 moments with muscles on and off, counts changed pixels, red double; another view must beat 3D by 25%, Top by 80%). Shards: `BEST_SHARD=i/4 BEST_PART=p_i.json`, then `--merge p_*.json`. Re-run after an import.
+
 ## API (`window.Exercise3D`)
 - `has(id)`, `ids()`, `info(id)`, `status()` ('idle' | 'loading' | 'ready' | 'failed'), `load()` (Promise).
+- `muscles(id)` ({primary, secondary} plain names, after load), `best(id)` (starting view), `labels`, `pulseAt(tempo, t)`.
 - `paint(ctx, w, h, id, st)`: renders exercise `id` at `st.t` (0..1), `st.yaw`, `st.pitch`, `st.zoom` into a 2D canvas context. Returns false while not ready.
 - `core(THREE, gltf, meta, opts)`: the engine without the app (used by the preview page and the tests). It returns `setExercise(id)`, `pose(t01)`, `contacts()`, `solveGrip(side, r)`, `setMuscles(primary, secondary)`, `scene`, `skinned`. opts: `data`, `gripAt` (0.7), `gripDiag` (0.3 rad), `primary`, `secondary`, `bodyColor`.
 

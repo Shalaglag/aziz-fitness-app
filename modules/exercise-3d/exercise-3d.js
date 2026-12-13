@@ -484,13 +484,15 @@
       const rig = new E.Rig(gltf, meta);
       if (cache && cache.verts === rig.mesh.geometry.attributes.position.count) rig.loadGripCache(cache.models);
       rig.mesh.castShadow = rig.mesh.receiveShadow = true;
+      const U = { mus: { value: 1 }, pulse: { value: 0 } };
       const RED = new THREE.Color('#d9392c'), AMBER = new THREE.Color('#f0a030');
       const bodyMat = new THREE.MeshStandardMaterial({ color: '#c9ccd0', roughness: 0.62, vertexColors: true });
       bodyMat.onBeforeCompile = sh => {
-        sh.uniforms.uRed = { value: RED }; sh.uniforms.uAmber = { value: AMBER };
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uRed; uniform vec3 uAmber;')
-          .replace('#include <color_fragment>', 'vec3 base = diffuseColor.rgb; base = mix(base, uRed, smoothstep(0.05,0.95,vColor.r)); base = mix(base, uAmber, smoothstep(0.05,0.95,vColor.g)); base = mix(base, vec3(0.62,0.64,0.67), vColor.b); diffuseColor.rgb = base;')
-          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.48, max(vColor.r, vColor.g));');
+        // uMus: worked-muscle colours on (1) or off (0, the card's Muscles switch); uPulse: 0..1 glow while the weight moves
+        sh.uniforms.uRed = { value: RED }; sh.uniforms.uAmber = { value: AMBER }; sh.uniforms.uMus = U.mus; sh.uniforms.uPulse = U.pulse;
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uRed; uniform vec3 uAmber; uniform float uMus; uniform float uPulse;')
+          .replace('#include <color_fragment>', 'vec3 base = diffuseColor.rgb; float mr = smoothstep(0.05,0.95,vColor.r) * uMus, ma = smoothstep(0.05,0.95,vColor.g) * uMus; vec3 red = uRed * (1.0 + 0.32 * uPulse); base = mix(base, red, mr); base = mix(base, uAmber * (1.0 + 0.12 * uPulse), ma); base = mix(base, vec3(0.62,0.64,0.67), vColor.b); diffuseColor.rgb = base;')
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.48, max(vColor.r, vColor.g) * uMus);');
       };
       rig.mesh.material = bodyMat;
       const canvas = document.createElement('canvas');
@@ -506,7 +508,7 @@
       const camera = new THREE.PerspectiveCamera(32, 1, 0.03, 40);
       // muscle masks come pre-computed (masks.bin, tools/exercise-3d/bake_masks.mjs); working them out here took ~0.5 s
       const masks = decodeMasks(mbin, rig.mesh.geometry.attributes.position.count) || E.muscleMasks(rig);
-      gl = { THREE, E, G, rig, masks, recipes, renderer, scene, camera, canvas, cur: null, poser: null, gear: [], built: new Map() };
+      gl = { THREE, E, G, rig, masks, recipes, renderer, scene, camera, canvas, U, cur: null, poser: null, gear: [], built: new Map() };
       // compile the body's shaders now, while the card still shows the line figure, instead of stalling the first 3D frame
       try { renderer.setSize(8, 8, false); renderer.compile(scene, camera); } catch (e) { }
       return gl;
@@ -538,7 +540,9 @@
     const toM = l => [...new Set((l || []).map(m => gl.masks[m] ? m : (VOCAB_TO_MASK[m] || m)))], pm = toM(r.muscles.primary);
     gl.E.paintMuscles(gl.rig, gl.masks, pm, toM(r.muscles.secondary).filter(m => !pm.includes(m)));
     const C = gl.rig.mesh.geometry.attributes.color;
-    return { r, poser, gear, gearBox, fitPts, colors: C ? C.array.slice() : null };
+    // tempo: [kind, seconds, pose] segments; the muscles glow while the weight moves
+    const tempo = (r.tempo || []).map(x => ({ move: x[0] === 'move', d: +x[1] || 0 })), total = tempo.reduce((n, x) => n + x.d, 0);
+    return { r, poser, gear, gearBox, fitPts, colors: C ? C.array.slice() : null, tempo, total };
   }
   function dropRecipe(b) {
     for (const p of b.gear) if (p.group) { gl.scene.remove(p.group); p.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
@@ -551,8 +555,15 @@
     if (b) { gl.built.delete(id); for (const p of b.gear) if (p.group) p.group.visible = true; const C = gl.rig.mesh.geometry.attributes.color; if (b.colors && C) { C.array.set(b.colors); C.needsUpdate = true; } }
     else { b = buildRecipe(id, r); while (gl.built.size >= KEEP) { const k = gl.built.keys().next().value; dropRecipe(gl.built.get(k)); gl.built.delete(k); } }
     gl.built.set(id, b);   // Map order = most recently used last
-    gl.cur = r; gl.poser = b.poser; gl.gear = b.gear; gl.gearBox = b.gearBox; gl.fitPts = b.fitPts;
+    gl.cur = r; gl.en = b; gl.poser = b.poser; gl.gear = b.gear; gl.gearBox = b.gearBox; gl.fitPts = b.fitPts;
     return r;
+  }
+  // 0..1 glow for loop phase t: rises and falls over each 'move' segment of the recipe's tempo, 0 in the holds
+  function pulseAt(en, t) {
+    if (!en || !en.total) return 0;
+    let x = ((t % 1) + 1) % 1 * en.total;
+    for (const s of en.tempo) { if (x < s.d) return s.move ? Math.sin(Math.PI * x / s.d) : 0; x -= s.d; }
+    return 0;
   }
   // Keep the person (all framing points + a skin margin) inside the card: when part of them falls outside, centre the
   // camera on them and back it out until they fit. Never zooms in, so framing that already fits stays as reviewed.
@@ -585,11 +596,11 @@
     // card views: 3D = the recipe's own camera, Front / Side = straight views (as in the review viewer); a drag turns
     // from whichever view was showing, so the card's yaw / pitch are kept as offsets from that view
     const c = r.camera, tgt = new THREE.Vector3(...c.target), sy = st.yaw == null ? 0.7 : st.yaw, sp = st.pitch == null ? 0.15 : st.pitch;
-    const pre = { '3d': c.dir, front: [0.12, 0.25, 1], side: [1, 0.25, 0.05] }[st.view || '3d'];
+    const pre = { '3d': c.dir, front: [0.12, 0.25, 1], side: [1, 0.25, 0.05], top: [c.dir[0] * 0.5, 1, c.dir[2] * 0.5] }[st.view || '3d'];   // Top looks down from the reviewed camera's side, so the machine stays behind the person
     const lift = (pre && ((DATA().views || {})[id] || {})[st.view || '3d']) || 0;   // straight views raised over equipment that hid the body (tools/exercise-3d/view_fix.js)
     const off = viewOff[id] || (viewOff[id] = {});
     if (pre || off.y == null) { const d = new THREE.Vector3(...(pre || c.dir)).normalize(); off.y = Math.atan2(d.x, d.z) - sy; off.p = Math.asin(d.y) - sp; }
-    const yaw = sy + off.y, el = Math.max(-0.1, Math.min(1.35, sp + off.p + lift));
+    const yaw = sy + off.y, el = Math.max(-0.1, Math.min(1.4, sp + off.p + lift));
     const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
     // keep the camera outside the equipment (turning used to fly it through frames and stacks): back it out of the
     // gear's box and narrow the lens by the same ratio, so the person stays the same size on screen
@@ -600,12 +611,30 @@
     camera.aspect = w / h; camera.fov = 2 * Math.atan(Math.tan(fov0 * Math.PI / 360) * c.dist / dist) * 180 / Math.PI; camera.far = dist + 20; camera.updateProjectionMatrix();
     camera.position.copy(tgt).addScaledVector(dir, dist); camera.lookAt(tgt);
     fit(camera, tgt, dir, dist, w / h);
+    gl.U.mus.value = st.muscles === false ? 0 : 1;
+    gl.U.pulse.value = st.muscles === false || st.pulse === false ? 0 : pulseAt(gl.en, st.t || 0);
     renderer.render(scene, camera);
     ctx.clearRect(0, 0, w, h);   // the 3D frame is transparent around the person: wipe the last frame first or turning leaves copies behind
-    ctx.drawImage(canvas, 0, 0, w, h);
+    // Mirror (single-arm / single-leg demos): the same frame flipped left-right shows the other side working
+    if (st.mirror) { ctx.save(); ctx.translate(w, 0); ctx.scale(-1, 1); ctx.drawImage(canvas, 0, 0, w, h); ctx.restore(); }
+    else ctx.drawImage(canvas, 0, 0, w, h);
     return true;
   }
-  const api = { core, has, load, paint, decodeMasks, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
+  // Worked muscles in plain words (primary = red, secondary = amber), from the demo's recipe once the demos have loaded
+  const LABEL = { chest_upper: 'Upper chest', chest_mid: 'Mid chest', chest_lower: 'Lower chest', serratus_anterior: 'Serratus', delt_front: 'Front delt', delt_side: 'Side delt', delt_rear: 'Rear delt', rotator_cuff: 'Rotator cuff',
+    traps_upper: 'Upper traps', traps_mid: 'Mid traps', traps_lower: 'Lower traps', rhomboids: 'Rhomboids', lats: 'Lats', teres_major: 'Teres major', erector_spinae: 'Lower back', neck_front: 'Neck front', neck_back: 'Neck back',
+    biceps_long: 'Biceps (long head)', biceps_short: 'Biceps (short head)', brachialis: 'Brachialis', brachioradialis: 'Brachioradialis', triceps_long: 'Triceps (long head)', triceps_lateral: 'Triceps (outer heads)',
+    forearm_flexors: 'Forearm flexors', forearm_extensors: 'Forearm extensors', abs_rectus: 'Abs', obliques: 'Obliques', hip_flexors: 'Hip flexors', glute_max: 'Glutes', glute_med: 'Side glutes', adductors: 'Adductors',
+    quads_vasti: 'Quads', rectus_femoris: 'Rectus femoris', hamstrings: 'Hamstrings', calves_gastrocnemius: 'Calves', calves_soleus: 'Soleus', tibialis_anterior: 'Shin' };
+  function muscles(id) {
+    const r = gl && gl.recipes[id]; if (!r || !r.muscles) return null;
+    const name = m => LABEL[m] || String(m).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+    const p = [...new Set((r.muscles.primary || []).map(name))];
+    return { primary: p, secondary: [...new Set((r.muscles.secondary || []).map(name))].filter(x => !p.includes(x)) };
+  }
+  // Starting view per demo (tools/exercise-3d/best_view.js): the view that shows the worked muscles best, '3d' if none is clearly better
+  const best = id => { const v = (DATA().best || {})[id]; return ['3d', 'front', 'side', 'top'].includes(v) ? v : '3d'; };
+  const api = { muscles, best, labels: LABEL, pulseAt: (tempo, t) => pulseAt({ tempo: tempo.map(x => ({ move: x[0] === 'move', d: +x[1] || 0 })), total: tempo.reduce((n, x) => n + (+x[1] || 0), 0) }, t), core, has, load, paint, decodeMasks, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Exercise3D = api;
 })(typeof window !== 'undefined' ? window : globalThis);

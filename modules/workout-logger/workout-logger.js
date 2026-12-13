@@ -2077,6 +2077,15 @@ Power Clean (Barbell)|Other|Barbell|`;
     const tgt = p ? fmtSet(p, { unit: p._base ? e.unit : (prev.unit || e.unit), exId: e.exId }) : '';
     return '<p class="lb-rest-next">Up next: <b>' + esc(getEx(e.exId).name) + '</b> · ' + esc(setLabel(e, nx[1])) + (tgt ? (p._base ? ' · plan ' : ' · last ') + esc(tgt) : '') + '</p>';
   }
+  // During a rest that ends one exercise, the next exercise's 3D demo plays in the rest panel (opts.anim, 'ea-mini' card)
+  // so you can see the movement before you walk over. Same exercise next (more sets) shows nothing extra.
+  function nextDemoHtml() {
+    const an = S.opts && S.opts.anim; if (!an || !an.has || !E || !E.doc || !rest) return '';
+    const exs = E.doc.exercises || [], from = rest.at || E.cur; if (!from || !exs[from[0]]) return '';
+    const nx = nextPending(exs, from); if (!nx || nx[0] === from[0]) return '';
+    const id = exs[nx[0]].exId; if (!an.has(id)) return '';
+    return '<div class="lb-rest-demo">' + an.cardHtml(id, 'ea-mini') + '</div>';
+  }
   const gymGo = (ei, si) => { E.cur = [ei, si]; E.flash = null; renderEditor(); renderRest(); liveEl.querySelector('.lb-live-body').scrollTop = 0; };
   on('gymToggle', () => {
     E.view = E.view === 'gym' ? 'list' : 'gym'; S.settings.gym = E.view === 'gym'; saveSettings();
@@ -2759,7 +2768,7 @@ Power Clean (Barbell)|Other|Barbell|`;
     h.dataset.style = style;
     h.classList.toggle('full', !!full);
     if (full) { h.setAttribute('role', 'dialog'); h.setAttribute('aria-label', 'Rest timer'); }
-    h.innerHTML = (full ? '<button class="lb-rest-min" data-a="restMini" data-close aria-label="Minimise rest timer">Minimise</button><div class="lb-rest-eyebrow">Rest</div>' : '') + restVisual(style, restFrac(), left) + ctl + (E && E.view === 'gym' && (h !== floatEl || full) ? upNextHtml() : '');
+    h.innerHTML = (full ? '<button class="lb-rest-min" data-a="restMini" data-close aria-label="Minimise rest timer">Minimise</button><div class="lb-rest-eyebrow">Rest</div>' : '') + restVisual(style, restFrac(), left) + ctl + (E && E.view === 'gym' && (h !== floatEl || full) ? upNextHtml() : '') + (h !== floatEl || full ? nextDemoHtml() : '');
     paintRest(h);
   }
   function startTick() {
@@ -3011,6 +3020,8 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-exfoot .lb-btn{flex:1;background:none;border:0;color:var(--lb-accent);text-transform:uppercase;letter-spacing:.08em;font-weight:700;font-size:.85rem;min-height:38px}
 .lb-exfoot .lb-link{position:absolute;right:0}
 .lb-rest{position:absolute;left:0;right:0;bottom:0;background:var(--lb-surface);border-top:1px solid var(--lb-line);padding:8px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));box-shadow:0 -6px 20px rgba(0,0,0,.12)}
+.lb-rest-demo{max-width:480px;margin:6px auto 0}
+.lb-rest.full .lb-rest-demo{width:min(92vw,480px)}
 .lb-rest.floating{position:fixed;z-index:15;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));bottom:calc(76px + env(safe-area-inset-bottom,0px));border-radius:14px;border:1px solid var(--lb-line);max-width:480px;margin:0 auto}
 .lb-rest-bar{height:5px;background:var(--lb-sunk);border-radius:3px;overflow:hidden} .lb-rest-bar i{display:block;height:100%;width:calc(var(--p,1) * 100%);background:var(--lb-accent);transition:width .5s linear}
 .lb-rest.ending .lb-rest-time{animation:lb-rest-pulse 1s ease-in-out infinite}
