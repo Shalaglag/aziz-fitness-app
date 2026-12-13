@@ -515,6 +515,23 @@
     })().catch(e => { failed = true; if (root.console) console.warn('Exercise3D: 3D demos unavailable', e); throw e; });
     return loading;
   }
+  // Common mistakes (Dec 13 2026): EXERCISE_3D.mistakes {app id: [{key, label, why, fix, status, show: {pose, cam}, patch}]}.
+  // A mistake is its patch deep-merged over the good-form recipe (objects merge, arrays and numbers replace), so it
+  // keeps the same equipment, grips, tempo and camera and can play in step beside the good rep.
+  const MX = () => DATA().mistakes || {};
+  const mistakes = id => MX()[id] || [];
+  const mistakeOf = (id, key) => mistakes(id).find(m => m.key === key) || null;
+  function deepMerge(a, b) {
+    if (b === undefined) return JSON.parse(JSON.stringify(a));
+    if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) { const o = JSON.parse(JSON.stringify(a)); for (const k in b) o[k] = deepMerge(a[k], b[k]); return o; }
+    return JSON.parse(JSON.stringify(b));
+  }
+  // framing points: every bone at 8 phases of the rep plus the held bar (and its plate height), for each poser shown
+  function framePts(posers) {
+    const pts = [], bw = new gl.THREE.Vector3();
+    for (const ps of posers) for (let i = 0; i < 8; i++) { const o = ps.solve(i / 8 * ps.period); gl.rig.mesh.skeleton.bones.forEach(bn => pts.push(bn.getWorldPosition(bw).clone())); if (o.bar) [-0.2, 0, 0.2].forEach(dy => pts.push(o.bar.clone().setY(o.bar.y + dy))); }
+    return pts;
+  }
   // masks.bin -> {name: Float32Array(verts)}; null when missing or made for another body (then the engine computes them)
   function decodeMasks(buf, verts) {
     if (!buf || buf.byteLength < 12) return null;
@@ -555,7 +572,7 @@
     if (b) { gl.built.delete(id); for (const p of b.gear) if (p.group) p.group.visible = true; const C = gl.rig.mesh.geometry.attributes.color; if (b.colors && C) { C.array.set(b.colors); C.needsUpdate = true; } }
     else { b = buildRecipe(id, r); while (gl.built.size >= KEEP) { const k = gl.built.keys().next().value; dropRecipe(gl.built.get(k)); gl.built.delete(k); } }
     gl.built.set(id, b);   // Map order = most recently used last
-    gl.cur = r; gl.en = b; gl.poser = b.poser; gl.gear = b.gear; gl.gearBox = b.gearBox; gl.fitPts = b.fitPts;
+    gl.cur = r; gl.en = b; gl.poser = b.poser; gl.gear = b.gear; gl.gearBox = b.gearBox; gl.fitPts = gl.fitGood = b.fitPts; gl.mx = null;
     return r;
   }
   // 0..1 glow for loop phase t: rises and falls over each 'move' segment of the recipe's tempo, 0 in the holds
@@ -564,6 +581,16 @@
     let x = ((t % 1) + 1) % 1 * en.total;
     for (const s of en.tempo) { if (x < s.d) return s.move ? Math.sin(Math.PI * x / s.d) : 0; x -= s.d; }
     return 0;
+  }
+  // the mistake poser for the current recipe (null = off); both halves are framed on the same points so they match in size
+  function setMistake(id, key) {
+    const m = key ? mistakeOf(id, key) : null;
+    if (!m) { if (gl.mx) { gl.mx = null; gl.fitPts = gl.fitGood; } return null; }
+    if (gl.mx && gl.mx.key === key) return gl.mx;
+    const r = deepMerge(gl.cur, m.patch || {});
+    gl.mx = { key, m, r, poser: new gl.E.Poser(gl.rig, r) };
+    gl.fitPts = gl.fitGood.concat(framePts([gl.mx.poser]));
+    return gl.mx;
   }
   // Keep the person (all framing points + a skin margin) inside the card: when part of them falls outside, centre the
   // camera on them and back it out until they fit. Never zooms in, so framing that already fits stays as reviewed.
@@ -584,20 +611,31 @@
   }
   // Draw one frame of exercise id into a 2D canvas context. Returns false while loading or when unavailable.
   // st.t is the loop phase (0..1); st.yaw / st.pitch (card drag, default 0.7 / 0.15) turn the recipe's own camera.
+  // st.mx = a mistake key: the card splits, good form on the left and the mistake on the right, in step and from the
+  // same camera (view 'mx' = the camera that shows that mistake best).
   function paint(ctx, w, h, id, st) {
     if (failed) return false;
     if (!gl) { load().catch(() => { }); return false; }
-    const { THREE, renderer, scene, camera, canvas } = gl;
     const r = setRecipe(id); if (!r) return false;
-    const out = gl.poser.solve((st.t || 0) * gl.poser.period);
+    const mx = setMistake(id, st.mx);
+    ctx.clearRect(0, 0, w, h);   // the 3D frame is transparent around the person: wipe the last frame first or turning leaves copies behind
+    if (!mx) { draw1(ctx, 0, w, h, id, st, r, gl.poser, null, w); return true; }
+    const hw = Math.floor(w / 2);   // each half keeps the whole card's lens; fit() backs the camera out if a half is too narrow
+    draw1(ctx, 0, hw, h, id, st, r, gl.poser, mx.m, w);
+    draw1(ctx, w - hw, hw, h, id, st, r, mx.poser, mx.m, w);
+    return true;
+  }
+  function draw1(ctx, x0, w, h, id, st, r, poser, m, lensW) {
+    const { THREE, renderer, scene, camera, canvas } = gl;
+    const out = poser.solve((st.t || 0) * poser.period);
     for (const p of gl.gear) p.update && p.update(out);
     const dpr = Math.min(2, root.devicePixelRatio || 1), W = Math.round(w * dpr), H = Math.round(h * dpr);
     if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false);
     // card views: 3D = the recipe's own camera, Front / Side = straight views (as in the review viewer); a drag turns
     // from whichever view was showing, so the card's yaw / pitch are kept as offsets from that view
     const c = r.camera, tgt = new THREE.Vector3(...c.target), sy = st.yaw == null ? 0.7 : st.yaw, sp = st.pitch == null ? 0.15 : st.pitch;
-    const pre = { '3d': c.dir, front: [0.12, 0.25, 1], side: [1, 0.25, 0.05], top: [c.dir[0] * 0.5, 1, c.dir[2] * 0.5] }[st.view || '3d'];   // Top looks down from the reviewed camera's side, so the machine stays behind the person
-    const lift = (pre && ((DATA().views || {})[id] || {})[st.view || '3d']) || 0;   // straight views raised over equipment that hid the body (tools/exercise-3d/view_fix.js)
+    const pre = { '3d': c.dir, front: [0.12, 0.25, 1], side: [1, 0.25, 0.05], top: [c.dir[0] * 0.5, 1, c.dir[2] * 0.5], mx: m && m.show && m.show.cam }[st.view || '3d'];   // Top looks down from the reviewed camera's side, so the machine stays behind the person
+    const lift = (pre && st.view !== 'mx' && ((DATA().views || {})[id] || {})[st.view || '3d']) || 0;   // straight views raised over equipment that hid the body (tools/exercise-3d/view_fix.js)
     const off = viewOff[id] || (viewOff[id] = {});
     if (pre || off.y == null) { const d = new THREE.Vector3(...(pre || c.dir)).normalize(); off.y = Math.atan2(d.x, d.z) - sy; off.p = Math.asin(d.y) - sp; }
     const yaw = sy + off.y, el = Math.max(-0.1, Math.min(1.4, sp + off.p + lift));
@@ -607,18 +645,16 @@
     let dist = c.dist; const box = gl.gearBox;
     if (box && !box.isEmpty()) { const ray = new THREE.Ray(tgt.clone().addScaledVector(dir, 40), dir.clone().negate()), hit = ray.intersectBox(box, new THREE.Vector3());
       if (hit) dist = Math.max(dist, Math.min(12, 40 - hit.distanceTo(ray.origin) + 0.35)); }
-    const fov0 = 32 / Math.min(1, w / h) / (st.zoom || 1);
+    const fov0 = 32 / Math.min(1, lensW / h) / (st.zoom || 1);
     camera.aspect = w / h; camera.fov = 2 * Math.atan(Math.tan(fov0 * Math.PI / 360) * c.dist / dist) * 180 / Math.PI; camera.far = dist + 20; camera.updateProjectionMatrix();
     camera.position.copy(tgt).addScaledVector(dir, dist); camera.lookAt(tgt);
     fit(camera, tgt, dir, dist, w / h);
     gl.U.mus.value = st.muscles === false ? 0 : 1;
     gl.U.pulse.value = st.muscles === false || st.pulse === false ? 0 : pulseAt(gl.en, st.t || 0);
     renderer.render(scene, camera);
-    ctx.clearRect(0, 0, w, h);   // the 3D frame is transparent around the person: wipe the last frame first or turning leaves copies behind
     // Mirror (single-arm / single-leg demos): the same frame flipped left-right shows the other side working
-    if (st.mirror) { ctx.save(); ctx.translate(w, 0); ctx.scale(-1, 1); ctx.drawImage(canvas, 0, 0, w, h); ctx.restore(); }
-    else ctx.drawImage(canvas, 0, 0, w, h);
-    return true;
+    if (st.mirror) { ctx.save(); ctx.translate(x0 + w, 0); ctx.scale(-1, 1); ctx.drawImage(canvas, 0, 0, w, h); ctx.restore(); }
+    else ctx.drawImage(canvas, x0, 0, w, h);
   }
   // Worked muscles in plain words (primary = red, secondary = amber), from the demo's recipe once the demos have loaded
   const LABEL = { chest_upper: 'Upper chest', chest_mid: 'Mid chest', chest_lower: 'Lower chest', serratus_anterior: 'Serratus', delt_front: 'Front delt', delt_side: 'Side delt', delt_rear: 'Rear delt', rotator_cuff: 'Rotator cuff',
@@ -634,7 +670,7 @@
   }
   // Starting view per demo (tools/exercise-3d/best_view.js): the view that shows the worked muscles best, '3d' if none is clearly better
   const best = id => { const v = (DATA().best || {})[id]; return ['3d', 'front', 'side', 'top'].includes(v) ? v : '3d'; };
-  const api = { muscles, best, labels: LABEL, pulseAt: (tempo, t) => pulseAt({ tempo: tempo.map(x => ({ move: x[0] === 'move', d: +x[1] || 0 })), total: tempo.reduce((n, x) => n + (+x[1] || 0), 0) }, t), core, has, load, paint, decodeMasks, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
+  const api = { muscles, best, labels: LABEL, pulseAt: (tempo, t) => pulseAt({ tempo: tempo.map(x => ({ move: x[0] === 'move', d: +x[1] || 0 })), total: tempo.reduce((n, x) => n + (+x[1] || 0), 0) }, t), core, has, load, paint, decodeMasks, mistakes, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Exercise3D = api;
 })(typeof window !== 'undefined' ? window : globalThis);
