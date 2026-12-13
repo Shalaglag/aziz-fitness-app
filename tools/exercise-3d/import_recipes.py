@@ -6,7 +6,59 @@ gymkit.js, recipes.json, gripcache.json, body.glb.b64.txt, body_meta.json.
 Writes app/3d/rx/ (modules with their three.js import pointed at app/vendor/three-r160, body.glb, body_meta.json,
 gripcache.json, recipes.json with only the app's exercises keyed by app id) and the `recipes` map {app id: loop seconds}
 in modules/exercise-3d/exercises.json. Exercises in HOLD (being redone after review) are left out and keep their old view."""
-import base64, hashlib, json, os, re, sys
+import base64, hashlib, json, os, re, struct, subprocess, sys
+
+
+def drop_attributes(glb, names=('TANGENT',)):
+    """Return the GLB without the named vertex attributes (the app's body material has no normal map, so tangents
+    were 1.7 MB the phone loaded for nothing). Vertex order and every other attribute stay byte-identical."""
+    magic, ver, _ = struct.unpack_from('<4sII', glb, 0); assert magic == b'glTF' and ver == 2
+    jl, = struct.unpack_from('<I', glb, 12); doc = json.loads(glb[20:20 + jl]); off = 20 + jl
+    bl, = struct.unpack_from('<I', glb, off); binc = glb[off + 8: off + 8 + bl]
+    for m in doc['meshes']:
+        for pr in m['primitives']:
+            for n in names: pr['attributes'].pop(n, None)
+    used = set()
+    for m in doc['meshes']:
+        for pr in m['primitives']:
+            used.update(pr['attributes'].values())
+            if 'indices' in pr: used.add(pr['indices'])
+            for t in pr.get('targets', []): used.update(t.values())
+    for sk in doc.get('skins', []):
+        if 'inverseBindMatrices' in sk: used.add(sk['inverseBindMatrices'])
+    for an in doc.get('animations', []):
+        for sm in an['samplers']: used.update([sm['input'], sm['output']])
+    amap = {}; acc = []
+    for i, a in enumerate(doc['accessors']):
+        if i in used: amap[i] = len(acc); acc.append(a)
+    vmap = {}; views = []; out = bytearray()
+    for a in acc:
+        v = a['bufferView']
+        if v not in vmap:
+            bv = dict(doc['bufferViews'][v]); data = binc[bv.get('byteOffset', 0): bv.get('byteOffset', 0) + bv['byteLength']]
+            while len(out) % 4: out.append(0)
+            bv['byteOffset'] = len(out); out += data; vmap[v] = len(views); views.append(bv)
+        a['bufferView'] = vmap[v]
+    for im in doc.get('images', []):
+        if 'bufferView' in im:
+            v = im['bufferView']; bv = dict(doc['bufferViews'][v]); data = binc[bv.get('byteOffset', 0): bv.get('byteOffset', 0) + bv['byteLength']]
+            while len(out) % 4: out.append(0)
+            bv['byteOffset'] = len(out); out += data; im['bufferView'] = len(views); views.append(bv)
+    while len(out) % 4: out.append(0)
+    doc['accessors'] = acc; doc['bufferViews'] = views; doc['buffers'] = [{'byteLength': len(out)}]
+    for m in doc['meshes']:
+        for pr in m['primitives']:
+            pr['attributes'] = {k: amap[v] for k, v in pr['attributes'].items()}
+            if 'indices' in pr: pr['indices'] = amap[pr['indices']]
+            if 'targets' in pr: pr['targets'] = [{k: amap[v] for k, v in t.items()} for t in pr['targets']]
+    for sk in doc.get('skins', []):
+        if 'inverseBindMatrices' in sk: sk['inverseBindMatrices'] = amap[sk['inverseBindMatrices']]
+    for an in doc.get('animations', []):
+        for sm in an['samplers']: sm['input'] = amap[sm['input']]; sm['output'] = amap[sm['output']]
+    js = json.dumps(doc, separators=(',', ':')).encode()
+    while len(js) % 4: js += b' '
+    total = 12 + 8 + len(js) + 8 + len(out)
+    return struct.pack('<4sII', b'glTF', 2, total) + struct.pack('<I4s', len(js), b'JSON') + js + struct.pack('<I4s', len(out), b'BIN\0') + bytes(out)
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '..'))
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -25,6 +77,7 @@ for f in ['engine.js', 'gear.js', 'gear_all.js', 'gymkit.js']:
     open(os.path.join(OUT, f), 'w', encoding='utf-8').write(s)
 
 with open(os.path.join(SRC, 'body.glb.b64.txt')) as fh: glb = base64.b64decode(fh.read().strip())
+glb = drop_attributes(glb)
 open(os.path.join(OUT, 'body.glb'), 'wb').write(glb)
 for f in ['body_meta.json', 'gripcache.json']:
     open(os.path.join(OUT, f), 'w').write(json.dumps(json.load(open(os.path.join(SRC, f))), separators=(',', ':')))
@@ -45,3 +98,4 @@ d['recipes'] = {k: period(r) for k, r in sorted(app.items())}
 d['recipesSource'] = {'recipes_md5': hashlib.md5(open(os.path.join(SRC, 'recipes.json'), 'rb').read()).hexdigest()[:8], 'held': sorted(HOLD)}
 open(p, 'w', encoding='utf-8').write(json.dumps(d, indent=1, ensure_ascii=False) + '\n')
 print(f'{len(app)} app exercises, held {sorted(HOLD)}, body {len(glb)/1e6:.1f} MB')
+subprocess.run(['node', os.path.join(ROOT, 'tools', 'exercise-3d', 'bake_masks.mjs')], check=True)   # masks.bin for this body
