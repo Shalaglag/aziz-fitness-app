@@ -1435,7 +1435,10 @@ function tabMotion(from,to){
 }
 // Today's numbers for the home screen widget (HomeWidgetBridge sends them only when they change).
 function hwPush(){ const day=getDay(TODAY), e=sum((day.food||[]).filter(i=>i.eaten)), G=foodGoals(TODAY), s=sessionFor(TODAY);
-  HomeWidgetBridge.push({date:TODAY, kcalEaten:e.kcal, kcalTarget:G.kcal, protein:e.p, proteinGoal:G.pMin, waterMl:totalWater(day), waterGoalMl:s && s.session!=="Rest" && dayType(TODAY)!=="friday" ? 3500 : 3000}); }
+  const train=!!(s && s.session!=="Rest" && dayType(TODAY)!=="friday"), W=HomeWidgetBridge.workoutInfo(S.docs.lb_workouts, TODAY, train);
+  HomeWidgetBridge.push({date:TODAY, kcalEaten:e.kcal, kcalTarget:G.kcal, protein:e.p, proteinGoal:G.pMin, carbs:e.c, carbsGoal:G.cMax, fat:e.f, fatGoal:G.fMax,
+    waterMl:totalWater(day), waterGoalMl:train ? 3500 : 3000, training:train, dayLabel:train ? s.session+" day" : dayType(TODAY)==="friday" ? "Free day" : "Rest day",
+    wkToday:train ? s.session : "", wkExercises:train ? exCountFor(s.session)||0 : 0, ...W}); }
 // Sleep is stored as hours (6.33) and shown as hours and minutes (6 h 20 m).
 function sleepParts(h){ if(h==null||h===""||!isFinite(+h)) return {h:"",m:""}; const t=Math.round(+h*60); return {h:Math.floor(t/60), m:t%60}; }
 function fmtSleep(h){ const p=sleepParts(h); return p.h===""?"":p.m?`${p.h} h ${p.m} m`:`${p.h} h`; }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mizan home screen widgets (modules/home-widget), design A "Glass ring". Light mode: see-through white card. -->
+<resources>
+    <color name="widget_card">#B8FFFFFF</color>
+    <color name="widget_ink">#1C1917</color>
+    <color name="widget_sub">#A31C1917</color>
+    <color name="widget_track">#1A1C1917</color>
+    <color name="widget_btn">#141C1917</color>
+    <color name="widget_accent">#C64F19</color>
+    <color name="widget_on_accent">#FFFFFF</color>
+    <color name="widget_protein">#0F8B8D</color>
+    <color name="widget_carbs">#B0700C</color>
+    <color name="widget_fat">#7A5AD9</color>
+    <color name="widget_water">#2F7FD1</color>
+</resources>
