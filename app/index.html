@@ -45835,19 +45835,26 @@ window.EXERCISE_CLIPS={
       const d = DEFS[id], c = clipFor(id);
       return states[id] || (states[id] = { t: 0, view: '3d', yaw: VIEWS['3d'](d), pitch: (d.cam && d.cam.pitch) || 0.15, playing: !reduce(), speed: 1, mode: c && (c.status === 'approved' || clipData().defaultMode === 'clip') ? 'clip' : '3d', clipFailed: false, vt: 0 });
     }
+    // Common mistakes (Dec 13 2026): exercises with mistake variants get a "Mistake" button; each tap shows the next
+    // mistake beside good form (split card, same rep in step), then back to good form only.
+    const mxList = id => (root.Exercise3D && root.Exercise3D.mistakes && root.Exercise3D.has(id) && root.Exercise3D.mistakes(id)) || [];
+    const mxCur = id => { const st = state(id); return st.mx ? mxList(id).find(m => m.key === st.mx) || null : null; };
+    const mxLabels = id => { const m = mxCur(id), l = mxList(id); return m ? '<span class="ea-mx-ok">✓ Good form</span><span class="ea-mx-bad">✗ ' + esc(m.label) + (l.length > 1 ? ' · ' + (l.indexOf(m) + 1) + '/' + l.length : '') + '</span>' : ''; };
+    const mxBtn = id => { const l = mxList(id), m = mxCur(id); return l.length ? '<button type="button" data-ea-mx aria-pressed="' + !!m + '" aria-label="' + (m && l.indexOf(m) + 1 < l.length ? 'Next common mistake' : m ? 'Back to good form only' : 'Show a common mistake beside good form') + '">' + (m ? '✗ Mistake' : 'Mistake') + '</button>' : ''; };
     const modeOf = id => { const st = state(id); return clipFor(id) && !st.clipFailed ? st.mode : '3d'; };
     const has = id => !!DEFS[id];
     function cardHtml(id, cls) {
       if (!has(id)) return '';
       const st = state(id), d = DEFS[id], c = clipFor(id), live = c && !st.clipFailed, mode = modeOf(id);
       const tag = mode === 'clip' ? 'Video demo' + (c.status === 'approved' ? '' : ' · preview') : (root.Exercise3D && root.Exercise3D.has(id) ? '3D body · preview · drag to turn' : '3D guide · drag to turn');
-      return '<div class="ea-card' + (cls ? ' ' + cls : '') + '" data-ea="' + esc(id) + '" data-mode="' + mode + '"' + (live ? ' data-clip="1"' : '') + '>' +
+      return '<div class="ea-card' + (cls ? ' ' + cls : '') + '" data-ea="' + esc(id) + '" data-mode="' + mode + '"' + (live ? ' data-clip="1"' : '') + (mxCur(id) ? ' data-mx="1"' : '') + '>' +
         (live ? '<video muted loop playsinline preload="metadata" src="' + esc((clipData().base || 'clips/') + c.file) + '" aria-label="Video demo: ' + esc(d.name) + '"></video>' : '') +
         '<canvas role="img" aria-label="Animated demo: ' + esc(d.name) + '"></canvas>' +
         '<span class="ea-tag">' + tag + '</span>' +
+        '<div class="ea-mx" aria-live="polite">' + mxLabels(id) + '</div>' +
         (live ? '<div class="ea-mode" role="group" aria-label="Demo type">' + [['clip', 'Video'], ['3d', 'Rotate']].map(m => '<button type="button" data-ea-mode="' + m[0] + '" aria-pressed="' + (mode === m[0]) + '">' + m[1] + '</button>').join('') + '</div>' : '') +
         '<div class="ea-ctl"><span class="ea-views">' + ['3d', 'front', 'side'].map(v => '<button type="button" data-ea-view="' + v + '" aria-pressed="' + (st.view === v) + '">' + (v === '3d' ? '3D' : v[0].toUpperCase() + v.slice(1)) + '</button>').join('') + '</span>' +
-        '<span class="ea-sp"></span><button type="button" data-ea-play aria-label="' + (st.playing ? 'Pause' : 'Play') + '">' + (st.playing ? '❚❚' : '▶') + '</button>' +
+        '<span class="ea-sp"></span>' + mxBtn(id) + '<button type="button" data-ea-play aria-label="' + (st.playing ? 'Pause' : 'Play') + '">' + (st.playing ? '❚❚' : '▶') + '</button>' +
         '<button type="button" data-ea-speed aria-label="Speed">' + (st.speed === 1 ? '1×' : '½×') + '</button>' +
         (cls === 'ea-big' ? '' : '<button type="button" data-ea-full aria-label="Full screen">⤢</button>') + '</div></div>';
     }
@@ -45941,6 +45948,9 @@ window.EXERCISE_CLIPS={
         el.querySelectorAll('[data-ea-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.eaMode === mode)));
         syncVideo(el);
         el.querySelectorAll('[data-ea-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.eaView === st.view)));
+        const mb = el.querySelector('[data-ea-mx]'); if (mb) mb.outerHTML = mxBtn(id);
+        const ml = el.querySelector('.ea-mx'); if (ml) ml.innerHTML = mxLabels(id);
+        if (mxCur(id)) el.setAttribute('data-mx', '1'); else el.removeAttribute('data-mx');
         const p = el.querySelector('[data-ea-play]'); if (p) { p.textContent = st.playing ? '❚❚' : '▶'; p.setAttribute('aria-label', st.playing ? 'Pause' : 'Play'); }
         const s = el.querySelector('[data-ea-speed]'); if (s) s.textContent = st.speed === 1 ? '1×' : '½×';
       });
@@ -45955,15 +45965,21 @@ window.EXERCISE_CLIPS={
       if (root.MutationObserver) new root.MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(scan))).observe(doc.body || doc, { childList: true, subtree: true });
       if (!doc.getElementById('ea-style')) { const s = doc.createElement('style'); s.id = 'ea-style'; s.textContent = css; doc.head.appendChild(s); }
       doc.addEventListener('click', ev => {
-        const t = ev.target.closest && ev.target.closest('[data-ea-view],[data-ea-mode],[data-ea-play],[data-ea-speed],[data-ea-full],[data-ea-open],[data-ea-close]');
+        const t = ev.target.closest && ev.target.closest('[data-ea-view],[data-ea-mode],[data-ea-play],[data-ea-speed],[data-ea-full],[data-ea-open],[data-ea-close],[data-ea-mx],[data-ea-mxpick]');
         if (!t) return;
         if (t.hasAttribute('data-ea-open')) { ev.preventDefault(); open(t.getAttribute('data-ea-open')); return; }
         if (t.hasAttribute('data-ea-close')) { ev.preventDefault(); close(); return; }
-        const card = t.closest('.ea-card'); if (!card) return;
+        const card = t.closest('.ea-card') || (t.hasAttribute('data-ea-mxpick') && t.closest('.ea-full') && t.closest('.ea-full').querySelector('.ea-card')); if (!card) return;
         const id = card.dataset.ea, st = state(id), d = DEFS[id];
         ev.preventDefault(); ev.stopPropagation();
         if (t.hasAttribute('data-ea-mode')) { st.mode = t.dataset.eaMode === 'clip' ? 'clip' : '3d'; if (st.mode === 'clip') st.playing = true; }
         else if (t.hasAttribute('data-ea-view')) { st.view = t.dataset.eaView; st.yaw = VIEWS[st.view](d); st.pitch = st.view === '3d' ? ((d.cam && d.cam.pitch) || 0.15) : 0.08; }
+        else if (t.hasAttribute('data-ea-mx') || t.hasAttribute('data-ea-mxpick')) {
+          const l = mxList(id), i = l.findIndex(m => m.key === st.mx), pick = t.getAttribute('data-ea-mxpick');
+          st.mx = pick != null ? (st.mx === pick ? null : pick) : (i + 1 < l.length ? l[i + 1].key : null);
+          if (st.mx) { st.view = 'mx'; st.mode = '3d'; } else if (st.view === 'mx') { st.view = '3d'; st.yaw = VIEWS['3d'](d); st.pitch = (d.cam && d.cam.pitch) || 0.15; }
+          document.querySelectorAll('.ea-mx-pick[data-ea-mxpick]').forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute('data-ea-mxpick') === st.mx)));
+        }
         else if (t.hasAttribute('data-ea-play')) st.playing = !st.playing;
         else if (t.hasAttribute('data-ea-speed')) st.speed = st.speed === 1 ? 0.5 : 1;
         else if (t.hasAttribute('data-ea-full')) { open(id); return; }
@@ -45997,6 +46013,7 @@ window.EXERCISE_CLIPS={
         '<div class="ea-full-body">' + (d.note ? '<p class="ea-note">' + esc(d.note) + '</p>' : '') +
         (cues.length ? '<p class="ea-lbl">Cues</p><ul>' + cues.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
         (steps.length ? '<p class="ea-lbl">The rep</p><ol>' + steps.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>' : '') +
+        (mxList(id).length ? '<p class="ea-lbl">Common mistakes · tap one to see it beside good form</p><div class="ea-mxl">' + mxList(id).map(m => '<button type="button" class="ea-mx-pick" data-ea-mxpick="' + esc(m.key) + '" aria-pressed="' + (state(id).mx === m.key) + '"><b>✗ ' + esc(m.label) + '</b><span>' + esc(m.why) + '</span><span class="ea-mx-fix">Fix: ' + esc(m.fix) + '</span></button>').join('') + '</div>' : '') +
         '<p class="ea-muted">Made for this app. Red is the main muscle worked; amber shows the muscles that help.</p></div>';
       document.body.appendChild(el);
       scan(el);
@@ -46036,6 +46053,17 @@ window.EXERCISE_CLIPS={
     '.ea-lbl{margin:.5rem 0 .1rem;font-size:.7rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#6b7280)}',
     '.ea-note{margin:.3rem 0;padding:.4rem .55rem;border-left:3px solid var(--warn,#b7791f);background:var(--surface,#fff);font-size:.85rem}',
     '.ea-muted{color:var(--muted,#6b7280);font-size:.8rem}',
+    '.ea-mx{display:none;position:absolute;left:0;right:0;top:30px;pointer-events:none}',
+    '.ea-card[data-mx] .ea-mx{display:flex}.ea-card[data-mx] .ea-tag{display:none}',
+    '.ea-card[data-mx]::after{content:"";position:absolute;top:10%;bottom:44px;left:50%;border-left:1px dashed var(--line,#c9ced6);pointer-events:none}',
+    '.ea-ctl [data-ea-mx]{white-space:nowrap}',
+    '.ea-mx{justify-content:space-between}.ea-mx span{max-width:48%;margin:0 6px;padding:2px 7px;border-radius:999px;background:var(--surface,#fff);font-size:.72rem;font-weight:700;line-height:1.25}',
+    '.ea-mx-ok{color:#2f8a4d}.ea-mx-bad{color:#d9392c}',
+    '.ea-card[data-mode="clip"] .ea-mx,.ea-card[data-mode="clip"] [data-ea-mx]{display:none}',
+    '.ea-mxl{display:flex;flex-direction:column;gap:6px;margin:.3rem 0 .6rem}',
+    '.ea-mx-pick{font:inherit;text-align:left;display:flex;flex-direction:column;gap:2px;padding:.5rem .6rem;border-radius:10px;border:1px solid var(--line,#dde1e6);background:var(--surface,#fff);color:var(--ink,#111);cursor:pointer}',
+    '.ea-mx-pick b{color:#d9392c;font-size:.88rem}.ea-mx-pick span{font-size:.82rem}.ea-mx-fix{color:#2f8a4d;font-weight:600}',
+    '.ea-mx-pick[aria-pressed="true"]{border-color:#d9392c;box-shadow:0 0 0 1px #d9392c inset}',
     '@media (prefers-reduced-motion: reduce){.ea-ctl button{transition:none}}'
   ].join('\n');
 
@@ -46455,7 +46483,8 @@ window.EXERCISE_3D={
     "recipes_md5": "038223b2",
     "held": [
       "chest-supported-row-machine"
-    ]
+    ],
+    "mistakes_md5": "5570c1a5"
   },
   "views": {
     "air-bike": {
@@ -46789,6 +46818,944 @@ window.EXERCISE_3D={
     "wrist-curl-dumbbell": {
       "front": 0.6
     }
+  },
+  "mistakes": {
+    "bench-press-barbell": [
+      {
+        "key": "elbows-flared",
+        "label": "Elbows flared out",
+        "why": "Elbows out at 90 degrees with the bar coming down to the neck strains the front of the shoulder.",
+        "fix": "Tuck the elbows about 45 degrees and lower the bar to the lower chest.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            0.1,
+            1,
+            0.25
+          ]
+        },
+        "patch": {
+          "base": {
+            "arms": {
+              "pole": [
+                1,
+                0.05,
+                -0.1
+              ]
+            }
+          },
+          "poses": {
+            "bottom": {
+              "bar": [
+                0,
+                0.745,
+                -0.28
+              ]
+            }
+          }
+        }
+      },
+      {
+        "key": "hips-up",
+        "label": "Hips lifting off the bench",
+        "why": "The hips lift as the bar goes up, arching the lower back and turning it into a decline press.",
+        "fix": "Keep the glutes on the bench and drive through the feet, not up.",
+        "status": "preview",
+        "show": {
+          "pose": "top",
+          "cam": [
+            1,
+            0.15,
+            0.2
+          ]
+        },
+        "patch": {
+          "poses": {
+            "top": {
+              "root": {
+                "p": [
+                  0,
+                  0.64,
+                  0.24
+                ],
+                "r": [
+                  -76,
+                  0,
+                  0
+                ]
+              },
+              "spine": [
+                -30,
+                0,
+                0
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "bent-over-row-barbell": [
+      {
+        "key": "rounded-back",
+        "label": "Rounded back",
+        "why": "The upper and lower back round, so the spine takes the load and the lats work less.",
+        "fix": "Flat back, chest proud, hinge from the hips.",
+        "status": "preview",
+        "show": {
+          "pose": "row",
+          "cam": [
+            1,
+            0.25,
+            0.15
+          ]
+        },
+        "patch": {
+          "base": {
+            "spine": [
+              32,
+              0,
+              0
+            ],
+            "root": {
+              "r": [
+                58,
+                0,
+                0
+              ]
+            },
+            "neck": [
+              -15,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      {
+        "key": "jerking",
+        "label": "Jerking the torso up",
+        "why": "The torso swings up to get the bar moving, so momentum does the work instead of the back.",
+        "fix": "Keep the torso still; pull with the elbows and lower slowly.",
+        "status": "preview",
+        "show": {
+          "pose": "row",
+          "cam": [
+            1,
+            0.25,
+            0.15
+          ]
+        },
+        "patch": {
+          "poses": {
+            "row": {
+              "root": {
+                "r": [
+                  40,
+                  0,
+                  0
+                ],
+                "p": [
+                  0,
+                  0.84,
+                  -0.2
+                ]
+              },
+              "armL": {
+                "to": [
+                  0.28,
+                  0.86,
+                  0.17
+                ]
+              },
+              "armR": {
+                "to": [
+                  -0.28,
+                  0.86,
+                  0.17
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "bicep-curl-dumbbell": [
+      {
+        "key": "swinging",
+        "label": "Swinging the body",
+        "why": "Leaning back and swinging the elbows forward lets momentum and the shoulders lift the weight.",
+        "fix": "Pin the elbows at your sides and keep the torso still.",
+        "status": "preview",
+        "show": {
+          "pose": "top",
+          "cam": [
+            1,
+            0.2,
+            0.2
+          ]
+        },
+        "patch": {
+          "poses": {
+            "mid": {
+              "root": {
+                "r": [
+                  -8,
+                  0,
+                  0
+                ]
+              },
+              "arms": {
+                "ua": [
+                  0.22,
+                  -0.8,
+                  0.55
+                ]
+              }
+            },
+            "top": {
+              "root": {
+                "r": [
+                  -16,
+                  0,
+                  0
+                ]
+              },
+              "spine": [
+                -8,
+                0,
+                0
+              ],
+              "arms": {
+                "ua": [
+                  0.2,
+                  -0.45,
+                  0.9
+                ],
+                "fa": [
+                  0.18,
+                  1,
+                  0.25
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "deadlift-barbell": [
+      {
+        "key": "rounded-back",
+        "label": "Rounded back",
+        "why": "The back rounds as the bar leaves the floor, putting the load on the spine instead of the hips and legs.",
+        "fix": "Chest up, lats tight, and push the floor away with a flat back.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            0.8,
+            0.4,
+            -0.6
+          ]
+        },
+        "patch": {
+          "poses": {
+            "bottom": {
+              "spine": [
+                52,
+                0,
+                0
+              ],
+              "root": {
+                "r": [
+                  28,
+                  0,
+                  0
+                ],
+                "p": [
+                  0,
+                  0.72,
+                  -0.26
+                ]
+              },
+              "neck": [
+                -4,
+                0,
+                0
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "goblet-squat-dumbbell": [
+      {
+        "key": "knees-cave",
+        "label": "Knees caving in",
+        "why": "The knees fall inward, which twists the knee.",
+        "fix": "Push the knees out over the toes.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            0.12,
+            0.3,
+            1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "bottom": {
+              "legs": {
+                "pole": [
+                  -0.35,
+                  0,
+                  1
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "hip-thrust-barbell": [
+      {
+        "key": "short-lockout",
+        "label": "Stopping short at the top",
+        "why": "The hips stop well below the line of the shoulders and knees, so the glutes never reach their hardest, fully squeezed position.",
+        "fix": "Drive until the body is flat from shoulders to knees and squeeze the glutes for a second.",
+        "status": "preview",
+        "show": {
+          "pose": "top",
+          "cam": [
+            1,
+            0.15,
+            0.1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "top": {
+              "root": {
+                "p": [
+                  0,
+                  0.39,
+                  0.07
+                ],
+                "r": [
+                  -70,
+                  0,
+                  0
+                ]
+              },
+              "spine": [
+                -18,
+                0,
+                0
+              ],
+              "neck": [
+                14,
+                0,
+                0
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "lat-pulldown-wide-grip-cable": [
+      {
+        "key": "leaning-back",
+        "label": "Leaning far back",
+        "why": "Leaning far back and swinging turns it into a row and lets momentum pull the weight.",
+        "fix": "Lean back only slightly and pull the bar to the upper chest.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            1,
+            0.2,
+            0.2
+          ]
+        },
+        "patch": {
+          "poses": {
+            "bottom": {
+              "root": {
+                "r": [
+                  -32,
+                  0,
+                  0
+                ]
+              },
+              "spine": [
+                -8,
+                0,
+                0
+              ],
+              "bar": [
+                0,
+                0.95,
+                0.09
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "lateral-raise-dumbbell": [
+      {
+        "key": "shrugging",
+        "label": "Shrugging and going too high",
+        "why": "Lifting above shoulder height while shrugging moves the work to the upper traps.",
+        "fix": "Shoulders down; raise to shoulder height, leading with the elbows.",
+        "status": "preview",
+        "show": {
+          "pose": "top",
+          "cam": [
+            0.1,
+            0.2,
+            1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "top": {
+              "arms": {
+                "ua": [
+                  1,
+                  0.55,
+                  0.2
+                ],
+                "fa": [
+                  1,
+                  0.6,
+                  0.38
+                ]
+              },
+              "hands": {
+                "fingers": [
+                  1,
+                  0.55,
+                  0.35
+                ]
+              },
+              "clav": [
+                26,
+                0
+              ],
+              "neck": [
+                6,
+                0,
+                0
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "leg-press-machine": [
+      {
+        "key": "knees-cave",
+        "label": "Knees caving in",
+        "why": "The knees fall inward as you press, which strains the knees.",
+        "fix": "Keep the knees in line with the toes.",
+        "status": "preview",
+        "show": {
+          "pose": "in",
+          "cam": [
+            -0.2,
+            1,
+            0.3
+          ]
+        },
+        "patch": {
+          "poses": {
+            "in": {
+              "legs": {
+                "pole": [
+                  -0.7,
+                  1,
+                  0.3
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "overhead-press-barbell": [
+      {
+        "key": "leaning-back",
+        "label": "Leaning back",
+        "why": "Leaning back and over-arching the lower back turns the press into a standing incline press and loads the spine.",
+        "fix": "Squeeze the glutes and abs and keep the ribs down; move the head out of the way instead.",
+        "status": "preview",
+        "show": {
+          "pose": "top",
+          "cam": [
+            1,
+            0.2,
+            0.1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "mid": {
+              "root": {
+                "r": [
+                  -16,
+                  0,
+                  0
+                ]
+              },
+              "spine": [
+                -14,
+                0,
+                0
+              ]
+            },
+            "top": {
+              "root": {
+                "r": [
+                  -14,
+                  0,
+                  0
+                ]
+              },
+              "spine": [
+                -14,
+                0,
+                0
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "push-up": [
+      {
+        "key": "hips-sag",
+        "label": "Hips sagging",
+        "why": "The hips drop toward the floor, arching the lower back instead of holding a plank.",
+        "fix": "Squeeze glutes and abs so the body stays one straight line.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            1,
+            0.2,
+            0.1
+          ]
+        },
+        "patch": {
+          "base": {
+            "spine": [
+              -24,
+              0,
+              0
+            ]
+          },
+          "poses": {
+            "top": {
+              "root": {
+                "p": [
+                  0,
+                  0.345,
+                  0.25
+                ],
+                "r": [
+                  74,
+                  0,
+                  0
+                ]
+              }
+            },
+            "bottom": {
+              "root": {
+                "p": [
+                  0,
+                  0.285,
+                  0.27
+                ],
+                "r": [
+                  80,
+                  0,
+                  0
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "key": "elbows-flared",
+        "label": "Elbows flared out",
+        "why": "Elbows straight out to the sides strain the shoulders.",
+        "fix": "Keep the elbows about 45 degrees from the body.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            0.05,
+            0.35,
+            1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "bottom": {
+              "arms": {
+                "pole": [
+                  1,
+                  0.5,
+                  0.15
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "reverse-lunge-dumbbell": [
+      {
+        "key": "knee-caves",
+        "label": "Front knee caving in",
+        "why": "The front knee falls inward, which twists the knee and loses balance.",
+        "fix": "Keep the front knee over the middle of the foot.",
+        "status": "preview",
+        "show": {
+          "pose": "lungeL",
+          "cam": [
+            0.12,
+            0.3,
+            1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "lungeL": {
+              "legR": {
+                "pole": [
+                  0.9,
+                  0,
+                  1
+                ]
+              }
+            },
+            "lungeR": {
+              "legL": {
+                "pole": [
+                  -0.9,
+                  0,
+                  1
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "romanian-deadlift-barbell": [
+      {
+        "key": "rounded-back",
+        "label": "Rounding the back",
+        "why": "Reaching for the floor by rounding the back instead of pushing the hips back.",
+        "fix": "Hips back, flat back; stop when the hamstrings are stretched.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            0.8,
+            0.35,
+            -0.6
+          ]
+        },
+        "patch": {
+          "poses": {
+            "mid": {
+              "spine": [
+                24,
+                0,
+                0
+              ],
+              "root": {
+                "r": [
+                  22,
+                  0,
+                  0
+                ]
+              }
+            },
+            "bottom": {
+              "spine": [
+                56,
+                0,
+                0
+              ],
+              "root": {
+                "r": [
+                  36,
+                  0,
+                  0
+                ],
+                "p": [
+                  0,
+                  0.89,
+                  -0.16
+                ]
+              },
+              "neck": [
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        }
+      },
+      {
+        "key": "squatting",
+        "label": "Squatting it down",
+        "why": "The knees bend a lot and the hips drop, so it turns into a squat and the hamstrings barely stretch.",
+        "fix": "Soft knees only; move by pushing the hips back.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            0.8,
+            0.35,
+            -0.6
+          ]
+        },
+        "patch": {
+          "poses": {
+            "mid": {
+              "root": {
+                "p": [
+                  0,
+                  0.82,
+                  -0.14
+                ],
+                "r": [
+                  22,
+                  0,
+                  0
+                ]
+              }
+            },
+            "bottom": {
+              "root": {
+                "p": [
+                  0,
+                  0.66,
+                  -0.2
+                ],
+                "r": [
+                  40,
+                  0,
+                  0
+                ]
+              },
+              "legs": {
+                "pole": [
+                  0.15,
+                  0,
+                  1
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "seated-row-cable": [
+      {
+        "key": "rocking",
+        "label": "Rocking the torso",
+        "why": "Reaching far forward with a round back and then rocking back uses the lower back and momentum.",
+        "fix": "Torso nearly still; start the pull by squeezing the shoulder blades.",
+        "status": "preview",
+        "show": {
+          "pose": "reach",
+          "cam": [
+            1,
+            0.3,
+            0.1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "reach": {
+              "root": {
+                "r": [
+                  34,
+                  0,
+                  0
+                ]
+              },
+              "spine": [
+                28,
+                0,
+                0
+              ],
+              "arms": {
+                "to": [
+                  0.075,
+                  0.6,
+                  0.55
+                ]
+              }
+            },
+            "row": {
+              "root": {
+                "r": [
+                  -26,
+                  0,
+                  0
+                ]
+              },
+              "spine": [
+                -6,
+                0,
+                0
+              ]
+            },
+            "mid": {
+              "root": {
+                "r": [
+                  6,
+                  0,
+                  0
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "squat-barbell": [
+      {
+        "key": "knees-cave",
+        "label": "Knees caving in",
+        "why": "The knees fall inward on the way up, which twists the knee and takes work off the glutes.",
+        "fix": "Push the knees out over the toes the whole rep.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            0.12,
+            0.3,
+            1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "bottom": {
+              "legs": {
+                "pole": [
+                  -0.35,
+                  0,
+                  1
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "key": "chest-drops",
+        "label": "Chest dropping forward",
+        "why": "The chest falls forward and the hips shoot back, so the lower back takes the bar instead of the legs.",
+        "fix": "Brace, keep the chest up and the bar over the middle of the foot.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            1,
+            0.3,
+            0.25
+          ]
+        },
+        "patch": {
+          "poses": {
+            "bottom": {
+              "root": {
+                "p": [
+                  0,
+                  0.56,
+                  -0.42
+                ],
+                "r": [
+                  60,
+                  0,
+                  0
+                ]
+              },
+              "spine": [
+                22,
+                0,
+                0
+              ],
+              "neck": [
+                -36,
+                0,
+                0
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "triceps-rope-pushdown-cable": [
+      {
+        "key": "elbows-drift",
+        "label": "Elbows drifting forward",
+        "why": "The elbows move forward and the shoulders help, so the triceps do less.",
+        "fix": "Keep the elbows pinned at your sides; only the forearms move.",
+        "status": "preview",
+        "show": {
+          "pose": "top",
+          "cam": [
+            1,
+            0.2,
+            0.1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "top": {
+              "arms": {
+                "to": [
+                  0.18,
+                  1.26,
+                  0.46
+                ],
+                "pole": [
+                  0.7,
+                  0.1,
+                  -1
+                ]
+              },
+              "spine": [
+                14,
+                0,
+                0
+              ]
+            },
+            "bottom": {
+              "arms": {
+                "pole": [
+                  0.6,
+                  -0.2,
+                  -1
+                ]
+              }
+            }
+          }
+        }
+      }
+    ]
   }
 };
 </script>
@@ -47304,21 +48271,46 @@ window.EXERCISE_3D={
     })().catch(e => { failed = true; if (root.console) console.warn('Exercise3D: 3D demos unavailable', e); throw e; });
     return loading;
   }
+  // Common mistakes (Dec 13 2026): EXERCISE_3D.mistakes {app id: [{key, label, why, fix, status, show: {pose, cam}, patch}]}.
+  // A mistake is its patch deep-merged over the good-form recipe (objects merge, arrays and numbers replace), so it
+  // keeps the same equipment, grips, tempo and camera and can play in step beside the good rep.
+  const MX = () => DATA().mistakes || {};
+  const mistakes = id => MX()[id] || [];
+  const mistakeOf = (id, key) => mistakes(id).find(m => m.key === key) || null;
+  function deepMerge(a, b) {
+    if (b === undefined) return JSON.parse(JSON.stringify(a));
+    if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) { const o = JSON.parse(JSON.stringify(a)); for (const k in b) o[k] = deepMerge(a[k], b[k]); return o; }
+    return JSON.parse(JSON.stringify(b));
+  }
+  // framing points: every bone at 8 phases of the rep plus the held bar (and its plate height), for each poser shown
+  function framePts(posers) {
+    const pts = [], bw = new gl.THREE.Vector3();
+    for (const ps of posers) for (let i = 0; i < 8; i++) { const o = ps.solve(i / 8 * ps.period); gl.rig.mesh.skeleton.bones.forEach(bn => pts.push(bn.getWorldPosition(bw).clone())); if (o.bar) [-0.2, 0, 0.2].forEach(dy => pts.push(o.bar.clone().setY(o.bar.y + dy))); }
+    return pts;
+  }
   function setRecipe(id) {
     if (gl.cur && gl.cur.id === id) return gl.cur;
     const r = gl.recipes[id]; if (!r) return null;
     for (const p of gl.gear) gl.scene.remove(p.group);
-    gl.cur = r; gl.poser = new gl.E.Poser(gl.rig, r); gl.gear = gl.G.buildGear(r, gl.scene);
+    gl.cur = r; gl.poser = new gl.E.Poser(gl.rig, r); gl.gear = gl.G.buildGear(r, gl.scene); gl.mx = null;
     gl.gearBox = new gl.THREE.Box3(); for (const p of gl.gear) if (p.group) gl.gearBox.expandByObject(p.group);   // static frame; moving parts stay inside it
     // cable machines: sample the rep once so each weight stack knows the cable's shortest length (stack at rest)
     for (const p of gl.gear) if (p.calib) { let mn = Infinity; for (let i = 0; i < 36; i++) { p.update(gl.poser.solve(i / 36 * gl.poser.period)); mn = Math.min(mn, p.calib.last); } p.calib.Lmin = mn; }
-    // framing points (polish, Nov 28): every bone at 8 phases of the rep plus the held bar, so the card can keep the whole
-    // person in frame from any view (the camera used to cut off feet, legs or the bar when the recipe target sat off-centre)
-    gl.fitPts = []; const bw = new gl.THREE.Vector3();
-    for (let i = 0; i < 8; i++) { const o = gl.poser.solve(i / 8 * gl.poser.period); gl.rig.mesh.skeleton.bones.forEach(bn => gl.fitPts.push(bn.getWorldPosition(bw).clone())); if (o.bar) [-0.2, 0, 0.2].forEach(dy => gl.fitPts.push(o.bar.clone().setY(o.bar.y + dy))); }   // bar + plate height
+    // framing points (polish, Nov 28): so the card can keep the whole person in frame from any view
+    gl.fitGood = gl.fitPts = framePts([gl.poser]);
     const toM = l => [...new Set((l || []).map(m => gl.masks[m] ? m : (VOCAB_TO_MASK[m] || m)))], pm = toM(r.muscles.primary);
     gl.E.paintMuscles(gl.rig, gl.masks, pm, toM(r.muscles.secondary).filter(m => !pm.includes(m)));
     return r;
+  }
+  // the mistake poser for the current recipe (null = off); both halves are framed on the same points so they match in size
+  function setMistake(id, key) {
+    const m = key ? mistakeOf(id, key) : null;
+    if (!m) { if (gl.mx) { gl.mx = null; gl.fitPts = gl.fitGood; } return null; }
+    if (gl.mx && gl.mx.key === key) return gl.mx;
+    const r = deepMerge(gl.cur, m.patch || {});
+    gl.mx = { key, m, r, poser: new gl.E.Poser(gl.rig, r) };
+    gl.fitPts = gl.fitGood.concat(framePts([gl.mx.poser]));
+    return gl.mx;
   }
   // Keep the person (all framing points + a skin margin) inside the card: when part of them falls outside, centre the
   // camera on them and back it out until they fit. Never zooms in, so framing that already fits stays as reviewed.
@@ -47339,20 +48331,31 @@ window.EXERCISE_3D={
   }
   // Draw one frame of exercise id into a 2D canvas context. Returns false while loading or when unavailable.
   // st.t is the loop phase (0..1); st.yaw / st.pitch (card drag, default 0.7 / 0.15) turn the recipe's own camera.
+  // st.mx = a mistake key: the card splits, good form on the left and the mistake on the right, in step and from the
+  // same camera (view 'mx' = the camera that shows that mistake best).
   function paint(ctx, w, h, id, st) {
     if (failed) return false;
     if (!gl) { load().catch(() => { }); return false; }
-    const { THREE, renderer, scene, camera, canvas } = gl;
     const r = setRecipe(id); if (!r) return false;
-    const out = gl.poser.solve((st.t || 0) * gl.poser.period);
+    const mx = setMistake(id, st.mx);
+    ctx.clearRect(0, 0, w, h);   // the 3D frame is transparent around the person: wipe the last frame first or turning leaves copies behind
+    if (!mx) { draw1(ctx, 0, w, h, id, st, r, gl.poser, null, w); return true; }
+    const hw = Math.floor(w / 2);   // each half keeps the whole card's lens; fit() backs the camera out if a half is too narrow
+    draw1(ctx, 0, hw, h, id, st, r, gl.poser, mx.m, w);
+    draw1(ctx, w - hw, hw, h, id, st, r, mx.poser, mx.m, w);
+    return true;
+  }
+  function draw1(ctx, x0, w, h, id, st, r, poser, m, lensW) {
+    const { THREE, renderer, scene, camera, canvas } = gl;
+    const out = poser.solve((st.t || 0) * poser.period);
     for (const p of gl.gear) p.update && p.update(out);
     const dpr = Math.min(2, root.devicePixelRatio || 1), W = Math.round(w * dpr), H = Math.round(h * dpr);
     if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false);
     // card views: 3D = the recipe's own camera, Front / Side = straight views (as in the review viewer); a drag turns
     // from whichever view was showing, so the card's yaw / pitch are kept as offsets from that view
     const c = r.camera, tgt = new THREE.Vector3(...c.target), sy = st.yaw == null ? 0.7 : st.yaw, sp = st.pitch == null ? 0.15 : st.pitch;
-    const pre = { '3d': c.dir, front: [0.12, 0.25, 1], side: [1, 0.25, 0.05] }[st.view || '3d'];
-    const lift = (pre && ((DATA().views || {})[id] || {})[st.view || '3d']) || 0;   // straight views raised over equipment that hid the body (tools/exercise-3d/view_fix.js)
+    const pre = { '3d': c.dir, front: [0.12, 0.25, 1], side: [1, 0.25, 0.05], mx: m && m.show && m.show.cam }[st.view || '3d'];
+    const lift = (pre && st.view !== 'mx' && ((DATA().views || {})[id] || {})[st.view || '3d']) || 0;   // straight views raised over equipment that hid the body (tools/exercise-3d/view_fix.js)
     const off = viewOff[id] || (viewOff[id] = {});
     if (pre || off.y == null) { const d = new THREE.Vector3(...(pre || c.dir)).normalize(); off.y = Math.atan2(d.x, d.z) - sy; off.p = Math.asin(d.y) - sp; }
     const yaw = sy + off.y, el = Math.max(-0.1, Math.min(1.35, sp + off.p + lift));
@@ -47362,16 +48365,14 @@ window.EXERCISE_3D={
     let dist = c.dist; const box = gl.gearBox;
     if (box && !box.isEmpty()) { const ray = new THREE.Ray(tgt.clone().addScaledVector(dir, 40), dir.clone().negate()), hit = ray.intersectBox(box, new THREE.Vector3());
       if (hit) dist = Math.max(dist, Math.min(12, 40 - hit.distanceTo(ray.origin) + 0.35)); }
-    const fov0 = 32 / Math.min(1, w / h) / (st.zoom || 1);
+    const fov0 = 32 / Math.min(1, lensW / h) / (st.zoom || 1);
     camera.aspect = w / h; camera.fov = 2 * Math.atan(Math.tan(fov0 * Math.PI / 360) * c.dist / dist) * 180 / Math.PI; camera.far = dist + 20; camera.updateProjectionMatrix();
     camera.position.copy(tgt).addScaledVector(dir, dist); camera.lookAt(tgt);
     fit(camera, tgt, dir, dist, w / h);
     renderer.render(scene, camera);
-    ctx.clearRect(0, 0, w, h);   // the 3D frame is transparent around the person: wipe the last frame first or turning leaves copies behind
-    ctx.drawImage(canvas, 0, 0, w, h);
-    return true;
+    ctx.drawImage(canvas, x0, 0, w, h);
   }
-  const api = { core, has, load, paint, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
+  const api = { core, has, load, paint, mistakes, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Exercise3D = api;
 })(typeof window !== 'undefined' ? window : globalThis);

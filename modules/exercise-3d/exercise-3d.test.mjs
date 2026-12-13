@@ -80,3 +80,32 @@ test('raised straight views: only demos in the app, only Front / Side, small lif
     for (const [k, lift] of Object.entries(e)) { assert.ok(['front', 'side'].includes(k), id + ' view ' + k); assert.ok(lift > 0 && lift <= 0.6, id + ' lift ' + lift); }
   }
 });
+
+test('common mistakes: shipped demos only, preview, patches only touch poses the recipe has', () => {
+  const mx = DATA.mistakes || {}, recipes = JSON.parse(fs.readFileSync(R + 'app/3d/rx/recipes.json', 'utf8'));
+  assert.ok(Object.keys(mx).length >= 10, 'the most-used exercises have mistakes');
+  for (const [id, list] of Object.entries(mx)) {
+    const r = recipes[id]; assert.ok(r && DATA.recipes[id], id + ' ships a demo');
+    assert.equal(new Set(list.map(m => m.key)).size, list.length, id + ' unique keys');
+    for (const m of list) {
+      const k = id + '~' + m.key;
+      assert.equal(m.status, 'preview', k + ' stays preview until Aziz looks at it');
+      for (const f of ['label', 'why', 'fix']) assert.ok(typeof m[f] === 'string' && m[f].length > 3, k + ' ' + f);
+      assert.ok(r.poses[m.show.pose], k + ' shows a real pose');
+      assert.ok(m.show.cam.length === 3 && m.show.cam.every(Number.isFinite), k + ' camera');
+      assert.ok(Object.keys(m.patch).every(f => ['base', 'poses'].includes(f)), k + ' patches only the body pose');
+      for (const p of Object.keys(m.patch.poses || {})) assert.ok(r.poses[p], k + ' patches pose ' + p);
+    }
+  }
+  window.EXERCISE_3D = DATA;
+  assert.equal(window.Exercise3D.mistakes('squat-barbell').length, mx['squat-barbell'].length);
+  assert.deepEqual(window.Exercise3D.mistakes('no-such-exercise'), []);
+});
+
+test('card offers the Mistake button only where mistakes exist; the big view lists them with the fix', () => {
+  window.EXERCISE_3D = DATA;
+  const an = window.ExerciseAnim.create();
+  assert.ok(an.cardHtml('squat-barbell').includes('data-ea-mx'));
+  const other = Object.keys(DATA.recipes).find(id => !(DATA.mistakes || {})[id]);
+  assert.ok(!an.cardHtml(other).includes('data-ea-mx'), other + ' has no mistake button');
+});

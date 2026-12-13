@@ -16,8 +16,11 @@ The Rotate view plays the recipe demos Aziz reviewed (the project's recipe viewe
 - Fit: `setRecipe` samples every bone at 8 phases of the rep plus the held bar (and its plate height). When any of those points would fall outside the card (7% margin), `paint` re-centres the camera on them and backs it out until they fit. It never zooms in, so a framing that already fits stays as reviewed. This applies to every view, including drags.
 - Raised views: `exercises.json` `views` {id: {front|side: lift}} adds `lift` rad to the elevation of the Front / Side buttons where equipment hid the body. `node tools/exercise-3d/view_fix.js [id ...]` measures it (rays from the camera to head, chest, forearms and shins at 4 phases, lifts 0.15–0.6, kept only for a clear gain). Run it again after an import (`VIEW_SHARD=i/4 VIEW_PART=part_i.json` for 4 parallel parts, then `--merge part_*.json`; about 10 min).
 
+## Common mistakes (Dec 13 2026)
+`exercises.json` `mistakes` {app id: [{key, label, why, fix, status, show: {pose, cam}, patch}]}: a mistake is `patch` (only `base` / `poses`) deep-merged over the good recipe (objects merge, arrays and numbers replace), so equipment, grips, tempo and camera stay the same and the two reps play in step. `paint` with `st.mx = key` splits the card: good form left, mistake right, both framed on the same points; view `'mx'` uses `show.cam`. The card (modules/exercise-anim) shows a Mistake button that steps through them and a list in the full-screen view. Source: the project's `recipes/mistakes/mistakes.json`, copied by `import_recipes.py` (`--mistakes=path`). All `preview`; only Aziz marks anything approved.
+
 ## API (`window.Exercise3D`)
-- `has(id)`, `ids()`, `info(id)`, `status()` ('idle' | 'loading' | 'ready' | 'failed'), `load()` (Promise).
+- `mistakes(id)` (list, [] when none), `has(id)`, `ids()`, `info(id)`, `status()` ('idle' | 'loading' | 'ready' | 'failed'), `load()` (Promise).
 - `paint(ctx, w, h, id, st)`: renders exercise `id` at `st.t` (0..1), `st.yaw`, `st.pitch`, `st.zoom` into a 2D canvas context. Returns false while not ready.
 - `core(THREE, gltf, meta, opts)`: the engine without the app (used by the preview page and the tests). It returns `setExercise(id)`, `pose(t01)`, `contacts()`, `solveGrip(side, r)`, `setMuscles(primary, secondary)`, `scene`, `skinned`. opts: `data`, `gripAt` (0.7), `gripDiag` (0.3 rad), `primary`, `secondary`, `bodyColor`.
 

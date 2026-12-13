@@ -2004,19 +2004,26 @@
       const d = DEFS[id], c = clipFor(id);
       return states[id] || (states[id] = { t: 0, view: '3d', yaw: VIEWS['3d'](d), pitch: (d.cam && d.cam.pitch) || 0.15, playing: !reduce(), speed: 1, mode: c && (c.status === 'approved' || clipData().defaultMode === 'clip') ? 'clip' : '3d', clipFailed: false, vt: 0 });
     }
+    // Common mistakes (Dec 13 2026): exercises with mistake variants get a "Mistake" button; each tap shows the next
+    // mistake beside good form (split card, same rep in step), then back to good form only.
+    const mxList = id => (root.Exercise3D && root.Exercise3D.mistakes && root.Exercise3D.has(id) && root.Exercise3D.mistakes(id)) || [];
+    const mxCur = id => { const st = state(id); return st.mx ? mxList(id).find(m => m.key === st.mx) || null : null; };
+    const mxLabels = id => { const m = mxCur(id), l = mxList(id); return m ? '<span class="ea-mx-ok">✓ Good form</span><span class="ea-mx-bad">✗ ' + esc(m.label) + (l.length > 1 ? ' · ' + (l.indexOf(m) + 1) + '/' + l.length : '') + '</span>' : ''; };
+    const mxBtn = id => { const l = mxList(id), m = mxCur(id); return l.length ? '<button type="button" data-ea-mx aria-pressed="' + !!m + '" aria-label="' + (m && l.indexOf(m) + 1 < l.length ? 'Next common mistake' : m ? 'Back to good form only' : 'Show a common mistake beside good form') + '">' + (m ? '✗ Mistake' : 'Mistake') + '</button>' : ''; };
     const modeOf = id => { const st = state(id); return clipFor(id) && !st.clipFailed ? st.mode : '3d'; };
     const has = id => !!DEFS[id];
     function cardHtml(id, cls) {
       if (!has(id)) return '';
       const st = state(id), d = DEFS[id], c = clipFor(id), live = c && !st.clipFailed, mode = modeOf(id);
       const tag = mode === 'clip' ? 'Video demo' + (c.status === 'approved' ? '' : ' · preview') : (root.Exercise3D && root.Exercise3D.has(id) ? '3D body · preview · drag to turn' : '3D guide · drag to turn');
-      return '<div class="ea-card' + (cls ? ' ' + cls : '') + '" data-ea="' + esc(id) + '" data-mode="' + mode + '"' + (live ? ' data-clip="1"' : '') + '>' +
+      return '<div class="ea-card' + (cls ? ' ' + cls : '') + '" data-ea="' + esc(id) + '" data-mode="' + mode + '"' + (live ? ' data-clip="1"' : '') + (mxCur(id) ? ' data-mx="1"' : '') + '>' +
         (live ? '<video muted loop playsinline preload="metadata" src="' + esc((clipData().base || 'clips/') + c.file) + '" aria-label="Video demo: ' + esc(d.name) + '"></video>' : '') +
         '<canvas role="img" aria-label="Animated demo: ' + esc(d.name) + '"></canvas>' +
         '<span class="ea-tag">' + tag + '</span>' +
+        '<div class="ea-mx" aria-live="polite">' + mxLabels(id) + '</div>' +
         (live ? '<div class="ea-mode" role="group" aria-label="Demo type">' + [['clip', 'Video'], ['3d', 'Rotate']].map(m => '<button type="button" data-ea-mode="' + m[0] + '" aria-pressed="' + (mode === m[0]) + '">' + m[1] + '</button>').join('') + '</div>' : '') +
         '<div class="ea-ctl"><span class="ea-views">' + ['3d', 'front', 'side'].map(v => '<button type="button" data-ea-view="' + v + '" aria-pressed="' + (st.view === v) + '">' + (v === '3d' ? '3D' : v[0].toUpperCase() + v.slice(1)) + '</button>').join('') + '</span>' +
-        '<span class="ea-sp"></span><button type="button" data-ea-play aria-label="' + (st.playing ? 'Pause' : 'Play') + '">' + (st.playing ? '❚❚' : '▶') + '</button>' +
+        '<span class="ea-sp"></span>' + mxBtn(id) + '<button type="button" data-ea-play aria-label="' + (st.playing ? 'Pause' : 'Play') + '">' + (st.playing ? '❚❚' : '▶') + '</button>' +
         '<button type="button" data-ea-speed aria-label="Speed">' + (st.speed === 1 ? '1×' : '½×') + '</button>' +
         (cls === 'ea-big' ? '' : '<button type="button" data-ea-full aria-label="Full screen">⤢</button>') + '</div></div>';
     }
@@ -2110,6 +2117,9 @@
         el.querySelectorAll('[data-ea-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.eaMode === mode)));
         syncVideo(el);
         el.querySelectorAll('[data-ea-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.eaView === st.view)));
+        const mb = el.querySelector('[data-ea-mx]'); if (mb) mb.outerHTML = mxBtn(id);
+        const ml = el.querySelector('.ea-mx'); if (ml) ml.innerHTML = mxLabels(id);
+        if (mxCur(id)) el.setAttribute('data-mx', '1'); else el.removeAttribute('data-mx');
         const p = el.querySelector('[data-ea-play]'); if (p) { p.textContent = st.playing ? '❚❚' : '▶'; p.setAttribute('aria-label', st.playing ? 'Pause' : 'Play'); }
         const s = el.querySelector('[data-ea-speed]'); if (s) s.textContent = st.speed === 1 ? '1×' : '½×';
       });
@@ -2124,15 +2134,21 @@
       if (root.MutationObserver) new root.MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(scan))).observe(doc.body || doc, { childList: true, subtree: true });
       if (!doc.getElementById('ea-style')) { const s = doc.createElement('style'); s.id = 'ea-style'; s.textContent = css; doc.head.appendChild(s); }
       doc.addEventListener('click', ev => {
-        const t = ev.target.closest && ev.target.closest('[data-ea-view],[data-ea-mode],[data-ea-play],[data-ea-speed],[data-ea-full],[data-ea-open],[data-ea-close]');
+        const t = ev.target.closest && ev.target.closest('[data-ea-view],[data-ea-mode],[data-ea-play],[data-ea-speed],[data-ea-full],[data-ea-open],[data-ea-close],[data-ea-mx],[data-ea-mxpick]');
         if (!t) return;
         if (t.hasAttribute('data-ea-open')) { ev.preventDefault(); open(t.getAttribute('data-ea-open')); return; }
         if (t.hasAttribute('data-ea-close')) { ev.preventDefault(); close(); return; }
-        const card = t.closest('.ea-card'); if (!card) return;
+        const card = t.closest('.ea-card') || (t.hasAttribute('data-ea-mxpick') && t.closest('.ea-full') && t.closest('.ea-full').querySelector('.ea-card')); if (!card) return;
         const id = card.dataset.ea, st = state(id), d = DEFS[id];
         ev.preventDefault(); ev.stopPropagation();
         if (t.hasAttribute('data-ea-mode')) { st.mode = t.dataset.eaMode === 'clip' ? 'clip' : '3d'; if (st.mode === 'clip') st.playing = true; }
         else if (t.hasAttribute('data-ea-view')) { st.view = t.dataset.eaView; st.yaw = VIEWS[st.view](d); st.pitch = st.view === '3d' ? ((d.cam && d.cam.pitch) || 0.15) : 0.08; }
+        else if (t.hasAttribute('data-ea-mx') || t.hasAttribute('data-ea-mxpick')) {
+          const l = mxList(id), i = l.findIndex(m => m.key === st.mx), pick = t.getAttribute('data-ea-mxpick');
+          st.mx = pick != null ? (st.mx === pick ? null : pick) : (i + 1 < l.length ? l[i + 1].key : null);
+          if (st.mx) { st.view = 'mx'; st.mode = '3d'; } else if (st.view === 'mx') { st.view = '3d'; st.yaw = VIEWS['3d'](d); st.pitch = (d.cam && d.cam.pitch) || 0.15; }
+          document.querySelectorAll('.ea-mx-pick[data-ea-mxpick]').forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute('data-ea-mxpick') === st.mx)));
+        }
         else if (t.hasAttribute('data-ea-play')) st.playing = !st.playing;
         else if (t.hasAttribute('data-ea-speed')) st.speed = st.speed === 1 ? 0.5 : 1;
         else if (t.hasAttribute('data-ea-full')) { open(id); return; }
@@ -2166,6 +2182,7 @@
         '<div class="ea-full-body">' + (d.note ? '<p class="ea-note">' + esc(d.note) + '</p>' : '') +
         (cues.length ? '<p class="ea-lbl">Cues</p><ul>' + cues.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
         (steps.length ? '<p class="ea-lbl">The rep</p><ol>' + steps.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>' : '') +
+        (mxList(id).length ? '<p class="ea-lbl">Common mistakes · tap one to see it beside good form</p><div class="ea-mxl">' + mxList(id).map(m => '<button type="button" class="ea-mx-pick" data-ea-mxpick="' + esc(m.key) + '" aria-pressed="' + (state(id).mx === m.key) + '"><b>✗ ' + esc(m.label) + '</b><span>' + esc(m.why) + '</span><span class="ea-mx-fix">Fix: ' + esc(m.fix) + '</span></button>').join('') + '</div>' : '') +
         '<p class="ea-muted">Made for this app. Red is the main muscle worked; amber shows the muscles that help.</p></div>';
       document.body.appendChild(el);
       scan(el);
@@ -2205,6 +2222,17 @@
     '.ea-lbl{margin:.5rem 0 .1rem;font-size:.7rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#6b7280)}',
     '.ea-note{margin:.3rem 0;padding:.4rem .55rem;border-left:3px solid var(--warn,#b7791f);background:var(--surface,#fff);font-size:.85rem}',
     '.ea-muted{color:var(--muted,#6b7280);font-size:.8rem}',
+    '.ea-mx{display:none;position:absolute;left:0;right:0;top:30px;pointer-events:none}',
+    '.ea-card[data-mx] .ea-mx{display:flex}.ea-card[data-mx] .ea-tag{display:none}',
+    '.ea-card[data-mx]::after{content:"";position:absolute;top:10%;bottom:44px;left:50%;border-left:1px dashed var(--line,#c9ced6);pointer-events:none}',
+    '.ea-ctl [data-ea-mx]{white-space:nowrap}',
+    '.ea-mx{justify-content:space-between}.ea-mx span{max-width:48%;margin:0 6px;padding:2px 7px;border-radius:999px;background:var(--surface,#fff);font-size:.72rem;font-weight:700;line-height:1.25}',
+    '.ea-mx-ok{color:#2f8a4d}.ea-mx-bad{color:#d9392c}',
+    '.ea-card[data-mode="clip"] .ea-mx,.ea-card[data-mode="clip"] [data-ea-mx]{display:none}',
+    '.ea-mxl{display:flex;flex-direction:column;gap:6px;margin:.3rem 0 .6rem}',
+    '.ea-mx-pick{font:inherit;text-align:left;display:flex;flex-direction:column;gap:2px;padding:.5rem .6rem;border-radius:10px;border:1px solid var(--line,#dde1e6);background:var(--surface,#fff);color:var(--ink,#111);cursor:pointer}',
+    '.ea-mx-pick b{color:#d9392c;font-size:.88rem}.ea-mx-pick span{font-size:.82rem}.ea-mx-fix{color:#2f8a4d;font-weight:600}',
+    '.ea-mx-pick[aria-pressed="true"]{border-color:#d9392c;box-shadow:0 0 0 1px #d9392c inset}',
     '@media (prefers-reduced-motion: reduce){.ea-ctl button{transition:none}}'
   ].join('\n');
 
