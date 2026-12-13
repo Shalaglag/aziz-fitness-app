@@ -130,6 +130,7 @@
   "calf-raise-dumbbell-single-leg": 3.1,
   "calf-raise-hack-squat": 3.1,
   "calf-raise-smith-machine": 3.1,
+  "captain-s-chair-leg-raise": 3.0,
   "chest-dip": 2.8,
   "chest-fly-cable": 3.45,
   "chest-fly-dumbbell": 3.25,
@@ -169,6 +170,7 @@
   "dragon-flag": 4.2,
   "elliptical": 2.496,
   "face-pull-cable": 3.05,
+  "farmer-s-walk": 2.208,
   "floor-press-barbell": 3.0,
   "flutter-kick": 2.7,
   "frog-pump": 3.05,
@@ -405,7 +407,7 @@
   "zottman-curl-dumbbell": 3.5
  },
  "recipesSource": {
-  "recipes_md5": "97e4c543",
+  "recipes_md5": "91e7d2f6",
   "held": [
    "chest-supported-row-machine"
   ], "mistakes_md5": "5570c1a5"},
