@@ -1710,6 +1710,27 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.deepEqual(errors, []);
       await page.close();
     });
+    await t.test("Dec 13 round 2: meal prep plans portions with undo, food stock card, warm-up for today", async () => {
+      const { page, errors } = await openApp(browser, PHONES[0], today => {
+        const d = seed(today);
+        d.recipes = { stew: { id: "stew", name: "Chicken stew", servings: 4, ingredients: [{ name: "Chicken", nutrients: { kcal: 1600, p: 200, c: 40, f: 60 } }] } };
+        return d;
+      });
+      await go(page, "food");
+      const mp = await page.evaluate(() => { const f = document.querySelector('details[data-keep="f:mprep"]'); f.open = true; return f.textContent; });
+      assert.match(mp, /Chicken stew/);
+      assert.match(mp, /400/);
+      await page.evaluate(() => { const f = document.getElementById("mpFri"); f.checked = false; f.dispatchEvent(new Event("change", { bubbles: true })); });
+      await page.evaluate(() => document.querySelector('[data-act="mpGo"]').click());
+      const n = await page.evaluate(() => Object.values(S.docs.days).reduce((a, d) => a + (d.food || []).filter(i => i.prep).length, 0));
+      assert.equal(n, 4);
+      await page.evaluate(() => document.querySelector("#toasts .undo, .toast .undo").click());
+      assert.equal(await page.evaluate(() => Object.values(S.docs.days).reduce((a, d) => a + (d.food || []).filter(i => i.prep).length, 0)), 0);
+      await go(page, "train");
+      assert.ok(await page.evaluate(() => !!document.querySelector('details[data-keep="f:wc"]')));
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
   } finally {
     await browser.close();
   }

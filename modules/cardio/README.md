@@ -21,6 +21,12 @@ Preview: `preview.html` (example data, saving only changes the page).
 - **`prefs/main.cardio`** (optional): `{kind, min, speed, incline, hrCeiling, age}`, the usual session. Default `{kind:"treadmill", min:30}`; set Aziz's `{speed:4.0, incline:3}` from his plan when wiring.
 - Lift days come from `lb_workouts` (finished full-logger workouts with a lifted set) first, then `workouts/{date}` (Quick log), Rest skipped.
 
+## Samsung Health workouts (Dec 13 2026, opt-in)
+Settings › Workout › "Add Samsung Health workouts to Cardio" (`prefs/main.cardioFromHealth`, shown only where Activity for ChatGPT is offered).
+Sessions that health-activity reads (`activity/{date}.sessions`) of cardio types, 5 min+, are saved with `source:"health"`,
+id `hc<start>` and `healthId`, so a re-sync never adds one twice; a typed or logger session of the same kind that day wins.
+A treadmill session ticks `days/{date}.treadmill` (shell `hcCardioImport`, called from the activity sync's write).
+
 ## Wiring in the app shell
 `cardio.js` defines `Cardio` (plain JS, no imports, no network). Inline it and inject `Cardio.css` once. `docs` = `S.docs` (needs `cardio`, `days`, `workouts`, `lb_workouts`, `prefs`).
 
@@ -47,7 +53,7 @@ if (got.length) { const d = got[0].date, before = S.docs.cardio[d];
 `Cardio.summary(S.docs, {today})` gives plain-text lines for the weekly report, the 14-day review and the AI coach.
 
 ## API
-`css`, `KINDS`, `planFrom(prefsMain)`, `hrCeiling(plan, prefsMain)`, `mets(speed, incline)`, `estKcal(session, kg)`, `clean(input, {weightKg})` → `{ok, session, errors}`, `sessions(doc)`, `withSession(doc, s, date)`, `withoutSession(doc, id, date)`, `treadmillFlag(day, doc, before)`, `fromLogger(workout)`, `mergeLogger(doc, sessions, date)`, `history(cardioMap)`, `liftDates(docs)`, `analyze(docs, {today})`, `cardHTML(date, docs, {editId})`, `progressHTML(docs, {today})`, `summary(docs, {today})`, `handle(el, ctx)`.
+`css`, `KINDS`, `planFrom(prefsMain)`, `hrCeiling(plan, prefsMain)`, `mets(speed, incline)`, `estKcal(session, kg)`, `clean(input, {weightKg})` → `{ok, session, errors}`, `sessions(doc)`, `withSession(doc, s, date)`, `withoutSession(doc, id, date)`, `treadmillFlag(day, doc, before)`, `fromLogger(workout)`, `mergeLogger(doc, sessions, date)`, `fromHealth(activitySessions)`, `mergeHealth(doc, sessions, date)` → `{doc, added}`, `history(cardioMap)`, `liftDates(docs)`, `analyze(docs, {today})`, `cardHTML(date, docs, {editId})`, `progressHTML(docs, {today})`, `summary(docs, {today})`, `handle(el, ctx)`.
 
 ## Tests
 `TZ=Asia/Kuwait node --test modules/cardio/cardio.test.js` (13 tests: validation, distance and calorie rules, the treadmill flag, logger import and merge, lift days from both logs, weekly totals, progression tips, heart-rate trend, card HTML, and the save/edit/delete handler).
