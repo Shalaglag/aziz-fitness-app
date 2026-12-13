@@ -663,6 +663,10 @@
   }
   function draw1(ctx, x0, w, h, id, st, r, poser, m, lensW) {
     const { THREE, renderer, scene, camera, canvas } = gl;
+    // the gear code reads the demo's grip plan from the review viewer's global (which hand is free, kettlebell bell
+    // side): without it a one-hand cable demo drew the station's two-hand bar and no cable (Aziz Dec 13: "no cable")
+    const dm = root.__demo && root.__demo !== gl.demo ? null : (gl.demo = root.__demo = gl.demo || {});
+    if (dm) { dm.poser = poser; dm.period = poser.period; }
     const out = poser.solve((st.t || 0) * poser.period);
     for (const p of gl.gear) p.update && p.update(out);
     const dpr = Math.min(2, root.devicePixelRatio || 1), W = Math.round(w * dpr), H = Math.round(h * dpr);

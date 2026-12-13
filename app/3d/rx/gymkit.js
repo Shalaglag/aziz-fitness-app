@@ -20,7 +20,7 @@
 
 import * as THREE from '../../vendor/three-r160/three.module.min.js';
 
-export const KIT_VERSION = '2.4.0';
+export const KIT_VERSION = '2.4.1';
 
 // ---------------------------------------------------------------- textures (procedural, generated once in the browser)
 const HAS_DOM = typeof document !== 'undefined';
@@ -1411,7 +1411,8 @@ def('shrug-machine', 'Shrug machine', 'Machines: upper body', 3, 'carriages ride
     handle(car, s > 0 ? 'gripL' : 'gripR', V(x, 0, -0.04), V(s * 0.31, 0, -0.07), V(0, 0, 1), 0.16, { r: 0.017, hand: s > 0 ? 'L' : 'R', orient: ['neutral'], palm: V(0, -1, 0) });
     horn(car, V(x + s * 0.035, 0, 0), V(s, 0, 0));
   }
-  const set = m => { car.position.y = 0.82 + m * 0.1; }; dof(P, 'motion', 'Shrug', 0, 1, 0, '', set); set(0); return P;
+  // Dec 13 (Aziz: "not moving"): 30 cm of travel so the handles start low enough for a full shrug (was 10 cm, ending under the hands)
+  const set = m => { car.position.y = 0.7 + m * 0.3; }; dof(P, 'motion', 'Shrug', 0, 1, 0, '', set); set(0); return P;
 });
 
 function rowMachine(P, g, { plates = true, high = false, low = false } = {}) {
