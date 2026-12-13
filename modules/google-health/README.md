@@ -21,7 +21,7 @@ Authorization: Bearer <token for https://www.googleapis.com/auth/googlehealth.nu
   `android/app/src/main/java/com/azizfitness/app/`, registered in `MainActivity`.
   `authorize({interactive})` uses Google Play services' `AuthorizationClient` (no client secret in the APK);
   `get({path, query, token})` only calls `health.googleapis.com/v4/users/me/dataTypes/*/dataPoints`.
-  Gradle: `com.google.android.gms:play-services-auth:21.3.0`.
+  Gradle: `com.google.android.gms:play-services-auth:21.5.1`.
 
 ## Data
 `days/{date}.waterh = {ml, at, source: "google-health", records: {"gh:<dataPointId>": {ml, s, e, o, m}}}`.

@@ -53,8 +53,19 @@ class DriveBackupPlugin : Plugin() {
         }
     }
 
+    /**
+     * Ask for drive.file ONLY. By default Google adds every scope this app was granted before (incremental auth), and
+     * the Google Health nutrition scope (modules/google-health) may not be requested together with any other scope:
+     * Google answered "Error 400: invalid_request, scopes that cannot be requested together" (Aziz, Dec 13 2026).
+     * setOptOutIncludingGrantedScopes(true) turns that off; called by reflection so an older Play services library
+     * still builds.
+     */
+    private fun driveOnly(b: AuthorizationRequest.Builder): AuthorizationRequest.Builder =
+        try { b.javaClass.getMethod("setOptOutIncludingGrantedScopes", Boolean::class.javaPrimitiveType).invoke(b, true) as AuthorizationRequest.Builder }
+        catch (e: Exception) { b }
+
     private fun withToken(interactive: Boolean, call: PluginCall, onToken: (String) -> Unit) {
-        val request = AuthorizationRequest.builder().setRequestedScopes(scopes).build()
+        val request = driveOnly(AuthorizationRequest.builder().setRequestedScopes(scopes)).build()
         Identity.getAuthorizationClient(bridge.activity).authorize(request)
             .addOnSuccessListener { result ->
                 val token = result.accessToken
