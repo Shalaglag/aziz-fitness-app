@@ -7,8 +7,23 @@ const ROOT = path.join(__dirname, "../..");
 const day = { date: "2026-12-06", kcalEaten: 870.4, kcalTarget: 2000, protein: 74.6, proteinGoal: 160, waterMl: 1500, waterGoalMl: 3500 };
 
 test("numbers are whole and clamped", () => {
-  assert.deepStrictEqual(H.numbers(day), { date: "2026-12-06", kcalEaten: 870, kcalTarget: 2000, protein: 75, proteinGoal: 160, waterMl: 1500, waterGoalMl: 3500 });
-  assert.deepStrictEqual(H.numbers({ date: "x", kcalEaten: -5, waterMl: 1e9 }), { date: "", kcalEaten: 0, kcalTarget: 0, protein: 0, proteinGoal: 0, waterMl: 20000, waterGoalMl: 0 });
+  const n = H.numbers(Object.assign({}, day, { carbs: 128.4, carbsGoal: 220, fat: 41, fatGoal: 70, dayLabel: "Push A day", training: 1, wkToday: "Push A", wkExercises: 6, lastName: "Lower B", lastDate: "2026-12-05", lastMin: 42, lastSets: 18, week: "1101012" }));
+  assert.deepStrictEqual(n, { date: "2026-12-06", kcalEaten: 870, kcalTarget: 2000, protein: 75, proteinGoal: 160, carbs: 128, carbsGoal: 220, fat: 41, fatGoal: 70,
+    waterMl: 1500, waterGoalMl: 3500, dayLabel: "Push A day", training: true, wkToday: "Push A", wkExercises: 6, wkDoneToday: false,
+    lastName: "Lower B", lastDate: "2026-12-05", lastMin: 42, lastSets: 18, week: "1101012" });
+  const bad = H.numbers({ date: "x", kcalEaten: -5, waterMl: 1e9, dayLabel: "a\nb".repeat(20), week: "12x" });
+  assert.strictEqual(bad.date, ""); assert.strictEqual(bad.kcalEaten, 0); assert.strictEqual(bad.waterMl, 20000);
+  assert.ok(bad.dayLabel.length <= 28 && !/\n/.test(bad.dayLabel), "labels are one short line"); assert.strictEqual(bad.week, "0000000");
+});
+test("workoutInfo: last finished workout and the last 7 days", () => {
+  const at = (d, h) => new Date(d + "T" + h + ":00").getTime();
+  const w = {
+    a: { name: "Push B", start: at("2026-12-07", "15:30"), end: at("2026-12-07", "16:20"), exercises: [] },
+    b: { name: "Lower B", start: at("2026-12-12", "10:00"), end: at("2026-12-12", "10:42"), exercises: [{ sets: [{ done: true }, { done: true, t: "w" }, { done: false }, { done: true }] }] },
+    c: { name: "Live", start: at("2026-12-10", "09:00") } };
+  assert.deepStrictEqual(H.workoutInfo(w, "2026-12-13", true), { week: "1001012", wkDoneToday: false, lastName: "Lower B", lastDate: "2026-12-12", lastMin: 42, lastSets: 2 });
+  assert.deepStrictEqual(H.workoutInfo({}, "2026-12-13", false), { week: "0000000", wkDoneToday: false, lastName: "", lastDate: "", lastMin: 0, lastSets: 0 });
+  assert.strictEqual(H.workoutInfo(w, "2026-12-12", true).week.slice(-1), "1", "trained today shows done, not planned");
 });
 test("no plugin: nothing happens and Settings shows nothing", async () => {
   H._setPlugin(null);
@@ -25,18 +40,26 @@ test("sends only when the numbers change; the card offers Add until a widget exi
   await H.handle({ dataset: { hw: "pin" } }); await H.refreshStatus();
   assert.doesNotMatch(H.html(), /data-hw="pin"/); assert.match(H.html(), /On your home screen/);
 });
-test("native pieces are in place: copies match, plugin registered, receiver and layout declared", () => {
+test("native pieces are in place: copies match, plugin registered, four receivers, layouts and drawables declared", () => {
   const java = path.join(ROOT, "android/app/src/main/java/com/azizfitness/app"), res = path.join(ROOT, "android/app/src/main/res");
   for (const f of ["HomeWidget.kt", "HomeWidgetPlugin.kt", "QuickTiles.kt"]) assert.strictEqual(fs.readFileSync(path.join(java, f), "utf8"), fs.readFileSync(path.join(__dirname, "android", f), "utf8"), "copy modules/home-widget/android/" + f);
   assert.match(fs.readFileSync(path.join(java, "MainActivity.java"), "utf8"), /registerPlugin\(HomeWidgetPlugin\.class\)/);
   const manifest = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
   for (const t of ["WaterTile", "WorkoutTile"]) assert.match(manifest, new RegExp('<service android:name="\\.' + t + '"[\\s\\S]*?BIND_QUICK_SETTINGS_TILE[\\s\\S]*?QS_TILE'));
-  assert.match(manifest, /<receiver android:name="\.HomeWidget"[\s\S]*?APPWIDGET_UPDATE[\s\S]*?@xml\/widget_today_info/);
-  const layout = fs.readFileSync(path.join(res, "layout/widget_today.xml"), "utf8"), kt = fs.readFileSync(path.join(java, "HomeWidget.kt"), "utf8");
-  for (const id of kt.match(/R\.id\.(\w+)/g).map(s => s.slice(5))) assert.ok(layout.includes(`@+id/${id}"`), "layout has " + id);
-  assert.deepStrictEqual([...new Set(layout.match(/<([A-Z]\w+)/g))].sort(), ["<LinearLayout", "<ProgressBar", "<TextView"], "only views a widget may use");
-  for (const f of ["drawable/widget_bg.xml", "drawable/widget_bar.xml", "xml/widget_today_info.xml"]) assert.ok(fs.existsSync(path.join(res, f)), f);
-  assert.match(fs.readFileSync(path.join(res, "values/strings.xml"), "utf8"), /widget_today_description/);
+  for (const [cls, info] of [["HomeWidget", "widget_today_info"], ["CompactWidget", "widget_compact_info"], ["WaterWidget", "widget_water_info"], ["WorkoutWidget", "widget_workout_info"]]) {
+    assert.match(manifest, new RegExp(`<receiver android:name="\\.${cls}"[\\s\\S]*?APPWIDGET_UPDATE[\\s\\S]*?@xml/${info}"`), cls + " receiver");
+    assert.ok(fs.existsSync(path.join(res, "xml", info + ".xml")), info);
+  }
+  const layouts = ["widget_today", "widget_today_short", "widget_compact", "widget_water", "widget_workout"].map(f => fs.readFileSync(path.join(res, "layout", f + ".xml"), "utf8"));
+  const kt = fs.readFileSync(path.join(java, "HomeWidget.kt"), "utf8"), all = layouts.join("\n");
+  for (const id of new Set(kt.match(/R\.id\.(\w+)/g).map(s => s.slice(5)))) assert.ok(all.includes(`@+id/${id}"`), "a layout has " + id);
+  for (const name of new Set(kt.match(/R\.(layout|drawable)\.(\w+)/g))) { const [, kind, f] = name.split("."); assert.ok(fs.existsSync(path.join(res, kind, f + ".xml")), name); }
+  for (const l of layouts) for (const tag of new Set(l.match(/<([A-Z]\w+)/g))) assert.ok(["<LinearLayout", "<FrameLayout", "<TextView", "<ImageView", "<ProgressBar"].includes(tag), tag + " is not a view a widget may use");
+  for (const d of new Set(all.match(/@drawable\/(\w+)/g))) assert.ok(fs.existsSync(path.join(res, "drawable", d.slice(10) + ".xml")), d);
+  const light = fs.readFileSync(path.join(res, "values/widget_colors.xml"), "utf8"), dark = fs.readFileSync(path.join(res, "values-night/widget_colors.xml"), "utf8");
+  const names = t => (t.match(/name="(\w+)"/g) || []).sort();
+  assert.deepStrictEqual(names(light), names(dark), "every widget colour has a dark-mode value");
+  assert.match(fs.readFileSync(path.join(res, "values/strings.xml"), "utf8"), /widget_today_description[\s\S]*widget_workout_description/);
 });
 test("widget buttons: takeAction hands one known action to ctx.onAction once the data is ready", async () => {
   let pending = "add-water", ready = false; const ran = [];
@@ -46,6 +69,8 @@ test("widget buttons: takeAction hands one known action to ctx.onAction once the
   await new Promise(r => setTimeout(r, 300));
   assert.deepStrictEqual(ran, ["add-water"]);
   pending = "rm -rf"; assert.strictEqual(await H.takeAction(), null, "unknown actions are dropped");
-  assert.ok(fs.readFileSync(path.join(ROOT, "android/app/src/main/res/layout/widget_today.xml"), "utf8").includes("widget_btn_workout"));
-  assert.ok(fs.existsSync(path.join(ROOT, "android/app/src/main/res/drawable/widget_btn.xml")));
+  const res = path.join(ROOT, "android/app/src/main/res");
+  assert.ok(fs.readFileSync(path.join(res, "layout/widget_today.xml"), "utf8").includes("widget_btn_workout"));
+  assert.ok(fs.readFileSync(path.join(res, "layout/widget_water.xml"), "utf8").includes("widget_btn_water"));
+  assert.ok(fs.readFileSync(path.join(res, "layout/widget_workout.xml"), "utf8").includes("widget_btn_workout"));
 });
