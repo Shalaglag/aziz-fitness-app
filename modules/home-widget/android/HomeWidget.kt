@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.StyleSpan
@@ -19,6 +21,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -33,7 +36,11 @@ import org.json.JSONObject
  * updates). Rings and bars are ProgressBars with drawables, so light/dark follow the phone (values-night colours).
  * A new day that Mizan has not been opened yet shows the stored targets with nothing eaten; an inexact alarm just
  * after midnight redraws them (plus the launcher's own 30 min refresh).
- * Buttons open Mizan with EXTRA_ACTION; HomeWidgetPlugin hands the action to the web app (takeAction / event
+ * Water buttons (Dec 13, Aziz: opening Mizan to add water was confusing) add 250 ml right on the widget: the tap goes
+ * to WaterTapReceiver (not exported, so only Mizan's own widget can add water), which queues {date, ml, at} in "pendingWater", shows "+250 ml added" for a few
+ * seconds and counts the queue into the water shown. Mizan takes the queue (HomeWidgetPlugin.takeWater / event
+ * "water") the next time it runs and saves it to the day like any other water entry.
+ * Other buttons open Mizan with EXTRA_ACTION; HomeWidgetPlugin hands the action to the web app (takeAction / event
  * "action"). Quick Settings tiles send the same extra.
  * Source of truth for the copy in android/app/src/main/java (checked by modules/home-widget/home-widget.test.js).
  */
@@ -63,6 +70,10 @@ open class HomeWidget : AppWidgetProvider() {
         const val PREFS = "home_widget"
         const val EXTRA_ACTION = "mizan_widget_action"
         const val ACTION_TICK = "com.azizfitness.app.WIDGET_TICK"
+        const val ACTION_ADD_WATER = "com.azizfitness.app.WIDGET_ADD_WATER"
+        @Volatile var flashUntil = 0L
+        /** Set by HomeWidgetPlugin while Mizan runs, so water added on the widget reaches the app at once. */
+        @Volatile var onWater: (() -> Unit)? = null
         private val PROVIDERS = listOf(HomeWidget::class.java, CompactWidget::class.java, WaterWidget::class.java, WorkoutWidget::class.java)
 
         /** Portrait size in dp (width = min width, height = max height); 0 when the launcher has not said. */
@@ -90,6 +101,38 @@ open class HomeWidget : AppWidgetProvider() {
         private fun n(v: Int): String = NumberFormat.getIntegerInstance(Locale.US).format(v)
         private fun litres(ml: Int): String = String.format(Locale.US, "%.1f", ml / 1000.0)
         private fun permille(v: Int, goal: Int): Int = if (goal <= 0) 0 else (v.toLong() * 1000 / goal).toInt().coerceIn(0, 1000)
+
+        private fun pending(ctx: Context): JSONArray = try { JSONArray(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("pendingWater", null) ?: "[]") } catch (e: Exception) { JSONArray() }
+
+        /** Water added on the widget and not yet saved by Mizan (kept at most 3 days, 40 entries). */
+        @Synchronized fun addWater(ctx: Context, ml: Int) {
+            val a = pending(ctx); val now = System.currentTimeMillis()
+            val keep = JSONArray()
+            for (i in 0 until a.length()) { val o = a.optJSONObject(i) ?: continue; if (now - o.optLong("at") < 3 * 86_400_000L) keep.put(o) }
+            if (keep.length() < 40) keep.put(JSONObject().put("date", today()).put("ml", ml).put("at", now))
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("pendingWater", keep.toString()).commit()
+            onWater?.invoke()
+        }
+
+        /** Hands the queue to Mizan once; the stored total keeps it until Mizan's next update, so the widget never dips. */
+        @Synchronized fun takeWater(ctx: Context): JSONArray {
+            val a = pending(ctx); if (a.length() == 0) return a
+            val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val data = try { JSONObject(p.getString("data", null) ?: "{}") } catch (e: Exception) { JSONObject() }
+            if (data.optString("date") == today()) {
+                var add = 0
+                for (i in 0 until a.length()) { val o = a.optJSONObject(i) ?: continue; if (o.optString("date") == today()) add += o.optInt("ml") }
+                data.put("waterMl", data.optInt("waterMl") + add)
+            }
+            p.edit().remove("pendingWater").putString("data", data.toString()).commit()
+            return a
+        }
+
+        fun pendingToday(ctx: Context): Int {
+            val a = pending(ctx); var n = 0
+            for (i in 0 until a.length()) { val o = a.optJSONObject(i) ?: continue; if (o.optString("date") == today()) n += o.optInt("ml") }
+            return n
+        }
 
         fun store(ctx: Context, json: String) {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("data", json).apply()
@@ -124,10 +167,16 @@ open class HomeWidget : AppWidgetProvider() {
             val o: JSONObject = try { JSONObject(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("data", null) ?: "{}") } catch (e: Exception) { JSONObject() }
             val fresh = o.optString("date") == today()
             val kcalTarget = o.optInt("kcalTarget", 0)
-            fun eaten(k: String) = if (fresh) o.optInt(k, 0) else 0
+            private val extraWater = pendingToday(ctx)
+            fun eaten(k: String) = (if (fresh) o.optInt(k, 0) else 0) + (if (k == "waterMl") extraWater else 0)
+            val flash get() = System.currentTimeMillis() < flashUntil
             fun goal(k: String) = o.optInt(k, 0)
             val ready: Boolean get() = kcalTarget > 0
         }
+
+        /** Water buttons: handled by this receiver, Mizan stays closed. */
+        private fun waterTap(ctx: Context, code: Int): PendingIntent =
+            PendingIntent.getBroadcast(ctx, code, Intent(ctx, WaterTapReceiver::class.java).setAction(ACTION_ADD_WATER), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
         private fun intent(ctx: Context, action: String?, code: Int): PendingIntent {
             val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -150,7 +199,7 @@ open class HomeWidget : AppWidgetProvider() {
 
         private fun water(v: RemoteViews, d: Day, valId: Int, barId: Int) {
             val e = d.eaten("waterMl"); val g = d.goal("waterGoalMl")
-            v.setTextViewText(valId, if (g > 0) "${litres(e)} / ${litres(g)} L" else "${litres(e)} L")
+            v.setTextViewText(valId, if (d.flash) "+250 ml added" else if (g > 0) "${litres(e)} / ${litres(g)} L" else "${litres(e)} L")
             v.setProgressBar(barId, 1000, permille(e, g), false)
         }
 
@@ -176,7 +225,7 @@ open class HomeWidget : AppWidgetProvider() {
                 val label = if (d.fresh) d.o.optString("dayLabel", "") else ""
                 v.setTextViewText(R.id.w_day, if (label.isNotEmpty()) "$day · $label" else day)
                 v.setViewVisibility(R.id.widget_buttons, if (d.ready && buttons) View.VISIBLE else View.GONE)
-                v.setOnClickPendingIntent(R.id.widget_btn_water, intent(ctx, "add-water", 7302))
+                v.setOnClickPendingIntent(R.id.widget_btn_water, waterTap(ctx, 7302))
                 v.setOnClickPendingIntent(R.id.widget_btn_food, intent(ctx, "log-food", 7303))
                 v.setOnClickPendingIntent(R.id.widget_btn_workout, intent(ctx, "start-workout", 7304))
             }
@@ -195,11 +244,11 @@ open class HomeWidget : AppWidgetProvider() {
             val v = RemoteViews(ctx.packageName, R.layout.widget_water); val d = Day(ctx)
             val e = d.eaten("waterMl"); val g = d.goal("waterGoalMl")
             v.setTextViewText(R.id.w_water_big, "${litres(e)} L")
-            v.setTextViewText(R.id.w_water_goal, if (g > 0) "of ${litres(g)} L" else "today")
+            v.setTextViewText(R.id.w_water_goal, if (d.flash) "+250 ml added" else if (g > 0) "of ${litres(g)} L" else "today")
             v.setProgressBar(R.id.w_ring, 1000, permille(e, g), false)
             v.setViewVisibility(R.id.widget_btn_water, if (h in 1..129) View.GONE else View.VISIBLE)
             v.setOnClickPendingIntent(R.id.widget_root, intent(ctx, null, 7306))
-            v.setOnClickPendingIntent(R.id.widget_btn_water, intent(ctx, "add-water", 7307))
+            v.setOnClickPendingIntent(R.id.widget_btn_water, waterTap(ctx, 7307))
             return v
         }
 
@@ -270,4 +319,16 @@ class WaterWidget : HomeWidget() {
 /** 4x2: today's session, last workout and the last 7 days. */
 class WorkoutWidget : HomeWidget() {
     override fun draw(ctx: Context, manager: AppWidgetManager, id: Int): RemoteViews = HomeWidget.workout(ctx, HomeWidget.size(manager, id).second)
+}
+
+/** A water button on a widget: +250 ml now, "+250 ml added" for 3 seconds. Not exported: only Mizan's own PendingIntents reach it. */
+class WaterTapReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != HomeWidget.ACTION_ADD_WATER) return
+        HomeWidget.addWater(context, 250)
+        HomeWidget.flashUntil = System.currentTimeMillis() + 3000
+        HomeWidget.refresh(context)
+        val done = goAsync()
+        Handler(Looper.getMainLooper()).postDelayed({ try { HomeWidget.refresh(context) } finally { done.finish() } }, 3200)
+    }
 }

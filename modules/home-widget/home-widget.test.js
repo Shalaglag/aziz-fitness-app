@@ -74,3 +74,16 @@ test("widget buttons: takeAction hands one known action to ctx.onAction once the
   assert.ok(fs.readFileSync(path.join(res, "layout/widget_water.xml"), "utf8").includes("widget_btn_water"));
   assert.ok(fs.readFileSync(path.join(res, "layout/widget_workout.xml"), "utf8").includes("widget_btn_workout"));
 });
+
+test("widget water: entries made safe, handed to ctx.onWater once", async () => {
+  assert.deepStrictEqual(H.waterEntries([{ date: "2026-12-13", ml: 250, at: 5 }, { date: "bad", ml: 250 }, { date: "2026-12-13", ml: -1 }, { date: "2026-12-13", ml: 9999 }, null]),
+    [{ date: "2026-12-13", ml: 250, at: 5 }, { date: "2026-12-13", ml: 2000, at: 0 }]);
+  let queue = [{ date: "2026-12-13", ml: 250, at: 1 }, { date: "2026-12-13", ml: 250, at: 2 }]; const got = [];
+  H._setPlugin({ takeWater: async () => { const e = queue; queue = []; return { entries: e }; } });
+  H.init.call(null, { onWater: l => got.push(...l), ready: () => true });
+  assert.strictEqual((await H.takeWater()).length, 2); assert.strictEqual((await H.takeWater()).length, 0);
+  assert.deepStrictEqual(got.map(e => e.ml), [250, 250]);
+  const kt = fs.readFileSync(path.join(__dirname, "android/HomeWidget.kt"), "utf8"), manifest = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
+  assert.match(kt, /widget_btn_water, waterTap\(/, "water buttons add natively, they do not open Mizan");
+  assert.match(manifest, /<receiver android:name="\.WaterTapReceiver" android:exported="false"/);
+});
