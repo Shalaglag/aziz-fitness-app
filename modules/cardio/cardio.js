@@ -189,6 +189,33 @@ const Cardio = (() => {
     return out;
   }
 
+  // Samsung Health workouts (Health Connect exercise sessions, as health-activity stores them in activity/{date}.sessions:
+  // [{s, e, min, type, o}]). Only cardio types, 5 min or more. Same id for the same workout, so a re-sync never adds it twice.
+  const HEALTH_KIND = { "treadmill run": "treadmill", walking: "walk", hiking: "walk", running: "run", cycling: "bike", "stationary bike": "bike",
+    elliptical: "elliptical", rowing: "rower", "rowing machine": "rower", "stair climbing": "stairs", "stair machine": "stairs" };
+  function fromHealth(list) {
+    return (Array.isArray(list) ? list : []).map(x => {
+      const kind = HEALTH_KIND[String(x && x.type || "").toLowerCase()], min = num(x && x.min);
+      if (!kind || !(min >= 5) || !num(x.s)) return null;
+      const { session } = clean({ kind, min: Math.min(min, 300), source: "health", at: new Date(+x.s).toISOString() });
+      session.id = "hc" + Math.round(+x.s / 1000).toString(36); session.healthId = String(x.s);
+      session.date = localISO(new Date(+x.s));
+      return session;
+    }).filter(Boolean);
+  }
+  // A session typed by hand or saved by the logger of the same kind on that day wins: the Samsung one is skipped then,
+  // so a workout is never counted twice. A Samsung session already imported is left as it is (edits kept).
+  function mergeHealth(doc, list, date) {
+    let out = { date: (doc && doc.date) || date, sessions: sessions(doc) }, added = 0;
+    list.forEach(s => {
+      if (out.sessions.some(x => x.healthId === s.healthId || x.id === s.id)) return;
+      if (out.sessions.some(x => x.source !== "health" && x.kind === s.kind)) return;
+      const c = Object.assign({}, s); delete c.date;
+      out = withSession(out, c); added++;
+    });
+    return { doc: out, added };
+  }
+
   function history(cardio) {
     const arr = Array.isArray(cardio) ? cardio : Object.values(cardio || {});
     const out = [];
@@ -475,7 +502,7 @@ const Cardio = (() => {
     return true;
   }
 
-  return { css, KINDS, planFrom, hrCeiling, mets, estKcal, clean, sessions, withSession, withoutSession, treadmillFlag, fromLogger, mergeLogger, history, liftDates, analyze, cardHTML, progressHTML, summary, handle };
+  return { css, KINDS, planFrom, hrCeiling, mets, estKcal, clean, sessions, withSession, withoutSession, treadmillFlag, fromLogger, mergeLogger, fromHealth, mergeHealth, history, liftDates, analyze, cardHTML, progressHTML, summary, handle };
 })();
 
 if (typeof module !== "undefined") module.exports = { Cardio };

@@ -33,3 +33,5 @@ Tests: `node --test modules/home-widget/home-widget.test.js`. The drawing itself
 
 ## Buttons (Dec 13 2026)
 The nutrition widget's round buttons (**Water**, **Log food**, **Workout**; hidden in the one-row layout), the water widget's **250 ml** and the workout widget's **Start** (and its body). Each opens Mizan with the extra `mizan_widget_action`; `HomeWidgetPlugin.takeAction()` / event `action` hand it to `HomeWidgetBridge.runAction`, and the shell's `hwAction` adds 250 ml to today (with Undo) or opens Food / Train like the icon shortcuts. Placed widgets keep working after the update: the nutrition widget is the same `HomeWidget` provider, redrawn in the new design.
+
+**Quick Settings tiles** (Dec 13 2026 round 2, `android/QuickTiles.kt`, copy in the app's java folder): **+250 ml water** and **Start workout** in the pull-down shade (add them with the shade's pencil). Each opens Mizan with the same `mizan_widget_action` extra (`add-water`, `start-workout`), so `hwAction` does the work with Undo. Services `.WaterTile` / `.WorkoutTile` need `BIND_QUICK_SETTINGS_TILE`; no permission prompt.

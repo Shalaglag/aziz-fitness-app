@@ -42,9 +42,10 @@ test("sends only when the numbers change; the card offers Add until a widget exi
 });
 test("native pieces are in place: copies match, plugin registered, four receivers, layouts and drawables declared", () => {
   const java = path.join(ROOT, "android/app/src/main/java/com/azizfitness/app"), res = path.join(ROOT, "android/app/src/main/res");
-  for (const f of ["HomeWidget.kt", "HomeWidgetPlugin.kt"]) assert.strictEqual(fs.readFileSync(path.join(java, f), "utf8"), fs.readFileSync(path.join(__dirname, "android", f), "utf8"), "copy modules/home-widget/android/" + f);
+  for (const f of ["HomeWidget.kt", "HomeWidgetPlugin.kt", "QuickTiles.kt"]) assert.strictEqual(fs.readFileSync(path.join(java, f), "utf8"), fs.readFileSync(path.join(__dirname, "android", f), "utf8"), "copy modules/home-widget/android/" + f);
   assert.match(fs.readFileSync(path.join(java, "MainActivity.java"), "utf8"), /registerPlugin\(HomeWidgetPlugin\.class\)/);
   const manifest = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
+  for (const t of ["WaterTile", "WorkoutTile"]) assert.match(manifest, new RegExp('<service android:name="\\.' + t + '"[\\s\\S]*?BIND_QUICK_SETTINGS_TILE[\\s\\S]*?QS_TILE'));
   for (const [cls, info] of [["HomeWidget", "widget_today_info"], ["CompactWidget", "widget_compact_info"], ["WaterWidget", "widget_water_info"], ["WorkoutWidget", "widget_workout_info"]]) {
     assert.match(manifest, new RegExp(`<receiver android:name="\\.${cls}"[\\s\\S]*?APPWIDGET_UPDATE[\\s\\S]*?@xml/${info}"`), cls + " receiver");
     assert.ok(fs.existsSync(path.join(res, "xml", info + ".xml")), info);

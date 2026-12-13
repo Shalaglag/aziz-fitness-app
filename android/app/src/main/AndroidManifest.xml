@@ -75,6 +75,18 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_workout_info" />
         </receiver>
+        <!-- Quick Settings tiles (modules/home-widget QuickTiles.kt): open Mizan with the widget's add-water / start-workout
+             action. Exported only to the system (BIND_QUICK_SETTINGS_TILE). -->
+        <service android:name=".WaterTile" android:exported="true" android:label="+250 ml water" android:icon="@drawable/ic_tile_water"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="false" />
+        </service>
+        <service android:name=".WorkoutTile" android:exported="true" android:label="Start workout" android:icon="@drawable/ic_stat_notify"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="false" />
+        </service>
         <!-- Opt-in weigh-in reminders (modules/weigh-in-remind): the alarm, the "Log weight" direct reply and Undo.
              Not exported: only Mizan's own notifications reach it. -->
         <receiver android:name=".WeighInReceiver" android:exported="false" />
