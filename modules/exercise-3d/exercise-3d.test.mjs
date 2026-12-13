@@ -140,3 +140,19 @@ test('card offers the Mistake button only where mistakes exist; the big view lis
   const other = Object.keys(DATA.recipes).find(id => !(DATA.mistakes || {})[id]);
   assert.ok(!an.cardHtml(other).includes('data-ea-mx'), other + ' has no mistake button');
 });
+
+test('every equipment piece the app demos draw has at least 10,000 triangles (Aziz, Nov 1)', async () => {
+  const THREE = await import(R + 'app/vendor/three-r160/three.module.min.js');
+  const G = await import(R + 'app/3d/rx/gear.js'); await import(R + 'app/3d/rx/gear_all.js');
+  const recipes = JSON.parse(fs.readFileSync(R + 'app/3d/rx/recipes.json', 'utf8')), seen = {};
+  const NOT_EQUIPMENT = new Set(['pool-water']);   // the swimming demo's water surface
+  for (const r of Object.values(recipes)) for (const e of r.equipment || []) {
+    if (seen[e.kit] || NOT_EQUIPMENT.has(e.kit)) continue;
+    const sc = new THREE.Scene(); G.buildGear({ ...r, equipment: [e] }, sc); let t = 0;
+    sc.traverse(o => { if (o.isMesh && o.visible && o.geometry && o.geometry.attributes.position) { const g = o.geometry; t += (g.index ? g.index.count : g.attributes.position.count) / 3; } });
+    seen[e.kit] = t;
+  }
+  const low = Object.entries(seen).filter(([, t]) => t < 10000).map(([k, t]) => k + ' ' + Math.round(t));
+  assert.ok(Object.keys(seen).length >= 70, 'kits built: ' + Object.keys(seen).length);
+  assert.deepEqual(low, [], 'pieces under 10k triangles');
+});
