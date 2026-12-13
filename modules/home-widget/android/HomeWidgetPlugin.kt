@@ -13,6 +13,8 @@ import com.getcapacitor.annotation.CapacitorPlugin
  *   update({date, kcal*, protein*, carbs*, fat*, water*, dayLabel, training, wk*, last*, week}) -> {count}   count = Mizan widgets on the home screen
  *   status() -> {count, canPin}
  *   requestPin() -> {asked}        Android's own "Add to home screen" sheet for this widget
+ *   takeWater() -> {entries:[{date, ml, at}]}   water added on the widget since Mizan last took it (once)
+ *   event "water"                  water was added on the widget while Mizan runs
  *   takeAction() -> {action}       a widget button that opened Mizan: "add-water" | "log-food" | "start-workout" (once)
  *   event "action"                 a widget button was tapped while Mizan was already running
  * Source of truth for the copy in android/app/src/main/java (checked by modules/home-widget/home-widget.test.js).
@@ -20,7 +22,15 @@ import com.getcapacitor.annotation.CapacitorPlugin
 @CapacitorPlugin(name = "HomeWidget")
 class HomeWidgetPlugin : Plugin() {
 
-    override fun load() { HomeWidget.markAction(context, activity?.intent) }   // a widget button started Mizan
+    override fun load() {
+        HomeWidget.markAction(context, activity?.intent)   // a widget button started Mizan
+        HomeWidget.onWater = { notifyListeners("water", JSObject()) }
+    }
+
+    @PluginMethod
+    fun takeWater(call: PluginCall) {
+        try { call.resolve(JSObject().put("entries", HomeWidget.takeWater(context))) } catch (e: Exception) { call.reject(e.message ?: "takeWater failed") }
+    }
 
     override fun handleOnNewIntent(intent: android.content.Intent) {
         super.handleOnNewIntent(intent)
