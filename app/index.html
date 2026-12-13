@@ -46858,7 +46858,11 @@ window.EXERCISE_3D={
       "front": 0.3
     },
     "front-squat-barbell": {
-      "side": 0.6
+      "side": 0.15,
+      "sideYaw": 0.6
+    },
+    "overhead-press-barbell": {
+      "sideYaw": 0.6
     },
     "front-squat-smith-machine": {
       "side": 0.45
@@ -49446,7 +49450,31 @@ window.EXERCISE_3D={
     return { r, poser, gear, gearBox, fitPts, colors: C ? C.array.slice() : null, tempo, total };
   }
   function dropRecipe(b) {
-    for (const p of b.gear) if (p.group) { gl.scene.remove(p.group); p.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+    for (const p of b.gear) if (p.group) { gl.scene.remove(p.group); p.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.userData.matF) o.userData.matF.dispose(); }); }
+  }
+  // See-through equipment: a fixed piece (rack, frame, bench; never the weight being lifted) that stands between the
+  // camera and the person's head, chest or arms is drawn faded, so turning the view never parks an upright over the
+  // lift. Checked again only when the camera has moved, and at most 4 times a second while it turns.
+  const SEE = ['head', 'neck01', 'spine03', 'spine05', 'upperarm01L', 'upperarm01R', 'lowerarm01L', 'lowerarm01R'];
+  function seeThrough(camera) {
+    const en = gl.en, THREE = gl.THREE; if (!en) return;
+    const key = camera.position.toArray().map(v => v.toFixed(2)).join(), now = Date.now();
+    if (key === en.stKey || (en.stAt && now - en.stAt < 250)) return;
+    en.stKey = key; en.stAt = now;
+    if (!en.stMeshes) { en.stMeshes = []; for (const p of en.gear) if (p.group && !p.update) p.group.traverse(o => { if (o.isMesh && o.visible && o.material && !o.material.isMeshBasicMaterial) en.stMeshes.push(o); }); }
+    if (!en.stMeshes.length) return;
+    if (!gl.seeBones) { const by = {}; for (const bn of gl.rig.mesh.skeleton.bones) by[bn.name] = bn; gl.seeBones = SEE.map(n => by[n]).filter(Boolean); }
+    const ray = gl.seeRay || (gl.seeRay = new THREE.Raycaster()), cp = camera.position, v = new THREE.Vector3(), hit = new Set();
+    gl.rig.mesh.updateMatrixWorld(true);
+    for (const bn of gl.seeBones) {
+      bn.getWorldPosition(v).sub(cp); const L = v.length(); ray.set(cp, v.normalize()); ray.far = L - 0.15;
+      for (const h of ray.intersectObjects(en.stMeshes, false)) hit.add(h.object);
+    }
+    for (const o of en.stMeshes) {
+      const u = o.userData;
+      if (hit.has(o)) { if (!u.mat0) { u.mat0 = o.material; u.matF = Object.assign(o.material.clone(), { transparent: true, opacity: 0.25, depthWrite: false }); } o.material = u.matF; }
+      else if (u.mat0) o.material = u.mat0;
+    }
   }
   function setRecipe(id) {
     if (gl.cur && gl.cur.id === id) return gl.cur;
@@ -49533,7 +49561,8 @@ window.EXERCISE_3D={
     const pre = { '3d': c.dir, front: [0.12, 0.25, 1], side: [1, 0.25, 0.05], top: [c.dir[0] * 0.5, 1, c.dir[2] * 0.5], mx: m && m.show && m.show.cam }[st.view || '3d'];   // Top looks down from the reviewed camera's side, so the machine stays behind the person
     const lift = (pre && st.view !== 'mx' && ((DATA().views || {})[id] || {})[st.view || '3d']) || 0;   // straight views raised over equipment that hid the body (tools/exercise-3d/view_fix.js)
     const off = viewOff[id] || (viewOff[id] = {});
-    if (pre || off.y == null) { const d = new THREE.Vector3(...(pre || c.dir)).normalize(); off.y = Math.atan2(d.x, d.z) - sy; off.p = Math.asin(d.y) - sp; }
+    const vturn = (pre && st.view !== 'mx' && ((DATA().views || {})[id] || {})[(st.view || '3d') + 'Yaw']) || 0;   // straight view turned toward the front where a plate would sit on the head (Dec 13)
+    if (pre || off.y == null) { const d = new THREE.Vector3(...(pre || c.dir)).normalize(); off.y = Math.atan2(d.x, d.z) - sy - vturn; off.p = Math.asin(d.y) - sp; }
     const yaw = sy + off.y, el = Math.max(-0.1, Math.min(1.4, sp + off.p + lift));
     const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
     // keep the camera outside the equipment (turning used to fly it through frames and stacks): back it out of the
@@ -49545,6 +49574,7 @@ window.EXERCISE_3D={
     camera.aspect = w / h; camera.fov = 2 * Math.atan(Math.tan(fov0 * Math.PI / 360) * c.dist / dist) * 180 / Math.PI; camera.far = dist + 20; camera.updateProjectionMatrix();
     camera.position.copy(tgt).addScaledVector(dir, dist); camera.lookAt(tgt);
     fit(camera, tgt, dir, dist, w / h);
+    seeThrough(camera);
     gl.U.mus.value = st.muscles === false ? 0 : 1;
     gl.U.pulse.value = st.muscles === false || st.pulse === false ? 0 : pulseAt(gl.en, st.t || 0);
     renderer.render(scene, camera);
