@@ -1,50 +1,75 @@
 package com.azizfitness.app
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Typeface
 import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.StyleSpan
 import android.view.View
 import android.widget.RemoteViews
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import org.json.JSONObject
 
 /**
- * Home screen widget (modules/home-widget): calories left, protein and water for today, without opening Mizan.
- * The web app hands the day's numbers to HomeWidgetPlugin.update(), which stores them in SharedPreferences and
- * redraws. The widget itself never reads the app's data and never touches the network. On a new day that Mizan
- * has not been opened yet it shows the full targets with nothing eaten. Tapping it opens Mizan.
- * Buttons (Dec 13): + Water, Log food and Start workout open Mizan with EXTRA_ACTION; HomeWidgetPlugin hands the
- * action to the web app (takeAction / event "action"). The row hides itself when the widget is one cell high.
+ * Home screen widgets (modules/home-widget), design A "Glass ring" (Aziz's pick, Dec 13 2026):
+ *   HomeWidget     nutrition 4x2: calorie ring, protein / carbs / fat / water bars, round Water / Food / Workout buttons
+ *                  (under ~130 dp high: ring + four bars; two cells wide: the compact layout)
+ *   CompactWidget  2x2: calories left ring and protein
+ *   WaterWidget    2x2: water ring and +250 ml
+ *   WorkoutWidget  4x2: today's session, last workout, last 7 days, Start
+ * The web app hands the day's numbers to HomeWidgetPlugin.update(), which stores them in SharedPreferences and redraws
+ * every Mizan widget. The widgets never read the app's data and never touch the network (no battery cost between
+ * updates). Rings and bars are ProgressBars with drawables, so light/dark follow the phone (values-night colours).
+ * A new day that Mizan has not been opened yet shows the stored targets with nothing eaten; an inexact alarm just
+ * after midnight redraws them (plus the launcher's own 30 min refresh).
+ * Buttons open Mizan with EXTRA_ACTION; HomeWidgetPlugin hands the action to the web app (takeAction / event
+ * "action"). Quick Settings tiles send the same extra.
  * Source of truth for the copy in android/app/src/main/java (checked by modules/home-widget/home-widget.test.js).
  */
-class HomeWidget : AppWidgetProvider() {
+open class HomeWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        ids.forEach { manager.updateAppWidget(it, views(context, tall(manager, it))) }
+        ids.forEach { manager.updateAppWidget(it, draw(context, manager, it)) }
+        scheduleMidnight(context)
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
-        manager.updateAppWidget(id, views(context, tall(manager, id)))
+        manager.updateAppWidget(id, draw(context, manager, id))
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_TICK) { refresh(context); scheduleMidnight(context); return }
+        super.onReceive(context, intent)
+    }
+
+    /** Which layout this widget gets; subclasses draw their own. */
+    open fun draw(ctx: Context, manager: AppWidgetManager, id: Int): RemoteViews {
+        val (w, h) = size(manager, id)
+        return nutritionFor(ctx, w, h)
     }
 
     companion object {
         const val PREFS = "home_widget"
         const val EXTRA_ACTION = "mizan_widget_action"
-        private val BUTTONS = listOf(
-            Triple(R.id.widget_btn_water, "add-water", 7302),
-            Triple(R.id.widget_btn_food, "log-food", 7303),
-            Triple(R.id.widget_btn_workout, "start-workout", 7304))
+        const val ACTION_TICK = "com.azizfitness.app.WIDGET_TICK"
+        private val PROVIDERS = listOf(HomeWidget::class.java, CompactWidget::class.java, WaterWidget::class.java, WorkoutWidget::class.java)
 
-        /** Buttons need about two cells of height; a one-cell widget keeps the numbers only. */
-        fun tall(manager: AppWidgetManager, id: Int): Boolean =
-            try { manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) >= 100 } catch (e: Exception) { false }
+        /** Portrait size in dp (width = min width, height = max height); 0 when the launcher has not said. */
+        fun size(manager: AppWidgetManager, id: Int): Pair<Int, Int> = try {
+            val o = manager.getAppWidgetOptions(id)
+            Pair(o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0), o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0))
+        } catch (e: Exception) { Pair(0, 0) }
 
         /** The action a widget button asked for, kept until the web app takes it (once, within 2 minutes). */
         fun markAction(ctx: Context, intent: Intent?) {
@@ -64,55 +89,185 @@ class HomeWidget : AppWidgetProvider() {
         private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         private fun n(v: Int): String = NumberFormat.getIntegerInstance(Locale.US).format(v)
         private fun litres(ml: Int): String = String.format(Locale.US, "%.1f", ml / 1000.0)
+        private fun permille(v: Int, goal: Int): Int = if (goal <= 0) 0 else (v.toLong() * 1000 / goal).toInt().coerceIn(0, 1000)
 
         fun store(ctx: Context, json: String) {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("data", json).apply()
         }
 
-        fun count(ctx: Context): Int =
-            AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, HomeWidget::class.java)).size
-
-        fun refresh(ctx: Context) {
-            val manager = AppWidgetManager.getInstance(ctx)
-            val ids = manager.getAppWidgetIds(ComponentName(ctx, HomeWidget::class.java))
-            ids.forEach { manager.updateAppWidget(it, views(ctx, tall(manager, it))) }
+        /** Mizan widgets of every kind on the home screen. */
+        fun count(ctx: Context): Int {
+            val m = AppWidgetManager.getInstance(ctx)
+            return PROVIDERS.sumOf { m.getAppWidgetIds(ComponentName(ctx, it)).size }
         }
 
-        fun views(ctx: Context, tall: Boolean = false): RemoteViews {
-            val v = RemoteViews(ctx.packageName, R.layout.widget_today)
-            val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("data", null)
-            val o = try { JSONObject(raw ?: "{}") } catch (e: Exception) { JSONObject() }
-            val target = o.optInt("kcalTarget", 0)
-            if (target <= 0) {
-                v.setTextViewText(R.id.widget_kcal, "Mizan")
-                v.setTextViewText(R.id.widget_kcal_label, "Open Mizan once to fill this in")
-                v.setProgressBar(R.id.widget_bar, 100, 0, false)
-                v.setTextViewText(R.id.widget_protein, "")
-                v.setTextViewText(R.id.widget_water, "")
-            } else {
-                val fresh = o.optString("date") == today()
-                val eaten = if (fresh) o.optInt("kcalEaten", 0) else 0
-                val protein = if (fresh) o.optInt("protein", 0) else 0
-                val water = if (fresh) o.optInt("waterMl", 0) else 0
-                val left = target - eaten
-                v.setTextViewText(R.id.widget_kcal, n(Math.abs(left)))
-                v.setTextViewText(R.id.widget_kcal_label, if (left >= 0) "kcal left of ${n(target)}" else "kcal over ${n(target)}")
-                v.setProgressBar(R.id.widget_bar, target, eaten.coerceIn(0, target), false)
-                val pGoal = o.optInt("proteinGoal", 0)
-                v.setTextViewText(R.id.widget_protein, if (pGoal > 0) "Protein $protein / $pGoal g" else "Protein $protein g")
-                val wGoal = o.optInt("waterGoalMl", 0)
-                v.setTextViewText(R.id.widget_water, if (wGoal > 0) "Water ${litres(water)} / ${litres(wGoal)} L" else "Water ${litres(water)} L")
+        fun refresh(ctx: Context) {
+            val m = AppWidgetManager.getInstance(ctx)
+            PROVIDERS.forEach { cls ->
+                val ids = m.getAppWidgetIds(ComponentName(ctx, cls))
+                if (ids.isNotEmpty()) { val p = cls.getDeclaredConstructor().newInstance(); ids.forEach { m.updateAppWidget(it, p.draw(ctx, m, it)) } }
             }
-            val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            v.setOnClickPendingIntent(R.id.widget_root,
-                PendingIntent.getActivity(ctx, 7301, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            v.setViewVisibility(R.id.widget_buttons, if (tall && target > 0) View.VISIBLE else View.GONE)
-            BUTTONS.forEach { (viewId, action, code) ->
-                val i = Intent(ctx, MainActivity::class.java).setAction("com.azizfitness.app.WIDGET_" + action)
-                    .putExtra(EXTRA_ACTION, action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                v.setOnClickPendingIntent(viewId, PendingIntent.getActivity(ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        }
+
+        /** Redraw just after midnight so a new day starts at zero even before Mizan is opened (inexact: no permission). */
+        fun scheduleMidnight(ctx: Context) {
+            try {
+                val c = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 1); set(Calendar.SECOND, 0) }
+                val i = Intent(ctx, HomeWidget::class.java).setAction(ACTION_TICK)
+                val pi = PendingIntent.getBroadcast(ctx, 7310, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                (ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager).set(AlarmManager.RTC, c.timeInMillis, pi)
+            } catch (e: Exception) { }
+        }
+
+        /** Stored numbers; values for today only when they were sent today. */
+        class Day(ctx: Context) {
+            val o: JSONObject = try { JSONObject(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("data", null) ?: "{}") } catch (e: Exception) { JSONObject() }
+            val fresh = o.optString("date") == today()
+            val kcalTarget = o.optInt("kcalTarget", 0)
+            fun eaten(k: String) = if (fresh) o.optInt(k, 0) else 0
+            fun goal(k: String) = o.optInt(k, 0)
+            val ready: Boolean get() = kcalTarget > 0
+        }
+
+        private fun intent(ctx: Context, action: String?, code: Int): PendingIntent {
+            val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (action != null) i.setAction("com.azizfitness.app.WIDGET_" + action).putExtra(EXTRA_ACTION, action)
+            return PendingIntent.getActivity(ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
+
+        private fun kcal(v: RemoteViews, d: Day, label: Boolean) {
+            val eaten = d.eaten("kcalEaten"); val left = d.kcalTarget - eaten
+            v.setTextViewText(R.id.w_kcal, if (d.ready) n(Math.abs(left)) else "Mizan")
+            if (label) v.setTextViewText(R.id.w_kcal_label, if (!d.ready) "open once" else if (left >= 0) "kcal left" else "kcal over")
+            v.setProgressBar(R.id.w_ring, 1000, permille(eaten, d.kcalTarget), false)
+        }
+
+        private fun macro(v: RemoteViews, d: Day, k: String, valId: Int, barId: Int) {
+            val e = d.eaten(k); val g = d.goal(k + "Goal")
+            v.setTextViewText(valId, if (g > 0) "$e / $g g" else "$e g")
+            v.setProgressBar(barId, 1000, permille(e, g), false)
+        }
+
+        private fun water(v: RemoteViews, d: Day, valId: Int, barId: Int) {
+            val e = d.eaten("waterMl"); val g = d.goal("waterGoalMl")
+            v.setTextViewText(valId, if (g > 0) "${litres(e)} / ${litres(g)} L" else "${litres(e)} L")
+            v.setProgressBar(barId, 1000, permille(e, g), false)
+        }
+
+        /** Nutrition widget for a size in dp (0 = unknown): two cells wide gets the compact ring, one cell high the short row. */
+        fun nutritionFor(ctx: Context, w: Int, h: Int): RemoteViews = when {
+            w in 1..219 -> compact(ctx)
+            h in 1..129 -> nutrition(ctx, R.layout.widget_today_short, false)
+            else -> nutrition(ctx, R.layout.widget_today, h == 0 || h >= 150, w == 0 || w >= 300)
+        }
+
+        /** buttons: the round Water / Food / Workout column, left out below about 3.5 cells wide so the numbers fit. */
+        fun nutrition(ctx: Context, layout: Int, header: Boolean, buttons: Boolean = true): RemoteViews {
+            val v = RemoteViews(ctx.packageName, layout); val d = Day(ctx)
+            kcal(v, d, layout == R.layout.widget_today)
+            macro(v, d, "protein", R.id.w_p_val, R.id.w_p_bar)
+            macro(v, d, "carbs", R.id.w_c_val, R.id.w_c_bar)
+            macro(v, d, "fat", R.id.w_f_val, R.id.w_f_bar)
+            water(v, d, R.id.w_w_val, R.id.w_w_bar)
+            v.setOnClickPendingIntent(R.id.widget_root, intent(ctx, null, 7301))
+            if (layout == R.layout.widget_today) {
+                v.setViewVisibility(R.id.w_header, if (header) View.VISIBLE else View.GONE)
+                val day = SimpleDateFormat("EEE d", Locale.US).format(Date())
+                val label = if (d.fresh) d.o.optString("dayLabel", "") else ""
+                v.setTextViewText(R.id.w_day, if (label.isNotEmpty()) "$day · $label" else day)
+                v.setViewVisibility(R.id.widget_buttons, if (d.ready && buttons) View.VISIBLE else View.GONE)
+                v.setOnClickPendingIntent(R.id.widget_btn_water, intent(ctx, "add-water", 7302))
+                v.setOnClickPendingIntent(R.id.widget_btn_food, intent(ctx, "log-food", 7303))
+                v.setOnClickPendingIntent(R.id.widget_btn_workout, intent(ctx, "start-workout", 7304))
             }
             return v
         }
+
+        fun compact(ctx: Context): RemoteViews {
+            val v = RemoteViews(ctx.packageName, R.layout.widget_compact); val d = Day(ctx)
+            kcal(v, d, true)
+            macro(v, d, "protein", R.id.w_p_val, R.id.w_p_bar)
+            v.setOnClickPendingIntent(R.id.widget_root, intent(ctx, "log-food", 7305))
+            return v
+        }
+
+        fun waterViews(ctx: Context, h: Int): RemoteViews {
+            val v = RemoteViews(ctx.packageName, R.layout.widget_water); val d = Day(ctx)
+            val e = d.eaten("waterMl"); val g = d.goal("waterGoalMl")
+            v.setTextViewText(R.id.w_water_big, "${litres(e)} L")
+            v.setTextViewText(R.id.w_water_goal, if (g > 0) "of ${litres(g)} L" else "today")
+            v.setProgressBar(R.id.w_ring, 1000, permille(e, g), false)
+            v.setViewVisibility(R.id.widget_btn_water, if (h in 1..129) View.GONE else View.VISIBLE)
+            v.setOnClickPendingIntent(R.id.widget_root, intent(ctx, null, 7306))
+            v.setOnClickPendingIntent(R.id.widget_btn_water, intent(ctx, "add-water", 7307))
+            return v
+        }
+
+        private val DOTS = intArrayOf(R.id.w_d0, R.id.w_d1, R.id.w_d2, R.id.w_d3, R.id.w_d4, R.id.w_d5, R.id.w_d6)
+        private val LETTERS = intArrayOf(R.id.w_l0, R.id.w_l1, R.id.w_l2, R.id.w_l3, R.id.w_l4, R.id.w_l5, R.id.w_l6)
+
+        /** "Lower B · Sat · 42 min · 18 sets", with the name in bold. */
+        private fun lastLine(o: JSONObject): CharSequence {
+            val name = o.optString("lastName", ""); val date = o.optString("lastDate", "")
+            if (name.isEmpty() || date.isEmpty()) return "No workouts logged yet"
+            val when_ = try {
+                val then = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!
+                val days = ((SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(today())!!.time - then.time) / 86_400_000L).toInt()
+                when { days == 0 -> "Today"; days == 1 -> "Yesterday"; days in 2..6 -> SimpleDateFormat("EEE", Locale.US).format(then); else -> SimpleDateFormat("d MMM", Locale.US).format(then) }
+            } catch (e: Exception) { date }
+            val parts = mutableListOf(when_)
+            o.optInt("lastMin", 0).let { if (it > 0) parts.add("$it min") }
+            o.optInt("lastSets", 0).let { if (it > 0) parts.add("$it sets") }
+            val s = SpannableStringBuilder("Last: ")
+            val start = s.length; s.append(name); s.setSpan(StyleSpan(Typeface.BOLD), start, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            s.append(" · ").append(parts.joinToString(" · "))
+            return s
+        }
+
+        fun workout(ctx: Context, h: Int): RemoteViews {
+            val v = RemoteViews(ctx.packageName, R.layout.widget_workout); val d = Day(ctx); val o = d.o
+            val training = d.fresh && o.optBoolean("training", false)
+            val done = d.fresh && o.optBoolean("wkDoneToday", false)
+            when {
+                !d.fresh -> { v.setTextViewText(R.id.w_wk_name, "Today"); v.setTextViewText(R.id.w_wk_sub, "Open Mizan for today's plan") }
+                training -> {
+                    v.setTextViewText(R.id.w_wk_name, o.optString("wkToday", "Workout"))
+                    val ex = o.optInt("wkExercises", 0)
+                    v.setTextViewText(R.id.w_wk_sub, if (done) "Done today" else if (ex > 0) "$ex exercises" else "Planned today")
+                }
+                else -> { v.setTextViewText(R.id.w_wk_name, o.optString("dayLabel", "Rest day").ifEmpty { "Rest day" }); v.setTextViewText(R.id.w_wk_sub, if (done) "Trained anyway, nice" else "No workout planned") }
+            }
+            v.setTextViewText(R.id.w_wk_cap, if (training || !d.fresh) "Today's workout" else "Today")
+            v.setTextViewText(R.id.w_wk_btn, if (done) "Open" else "Start")
+            v.setTextViewText(R.id.w_wk_last, lastLine(o))
+            val week = o.optString("week", "0000000").let { if (it.length == 7) it else "0000000" }
+            val c = Calendar.getInstance()
+            for (i in 0..6) {
+                val day = (c.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, i - 6) }
+                v.setTextViewText(LETTERS[i], SimpleDateFormat("EEEEE", Locale.US).format(day.time))
+                v.setImageViewResource(DOTS[i], when (week[i]) { '1' -> R.drawable.widget_dot_done; '2' -> R.drawable.widget_dot_today; else -> R.drawable.widget_dot_none })
+            }
+            val n7 = week.count { it == '1' }
+            v.setTextViewText(R.id.w_wk_count, "$n7 in 7 days")
+            v.setViewVisibility(R.id.w_week, if (d.fresh && h !in 1..139) View.VISIBLE else View.GONE)
+            v.setOnClickPendingIntent(R.id.widget_root, intent(ctx, "start-workout", 7308))
+            v.setOnClickPendingIntent(R.id.widget_btn_workout, intent(ctx, "start-workout", 7309))
+            return v
+        }
     }
+}
+
+/** 2x2: calories left ring and protein. */
+class CompactWidget : HomeWidget() {
+    override fun draw(ctx: Context, manager: AppWidgetManager, id: Int): RemoteViews = HomeWidget.compact(ctx)
+}
+
+/** 2x2: water ring (manual entries plus the WaterH bottle, as Mizan counts them) and +250 ml. */
+class WaterWidget : HomeWidget() {
+    override fun draw(ctx: Context, manager: AppWidgetManager, id: Int): RemoteViews = HomeWidget.waterViews(ctx, HomeWidget.size(manager, id).second)
+}
+
+/** 4x2: today's session, last workout and the last 7 days. */
+class WorkoutWidget : HomeWidget() {
+    override fun draw(ctx: Context, manager: AppWidgetManager, id: Int): RemoteViews = HomeWidget.workout(ctx, HomeWidget.size(manager, id).second)
 }

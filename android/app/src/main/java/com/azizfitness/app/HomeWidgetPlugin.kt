@@ -10,7 +10,7 @@ import com.getcapacitor.annotation.CapacitorPlugin
 
 /**
  * Bridge for modules/home-widget (drawing in HomeWidget.kt).
- *   update({date, kcalEaten, kcalTarget, protein, proteinGoal, waterMl, waterGoalMl}) -> {count}   count = widgets on the home screen
+ *   update({date, kcal*, protein*, carbs*, fat*, water*, dayLabel, training, wk*, last*, week}) -> {count}   count = Mizan widgets on the home screen
  *   status() -> {count, canPin}
  *   requestPin() -> {asked}        Android's own "Add to home screen" sheet for this widget
  *   takeAction() -> {action}       a widget button that opened Mizan: "add-water" | "log-food" | "start-workout" (once)

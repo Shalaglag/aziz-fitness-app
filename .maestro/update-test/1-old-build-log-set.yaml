@@ -37,9 +37,15 @@ name: Old build logs a set
           text: "Bench Press \\(Barbell\\).*"
           index: 0
 - tapOn: "Add \\(1\\)"
+# Builds since Dec 13 open a live workout with a warm-up block (3D demo cards) above the first exercise; on the slow CI
+# emulator the page was still shifting when the weight was typed and the first digit was lost ("1.5 kg"). Let it settle.
+- waitForAnimationToEnd:
+    timeout: 8000
 - tapOn:
     text: "w"
     index: 0
+- waitForAnimationToEnd:
+    timeout: 3000
 - inputText: "61.5"
 - tapOn:
     text: "r"
