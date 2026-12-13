@@ -89,6 +89,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 16 Live Updates (Samsung Now Bar): rest timer look "nowbar" and the run recording notification. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <!-- Android 13+: the rest bell is a timer the user starts, so it rings on time (granted at install; not a Play Store app) -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />

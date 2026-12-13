@@ -39,7 +39,7 @@ import org.json.JSONObject
  * The notification id (7002) differs from the "Rest is over" one AndroidShell schedules via LocalNotifications
  * (7001), so the end sound shows as its own dismissable notification and the workout one stays.
  * The buttons broadcast back to this plugin, which tells the web app ("skip", "adjust" {seconds}, "complete", "rest").
- * `look` (the logger's restNotify setting) picks the rest layout: big (default, time large on the right), clock
+ * `look` (the logger's restNotify setting) picks the rest layout ("nowbar" = plain + Android 16 Live Update): big (default, time large on the right), clock
  * (time only), bar (time over a loading bar refreshed once a second while the process lives), plain (standard
  * notification, countdown in the header), endsAt (plain plus the clock time the rest ends).
  *
@@ -293,7 +293,10 @@ class RestTimerPlugin : Plugin() {
              .addAction(0, "Rest", broadcast(ACTION_REST, 5))
         }
 
-        val look = if (resting) s.look else (if (s.look == "plain" || s.look == "endsAt") "plain" else "big")
+        // "nowbar": a plain notification promoted to an Android 16 Live Update (Samsung Now Bar, status-bar chip).
+        val nowBar = s.look == "nowbar"
+        if (nowBar) LiveUpdate.promote(b)
+        val look = if (nowBar) "plain" else if (resting) s.look else (if (s.look == "plain" || s.look == "endsAt") "plain" else "big")
         when (look) {
             "plain" -> { }
             "endsAt" -> {

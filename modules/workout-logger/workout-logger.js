@@ -15,7 +15,7 @@
  *   spoken sets into the current workout (exported as WorkoutLogger.applyVoice for tests).
  * targets: optional AppTargets.resolve(...) object; the body-weight goal reads targets.goalKg.
  * Rest timer look (settings.restStyle: bar | half | ring | fill | plates | blocks; ring and fill take the whole
- * screen like Strong), notification countdown look (settings.restNotify: big | clock | bar | plain | endsAt, sent as
+ * screen like Strong), notification countdown look (settings.restNotify: big | clock | bar | plain | endsAt | nowbar, sent as
  * `look` on lb:rest for the Android shell) *   screen like Strong) and end sound (settings.restSound: a GymSounds.REST_SOUNDS id) are picked in Settings. A ticked set plays
  *   settings.setSound (a GymSounds.SET_SOUNDS id, default 'check' = Aziz's recording, or 'off').
  * Live workouts open in Gym mode (one set at a time, big steppers, RIR, rest countdown with "up next");
@@ -2595,8 +2595,8 @@ Power Clean (Barbell)|Other|Barbell|`;
   const restSounds = () => (GS() && GS().REST_SOUNDS ? GS().REST_SOUNDS.map(r => [r.id, r.label]).concat(GS().customInfo && GS().customInfo() ? [['custom', 'Your sound: ' + GS().customInfo().name]] : []) : [['restDone', 'Bell (Strong-style)']]);
   const restStyle = () => (REST_STYLES.some(r => r[0] === S.settings.restStyle) ? S.settings.restStyle : 'bar');
   // Looks of the Android notification countdown (modules/android-shell RestTimerPlugin). Picked in Settings → Workout.
-  const REST_NOTIFY = [['big', 'Big clock'], ['clock', 'Clock only'], ['bar', 'Loading bar'], ['plain', 'Plain'], ['endsAt', 'Ends at']];
-  const REST_NOTIFY_HELP = { big: 'Rest timer on the left, the time counting down big on the right.', clock: 'Just the time, large and centred.', bar: 'A loading bar that empties under the time.', plain: 'A normal Android notification; the countdown sits in its corner.', endsAt: 'Shows the clock time your rest ends, with the countdown in the corner.' };
+  const REST_NOTIFY = [['big', 'Big clock'], ['clock', 'Clock only'], ['bar', 'Loading bar'], ['plain', 'Plain'], ['endsAt', 'Ends at'], ['nowbar', 'Now Bar']];
+  const REST_NOTIFY_HELP = { big: 'Rest timer on the left, the time counting down big on the right.', clock: 'Just the time, large and centred.', bar: 'A loading bar that empties under the time.', plain: 'A normal Android notification; the countdown sits in its corner.', endsAt: 'Shows the clock time your rest ends, with the countdown in the corner.', nowbar: 'Samsung Now Bar on the lock screen and a chip in the status bar (Android 16 / One UI 8). Older phones show the Plain look.' };
   const restNotify = () => (REST_NOTIFY.some(r => r[0] === S.settings.restNotify) ? S.settings.restNotify : 'big');
   // Persistent workout notification on Android (modules/android-shell RestTimerPlugin): what the shade shows between
   // rests. `focusEx` (set by its "Next exercise" button) overrides the resume point until that exercise is done.

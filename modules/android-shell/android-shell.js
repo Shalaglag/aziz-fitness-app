@@ -147,7 +147,7 @@ const AndroidShell = (function () {
   // during a rest its chronometer counts down to d.end on its own with −15 s / +15 s / Skip. The plugin flips
   // back to the workout view when the rest ends. A rest with no workout (Quick log) is a countdown that clears
   // itself. Buttons come back as "skip" / "adjust" {seconds} / "next" / "rest" and are fired on window.
-  const LOOKS = ["big", "clock", "bar", "plain", "endsAt"]; // RestTimerPlugin looks; the logger's restNotify setting
+  const LOOKS = ["big", "clock", "bar", "plain", "endsAt", "nowbar"]; // RestTimerPlugin looks; the logger's restNotify setting
   const live = { workout: null, rest: null };
   function liveShow() {
     const rt = plugin("RestTimer"); if (!rt || !rt.show) return Promise.resolve(false);

@@ -13,10 +13,23 @@ import com.getcapacitor.annotation.CapacitorPlugin
  *   update({date, kcalEaten, kcalTarget, protein, proteinGoal, waterMl, waterGoalMl}) -> {count}   count = widgets on the home screen
  *   status() -> {count, canPin}
  *   requestPin() -> {asked}        Android's own "Add to home screen" sheet for this widget
+ *   takeAction() -> {action}       a widget button that opened Mizan: "add-water" | "log-food" | "start-workout" (once)
+ *   event "action"                 a widget button was tapped while Mizan was already running
  * Source of truth for the copy in android/app/src/main/java (checked by modules/home-widget/home-widget.test.js).
  */
 @CapacitorPlugin(name = "HomeWidget")
 class HomeWidgetPlugin : Plugin() {
+
+    override fun load() { HomeWidget.markAction(context, activity?.intent) }   // a widget button started Mizan
+
+    override fun handleOnNewIntent(intent: android.content.Intent) {
+        super.handleOnNewIntent(intent)
+        HomeWidget.markAction(context, intent)
+        notifyListeners("action", JSObject())
+    }
+
+    @PluginMethod
+    fun takeAction(call: PluginCall) { call.resolve(JSObject().put("action", HomeWidget.takeAction(context))) }
 
     @PluginMethod
     fun update(call: PluginCall) {
