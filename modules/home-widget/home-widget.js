@@ -7,7 +7,9 @@
  * html(), init(ctx), handle(el), _setPlugin(fake).
  * input: {date, kcalEaten, kcalTarget, protein, proteinGoal, carbs, carbsGoal, fat, fatGoal, waterMl, waterGoalMl,
  *   dayLabel, training, wkToday, wkExercises, wkDoneToday, lastName, lastDate, lastMin, lastSets, week}.
- * ctx: {toast, render, onAction(action), ready()}.
+ * ctx: {toast, render, onAction(action), onWater(entries), ready()}.
+ * Widget water (Dec 13): the widget's + water adds 250 ml natively; takeWater() hands those entries ({date, ml, at})
+ * to ctx.onWater once, at start, on resume and on the plugin's "water" event.
  * Widget buttons (Dec 13): "+ Water", "Log food", "Workout" open Mizan; takeAction() returns "add-water" | "log-food" |
  * "start-workout" once and ctx.onAction runs it (after ctx.ready(), so a cold start waits for the data).
  */
@@ -77,6 +79,20 @@ const HomeWidgetBridge = (() => {
     return a;
   }
 
+  /** Pure: widget water entries made safe (a real date, 1..2000 ml each). */
+  function waterEntries(list) {
+    return (Array.isArray(list) ? list : []).filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.date || "") && +e.ml > 0)
+      .map(e => ({ date: e.date, ml: Math.min(2000, Math.round(+e.ml)), at: +e.at || 0 }));
+  }
+  let waterBusy = false;
+  async function takeWater() {
+    const p = plugin(); if (!p || !p.takeWater || !ctx || !ctx.onWater || waterBusy) return [];
+    if (ctx.ready && !ctx.ready()) { setTimeout(takeWater, 500); return []; }
+    waterBusy = true;
+    try { const r = await p.takeWater(); const list = waterEntries(r && r.entries); if (list.length) ctx.onWater(list); return list; }
+    catch (e) { return []; } finally { waterBusy = false; }
+  }
+
   async function handle(el) {
     const p = plugin(); if (!p || el.dataset.hw !== "pin") return;
     try { const r = await p.requestPin(); if (!(r && r.asked) && ctx && ctx.toast) ctx.toast("Hold an empty spot on the home screen, tap Widgets, then Mizan."); } catch (e) { ctx && ctx.toast && ctx.toast("Hold an empty spot on the home screen, tap Widgets, then Mizan."); }
@@ -87,13 +103,13 @@ const HomeWidgetBridge = (() => {
     if (typeof document === "undefined" || !plugin()) return;
     document.addEventListener("click", e => { const el = e.target.closest && e.target.closest("[data-hw]"); if (el) handle(el); });
     const check = () => refreshStatus().then(() => { if (ctx && ctx.onStatus) ctx.onStatus(); });
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { check(); takeWater(); } });
     check();
     const p = plugin();
-    if (p.addListener) { try { p.addListener("action", () => runAction()); } catch (e) {} }
-    runAction();
+    if (p.addListener) { try { p.addListener("action", () => runAction()); p.addListener("water", () => takeWater()); } catch (e) {} }
+    runAction(); takeWater();
   }
 
-  return { ACTIONS, numbers, workoutInfo, push, html, handle, init, refreshStatus, takeAction, runAction, _setPlugin: f => { fake = f; last = ""; count = null; canPin = null; } };
+  return { ACTIONS, numbers, workoutInfo, waterEntries, takeWater, push, html, handle, init, refreshStatus, takeAction, runAction, _setPlugin: f => { fake = f; last = ""; count = null; canPin = null; } };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = HomeWidgetBridge;

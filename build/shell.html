@@ -2614,7 +2614,10 @@ function hwAction(a){
   view.date=TODAY; view.tab=sc.tab; render(); window.scrollTo(0,0);
   requestAnimationFrame(()=>{ const el=sc.focus && document.querySelector(sc.focus); if(el){ el.scrollIntoView({block:"center"}); el.focus(); } });
 }
-if(window.HomeWidgetBridge){ try{ HomeWidgetBridge.init({ toast, onStatus:()=>{ if(view.tab==="settings") render(); }, onAction:hwAction, ready:()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("days")) }); }catch(e){ console.warn("HomeWidget", e); } }
+// Water added on the home screen widget (saved there without opening Mizan): add it to each entry's own day.
+function hwWater(list){ const days={}; list.forEach(e=>{ days[e.date]=(days[e.date]||0)+e.ml; });
+  Object.entries(days).forEach(([d,ml])=>{ const day=getDay(d); day.water=(day.water||0)+ml; saveDay(day); }); render(); }
+if(window.HomeWidgetBridge){ try{ HomeWidgetBridge.init({ toast, onStatus:()=>{ if(view.tab==="settings") render(); }, onAction:hwAction, onWater:hwWater, ready:()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("days")) }); }catch(e){ console.warn("HomeWidget", e); } }
 /* Nudges (modules/daily-nudges): meal / workout / low-stock reminders only when something is missing. */
 function dnWorkedOut(d){ const w=S.docs.workouts[d]; if(w && w.sets && Object.values(w.sets).some(a=>Array.isArray(a)&&a.length)) return true;
   if(Object.values(S.docs.lb_workouts||{}).some(x=>x && x.start>0 && iso(new Date(x.start))===d)) return true;

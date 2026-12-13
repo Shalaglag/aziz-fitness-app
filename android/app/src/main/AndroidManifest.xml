@@ -57,6 +57,8 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today_info" />
         </receiver>
+        <!-- Widget water buttons add 250 ml without opening Mizan; not exported, only the widget's own taps reach it. -->
+        <receiver android:name=".WaterTapReceiver" android:exported="false" />
         <receiver android:name=".CompactWidget" android:exported="true" android:label="Mizan compact">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
