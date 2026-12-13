@@ -166,3 +166,37 @@ test('list pictures: 3D body still for every exercise, else null', () => {
   assert.strictEqual(an.thumb('push-up'), 'clips/thumbs3d/push-up.webp', 'no clip, 3D still');
   assert.strictEqual(an.thumb('my-custom-lift'), null, 'unknown exercise: letter circle');
 });
+
+// ---- Viewer controls (Dec 13 2026): views, speeds, mirror, rest-timer card, fix list ----
+test('card offers 3D / Front / Side / Top views and the speed button steps through 1×, ½×, ¼×, 1.5×', () => {
+  const an = A.create(), h = an.cardHtml('bench-press-barbell');
+  for (const v of ['3d', 'front', 'side', 'top']) assert.ok(h.includes('data-ea-view="' + v + '"'), v);
+  assert.ok(h.includes('>1×<'));
+  assert.ok(A.views.top(A.defs['bench-press-barbell']) != null);
+});
+
+test('mirror is offered only for one-side exercises', () => {
+  const an = A.create();
+  assert.ok(an.mirrorable('lat-pulldown-single-arm-cable'));
+  assert.ok(!an.mirrorable('bench-press-barbell'));
+  const bulg = A.ids().find(id => /bulgarian/i.test(A.defs[id].name)); if (bulg) assert.ok(an.mirrorable(bulg), bulg);
+});
+
+test('the rest-timer card is picture-only with a full-screen button', () => {
+  const an = A.create(), h = an.cardHtml('squat-barbell', 'ea-mini');
+  assert.ok(h.includes('ea-mini') && h.includes('<canvas') && h.includes('data-ea-full'));
+  assert.ok(!h.includes('data-ea-view') && !h.includes('data-ea-play'), 'no controls in the small card');
+});
+
+test('flagged demos are kept on the phone and copied out as plain lines with the exercise id', () => {
+  const mem = {}; global.localStorage = { getItem: k => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } };
+  try {
+    const an = A.create(), f = an.flags;
+    f.clear(); assert.strictEqual(f.list().length, 0);
+    f.add({ id: 'bench-press-barbell', name: 'Bench Press (Barbell)', t: 0.42, view: 'side', reasons: ['hands'], note: 'thumb through bar', at: '2026-12-13T10:00:00Z' });
+    assert.strictEqual(f.list().length, 1);
+    const txt = f.text();
+    assert.ok(txt.includes('[bench-press-barbell]') && txt.includes('42%') && txt.includes('Side view') && txt.includes('Hands or grip') && txt.includes('thumb through bar'), txt);
+    f.remove(0); assert.strictEqual(f.list().length, 0);
+  } finally { delete global.localStorage; }
+});

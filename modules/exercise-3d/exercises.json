@@ -408,1278 +408,174 @@
   "recipes_md5": "038223b2",
   "held": [
    "chest-supported-row-machine"
-  ],
-  "mistakes_md5": "5570c1a5"
+  ], "mistakes_md5": "5570c1a5"},
+ "best": {
+  "back-extension": "front",
+  "bicep-curl-barbell": "front",
+  "bicep-curl-dumbbell": "front",
+  "drag-curl-barbell": "side",
+  "front-raise-barbell": "front",
+  "front-raise-dumbbell": "front",
+  "front-raise-plate": "front",
+  "front-squat-smith-machine": "front",
+  "glute-bridge": "front",
+  "hip-abduction-cable": "side",
+  "hip-thrust-barbell": "side",
+  "hip-thrust-smith-machine": "side",
+  "hyperextension-weighted": "side",
+  "incline-bench-press-barbell": "side",
+  "incline-curl-dumbbell": "side",
+  "incline-hammer-curl-dumbbell": "side",
+  "lat-pulldown-machine": "side",
+  "leg-curl-plate-loaded": "side",
+  "lunge-dumbbell": "front",
+  "lying-leg-curl-machine": "side",
+  "overhead-press-dumbbell": "front",
+  "pullover-machine": "side",
+  "reverse-fly-machine": "front",
+  "reverse-lunge-dumbbell": "front",
+  "reverse-lunge-smith-machine": "front",
+  "russian-twist": "side",
+  "russian-twist-weighted": "side",
+  "shoulder-press-plate-loaded": "front",
+  "squat-machine": "front",
+  "squat-smith-machine": "front",
+  "standing-leg-curl-machine": "side",
+  "step-up-dumbbell": "front",
+  "step-up-weighted-glute-focus": "front",
+  "walking-lunge-dumbbell": "front",
+  "wide-push-up": "front",
+  "wrist-curl-dumbbell": "front"
  },
  "views": {
-  "air-bike": {
-   "front": 0.6
-  },
-  "belt-squat-machine": {
-   "front": 0.6
-  },
-  "bench-press-barbell": {
-   "side": 0.6
-  },
-  "bent-over-row-barbell": {
-   "front": 0.15,
-   "side": 0.45
-  },
-  "bent-over-row-reverse-grip-barbell": {
-   "front": 0.15,
-   "side": 0.45
-  },
-  "bicep-curl-dumbbell": {
-   "front": 0.45
-  },
-  "bicep-curl-seated-dumbbell": {
-   "side": 0.3
-  },
-  "bulgarian-split-squat-smith-machine": {
-   "side": 0.6
-  },
-  "cable-crunch": {
-   "front": 0.45
-  },
-  "calf-press-leg-press": {
-   "front": 0.6
-  },
-  "chest-supported-t-bar-row-machine": {
-   "front": 0.45
-  },
-  "close-grip-bench-press-barbell": {
-   "side": 0.6
-  },
-  "close-grip-bench-press-smith-machine": {
-   "side": 0.6
-  },
-  "concentration-curl-dumbbell": {
-   "front": 0.45
-  },
-  "copenhagen-plank": {
-   "side": 0.15
-  },
-  "deadlift-barbell": {
-   "side": 0.45
-  },
-  "decline-bench-press-barbell": {
-   "front": 0.45,
-   "side": 0.6
-  },
-  "decline-bench-press-dumbbell": {
-   "front": 0.45,
-   "side": 0.6
-  },
-  "decline-bench-press-smith-machine": {
-   "front": 0.45
-  },
-  "decline-chest-press-machine": {
-   "front": 0.45
-  },
-  "deficit-deadlift-barbell": {
-   "side": 0.45
-  },
-  "donkey-calf-raise-machine": {
-   "front": 0.6
-  },
-  "donkey-kick-cable": {
-   "front": 0.3
-  },
-  "drag-curl-barbell": {
-   "side": 0.6
-  },
-  "dragon-flag": {
-   "side": 0.45
-  },
-  "elliptical": {
-   "front": 0.3
-  },
-  "face-pull-cable": {
-   "front": 0.6
-  },
-  "floor-press-barbell": {
-   "side": 0.6
-  },
-  "front-raise-barbell": {
-   "front": 0.3,
-   "side": 0.45
-  },
-  "front-raise-dumbbell": {
-   "front": 0.45
-  },
-  "front-raise-plate": {
-   "front": 0.3
-  },
-  "front-squat-barbell": {
-   "side": 0.6
-  },
-  "front-squat-smith-machine": {
-   "side": 0.45
-  },
-  "glute-bridge-barbell": {
-   "side": 0.45
-  },
-  "glute-ham-raise": {
-   "front": 0.45
-  },
-  "hack-squat-barbell": {
-   "side": 0.45
-  },
-  "hammer-curl-cross-body-dumbbell": {
-   "front": 0.3
-  },
-  "hammer-curl-dumbbell": {
-   "front": 0.15
-  },
-  "high-row-machine": {
-   "side": 0.15
-  },
-  "hip-thrust-barbell": {
-   "front": 0.15,
-   "side": 0.45
-  },
-  "hip-thrust-dumbbell": {
-   "front": 0.3
-  },
-  "hip-thrust-machine": {
-   "front": 0.6,
-   "side": 0.45
-  },
-  "hip-thrust-smith-machine": {
-   "front": 0.45,
-   "side": 0.3
-  },
-  "hyperextension-weighted": {
-   "side": 0.6
-  },
-  "incline-bench-press-barbell": {
-   "side": 0.6
-  },
-  "incline-bench-press-dumbbell": {
-   "side": 0.45
-  },
-  "inverted-row": {
-   "side": 0.45
-  },
-  "iso-lateral-high-row-plate-loaded": {
-   "side": 0.15
-  },
-  "jm-press-barbell": {
-   "side": 0.6
-  },
-  "kettlebell-swing": {
-   "front": 0.15
-  },
-  "landmine-press": {
-   "front": 0.3
-  },
-  "landmine-shoulder-press": {
-   "front": 0.3
-  },
-  "lateral-raise-machine": {
-   "side": 0.45
-  },
-  "lateral-raise-single-arm-cable": {
-   "front": 0.6
-  },
-  "leg-curl-cable": {
-   "front": 0.6
-  },
-  "leg-curl-plate-loaded": {
-   "side": 0.45
-  },
-  "leg-press-horizontal": {
-   "front": 0.3
-  },
-  "leg-press-machine": {
-   "front": 0.6
-  },
-  "leg-press-single-leg": {
-   "front": 0.45
-  },
-  "lying-leg-curl-machine": {
-   "front": 0.6,
-   "side": 0.45
-  },
-  "lying-leg-curl-single-leg": {
-   "front": 0.6,
-   "side": 0.45
-  },
-  "oblique-crunch-machine": {
-   "front": 0.6
-  },
-  "overhead-press-smith-machine": {
-   "side": 0.45
-  },
-  "overhead-triceps-extension-single-arm-dumbbell": {
-   "front": 0.3
-  },
-  "pallof-press-cable": {
-   "front": 0.15
-  },
-  "pendlay-row-barbell": {
-   "side": 0.3
-  },
-  "power-clean-barbell": {
-   "side": 0.3
-  },
-  "rack-pull-barbell": {
-   "side": 0.45
-  },
-  "reverse-crunch": {
-   "front": 0.3
-  },
-  "reverse-curl-barbell": {
-   "side": 0.3
-  },
-  "reverse-fly-dumbbell": {
-   "side": 0.45
-  },
-  "reverse-lunge-barbell": {
-   "side": 0.6
-  },
-  "reverse-wrist-curl-barbell": {
-   "front": 0.15,
-   "side": 0.15
-  },
-  "reverse-wrist-curl-dumbbell": {
-   "front": 0.45
-  },
-  "romanian-deadlift-barbell": {
-   "side": 0.45
-  },
-  "romanian-deadlift-smith-machine": {
-   "side": 0.45
-  },
-  "rotator-cuff-external-rotation-cable": {
-   "front": 0.15
-  },
-  "row-smith-machine": {
-   "side": 0.45
-  },
-  "rowing-machine": {
-   "front": 0.3
-  },
-  "seated-abs-machine": {
-   "front": 0.6
-  },
-  "seated-calf-raise-machine": {
-   "front": 0.3
-  },
-  "seated-overhead-press-smith-machine": {
-   "side": 0.45
-  },
-  "seated-row-neutral-grip-cable": {
-   "front": 0.6
-  },
-  "seated-row-single-arm-cable": {
-   "front": 0.6,
-   "side": 0.15
-  },
-  "seated-row-wide-grip-cable": {
-   "front": 0.6
-  },
-  "shrug-barbell": {
-   "side": 0.45
-  },
-  "shrug-smith-machine": {
-   "side": 0.45
-  },
-  "ski-erg": {
-   "side": 0.3
-  },
-  "spider-curl-dumbbell": {
-   "side": 0.6
-  },
-  "split-squat-smith-machine": {
-   "side": 0.6
-  },
-  "stair-climber": {
-   "front": 0.45
-  },
-  "stair-climber-stepmill": {
-   "front": 0.45
-  },
-  "standing-lateral-raise-machine": {
-   "side": 0.6
-  },
-  "standing-row-cable": {
-   "front": 0.6
-  },
-  "step-up-barbell": {
-   "side": 0.6
-  },
-  "stiff-leg-deadlift-barbell": {
-   "side": 0.45
-  },
-  "sumo-deadlift-barbell": {
-   "side": 0.6
-  },
-  "trap-bar-deadlift": {
-   "side": 0.6
-  },
-  "treadmill-run": {
-   "front": 0.15
-  },
-  "triceps-dip-machine": {
-   "side": 0.45
-  },
-  "triceps-dip-plate-loaded-machine": {
-   "side": 0.45
-  },
-  "triceps-pushdown-straight-bar": {
-   "front": 0.3
-  },
-  "upright-row-barbell": {
-   "side": 0.6
-  },
-  "weighted-dip": {
-   "front": 0.6,
-   "side": 0.3
-  },
-  "wrist-curl-barbell": {
-   "side": 0.3
-  },
-  "wrist-curl-dumbbell": {
-   "front": 0.6
-  }
+  "air-bike": {"front":0.6},
+  "belt-squat-machine": {"front":0.6},
+  "bench-press-barbell": {"side":0.6},
+  "bent-over-row-barbell": {"front":0.15,"side":0.45},
+  "bent-over-row-reverse-grip-barbell": {"front":0.15,"side":0.45},
+  "bicep-curl-dumbbell": {"front":0.45},
+  "bicep-curl-seated-dumbbell": {"side":0.3},
+  "bulgarian-split-squat-smith-machine": {"side":0.6},
+  "cable-crunch": {"front":0.45},
+  "calf-press-leg-press": {"front":0.6},
+  "chest-supported-t-bar-row-machine": {"front":0.45},
+  "close-grip-bench-press-barbell": {"side":0.6},
+  "close-grip-bench-press-smith-machine": {"side":0.6},
+  "concentration-curl-dumbbell": {"front":0.45},
+  "copenhagen-plank": {"side":0.15},
+  "deadlift-barbell": {"side":0.45},
+  "decline-bench-press-barbell": {"front":0.45,"side":0.6},
+  "decline-bench-press-dumbbell": {"front":0.45,"side":0.6},
+  "decline-bench-press-smith-machine": {"front":0.45},
+  "decline-chest-press-machine": {"front":0.45},
+  "deficit-deadlift-barbell": {"side":0.45},
+  "donkey-calf-raise-machine": {"front":0.6},
+  "donkey-kick-cable": {"front":0.3},
+  "drag-curl-barbell": {"side":0.6},
+  "dragon-flag": {"side":0.45},
+  "elliptical": {"front":0.3},
+  "face-pull-cable": {"front":0.6},
+  "floor-press-barbell": {"side":0.6},
+  "front-raise-barbell": {"front":0.3,"side":0.45},
+  "front-raise-dumbbell": {"front":0.45},
+  "front-raise-plate": {"front":0.3},
+  "front-squat-barbell": {"side":0.6},
+  "front-squat-smith-machine": {"side":0.45},
+  "glute-bridge-barbell": {"side":0.45},
+  "glute-ham-raise": {"front":0.45},
+  "hack-squat-barbell": {"side":0.45},
+  "hammer-curl-cross-body-dumbbell": {"front":0.3},
+  "hammer-curl-dumbbell": {"front":0.15},
+  "high-row-machine": {"side":0.15},
+  "hip-thrust-barbell": {"front":0.15,"side":0.45},
+  "hip-thrust-dumbbell": {"front":0.3},
+  "hip-thrust-machine": {"front":0.6,"side":0.45},
+  "hip-thrust-smith-machine": {"front":0.45,"side":0.3},
+  "hyperextension-weighted": {"side":0.6},
+  "incline-bench-press-barbell": {"side":0.6},
+  "incline-bench-press-dumbbell": {"side":0.45},
+  "inverted-row": {"side":0.45},
+  "iso-lateral-high-row-plate-loaded": {"side":0.15},
+  "jm-press-barbell": {"side":0.6},
+  "kettlebell-swing": {"front":0.15},
+  "landmine-press": {"front":0.3},
+  "landmine-shoulder-press": {"front":0.3},
+  "lateral-raise-machine": {"side":0.45},
+  "lateral-raise-single-arm-cable": {"front":0.6},
+  "leg-curl-cable": {"front":0.6},
+  "leg-curl-plate-loaded": {"side":0.45},
+  "leg-press-horizontal": {"front":0.3},
+  "leg-press-machine": {"front":0.6},
+  "leg-press-single-leg": {"front":0.45},
+  "lying-leg-curl-machine": {"front":0.6,"side":0.45},
+  "lying-leg-curl-single-leg": {"front":0.6,"side":0.45},
+  "oblique-crunch-machine": {"front":0.6},
+  "overhead-press-smith-machine": {"side":0.45},
+  "overhead-triceps-extension-single-arm-dumbbell": {"front":0.3},
+  "pallof-press-cable": {"front":0.15},
+  "pendlay-row-barbell": {"side":0.3},
+  "power-clean-barbell": {"side":0.3},
+  "rack-pull-barbell": {"side":0.45},
+  "reverse-crunch": {"front":0.3},
+  "reverse-curl-barbell": {"side":0.3},
+  "reverse-fly-dumbbell": {"side":0.45},
+  "reverse-lunge-barbell": {"side":0.6},
+  "reverse-wrist-curl-barbell": {"front":0.15,"side":0.15},
+  "reverse-wrist-curl-dumbbell": {"front":0.45},
+  "romanian-deadlift-barbell": {"side":0.45},
+  "romanian-deadlift-smith-machine": {"side":0.45},
+  "rotator-cuff-external-rotation-cable": {"front":0.15},
+  "row-smith-machine": {"side":0.45},
+  "rowing-machine": {"front":0.3},
+  "seated-abs-machine": {"front":0.6},
+  "seated-calf-raise-machine": {"front":0.3},
+  "seated-overhead-press-smith-machine": {"side":0.45},
+  "seated-row-neutral-grip-cable": {"front":0.6},
+  "seated-row-single-arm-cable": {"front":0.6,"side":0.15},
+  "seated-row-wide-grip-cable": {"front":0.6},
+  "shrug-barbell": {"side":0.45},
+  "shrug-smith-machine": {"side":0.45},
+  "ski-erg": {"side":0.3},
+  "spider-curl-dumbbell": {"side":0.6},
+  "split-squat-smith-machine": {"side":0.6},
+  "stair-climber": {"front":0.45},
+  "stair-climber-stepmill": {"front":0.45},
+  "standing-lateral-raise-machine": {"side":0.6},
+  "standing-row-cable": {"front":0.6},
+  "step-up-barbell": {"side":0.6},
+  "stiff-leg-deadlift-barbell": {"side":0.45},
+  "sumo-deadlift-barbell": {"side":0.6},
+  "trap-bar-deadlift": {"side":0.6},
+  "treadmill-run": {"front":0.15},
+  "triceps-dip-machine": {"side":0.45},
+  "triceps-dip-plate-loaded-machine": {"side":0.45},
+  "triceps-pushdown-straight-bar": {"front":0.3},
+  "upright-row-barbell": {"side":0.6},
+  "weighted-dip": {"front":0.6,"side":0.3},
+  "wrist-curl-barbell": {"side":0.3},
+  "wrist-curl-dumbbell": {"front":0.6}
  },
  "mistakes": {
-  "bench-press-barbell": [
-   {
-    "key": "elbows-flared",
-    "label": "Elbows flared out",
-    "why": "Elbows out at 90 degrees with the bar coming down to the neck strains the front of the shoulder.",
-    "fix": "Tuck the elbows about 45 degrees and lower the bar to the lower chest.",
-    "status": "preview",
-    "show": {
-     "pose": "bottom",
-     "cam": [
-      0.1,
-      1,
-      0.25
-     ]
-    },
-    "patch": {
-     "base": {
-      "arms": {
-       "pole": [
-        1,
-        0.05,
-        -0.1
-       ]
-      }
-     },
-     "poses": {
-      "bottom": {
-       "bar": [
-        0,
-        0.745,
-        -0.28
-       ]
-      }
-     }
-    }
-   },
-   {
-    "key": "hips-up",
-    "label": "Hips lifting off the bench",
-    "why": "The hips lift as the bar goes up, arching the lower back and turning it into a decline press.",
-    "fix": "Keep the glutes on the bench and drive through the feet, not up.",
-    "status": "preview",
-    "show": {
-     "pose": "top",
-     "cam": [
-      1,
-      0.15,
-      0.2
-     ]
-    },
-    "patch": {
-     "poses": {
-      "top": {
-       "root": {
-        "p": [
-         0,
-         0.64,
-         0.24
-        ],
-        "r": [
-         -76,
-         0,
-         0
-        ]
-       },
-       "spine": [
-        -30,
-        0,
-        0
-       ]
-      }
-     }
-    }
-   }
-  ],
-  "bent-over-row-barbell": [
-   {
-    "key": "rounded-back",
-    "label": "Rounded back",
-    "why": "The upper and lower back round, so the spine takes the load and the lats work less.",
-    "fix": "Flat back, chest proud, hinge from the hips.",
-    "status": "preview",
-    "show": {
-     "pose": "row",
-     "cam": [
-      1,
-      0.25,
-      0.15
-     ]
-    },
-    "patch": {
-     "base": {
-      "spine": [
-       32,
-       0,
-       0
-      ],
-      "root": {
-       "r": [
-        58,
-        0,
-        0
-       ]
-      },
-      "neck": [
-       -15,
-       0,
-       0
-      ]
-     }
-    }
-   },
-   {
-    "key": "jerking",
-    "label": "Jerking the torso up",
-    "why": "The torso swings up to get the bar moving, so momentum does the work instead of the back.",
-    "fix": "Keep the torso still; pull with the elbows and lower slowly.",
-    "status": "preview",
-    "show": {
-     "pose": "row",
-     "cam": [
-      1,
-      0.25,
-      0.15
-     ]
-    },
-    "patch": {
-     "poses": {
-      "row": {
-       "root": {
-        "r": [
-         40,
-         0,
-         0
-        ],
-        "p": [
-         0,
-         0.84,
-         -0.2
-        ]
-       },
-       "armL": {
-        "to": [
-         0.28,
-         0.86,
-         0.17
-        ]
-       },
-       "armR": {
-        "to": [
-         -0.28,
-         0.86,
-         0.17
-        ]
-       }
-      }
-     }
-    }
-   }
-  ],
-  "bicep-curl-dumbbell": [
-   {
-    "key": "swinging",
-    "label": "Swinging the body",
-    "why": "Leaning back and swinging the elbows forward lets momentum and the shoulders lift the weight.",
-    "fix": "Pin the elbows at your sides and keep the torso still.",
-    "status": "preview",
-    "show": {
-     "pose": "top",
-     "cam": [
-      1,
-      0.2,
-      0.2
-     ]
-    },
-    "patch": {
-     "poses": {
-      "mid": {
-       "root": {
-        "r": [
-         -8,
-         0,
-         0
-        ]
-       },
-       "arms": {
-        "ua": [
-         0.22,
-         -0.8,
-         0.55
-        ]
-       }
-      },
-      "top": {
-       "root": {
-        "r": [
-         -16,
-         0,
-         0
-        ]
-       },
-       "spine": [
-        -8,
-        0,
-        0
-       ],
-       "arms": {
-        "ua": [
-         0.2,
-         -0.45,
-         0.9
-        ],
-        "fa": [
-         0.18,
-         1,
-         0.25
-        ]
-       }
-      }
-     }
-    }
-   }
-  ],
-  "deadlift-barbell": [
-   {
-    "key": "rounded-back",
-    "label": "Rounded back",
-    "why": "The back rounds as the bar leaves the floor, putting the load on the spine instead of the hips and legs.",
-    "fix": "Chest up, lats tight, and push the floor away with a flat back.",
-    "status": "preview",
-    "show": {
-     "pose": "bottom",
-     "cam": [
-      0.8,
-      0.4,
-      -0.6
-     ]
-    },
-    "patch": {
-     "poses": {
-      "bottom": {
-       "spine": [
-        52,
-        0,
-        0
-       ],
-       "root": {
-        "r": [
-         28,
-         0,
-         0
-        ],
-        "p": [
-         0,
-         0.72,
-         -0.26
-        ]
-       },
-       "neck": [
-        -4,
-        0,
-        0
-       ]
-      }
-     }
-    }
-   }
-  ],
-  "goblet-squat-dumbbell": [
-   {
-    "key": "knees-cave",
-    "label": "Knees caving in",
-    "why": "The knees fall inward, which twists the knee.",
-    "fix": "Push the knees out over the toes.",
-    "status": "preview",
-    "show": {
-     "pose": "bottom",
-     "cam": [
-      0.12,
-      0.3,
-      1
-     ]
-    },
-    "patch": {
-     "poses": {
-      "bottom": {
-       "legs": {
-        "pole": [
-         -0.35,
-         0,
-         1
-        ]
-       }
-      }
-     }
-    }
-   }
-  ],
-  "hip-thrust-barbell": [
-   {
-    "key": "short-lockout",
-    "label": "Stopping short at the top",
-    "why": "The hips stop well below the line of the shoulders and knees, so the glutes never reach their hardest, fully squeezed position.",
-    "fix": "Drive until the body is flat from shoulders to knees and squeeze the glutes for a second.",
-    "status": "preview",
-    "show": {
-     "pose": "top",
-     "cam": [
-      1,
-      0.15,
-      0.1
-     ]
-    },
-    "patch": {
-     "poses": {
-      "top": {
-       "root": {
-        "p": [
-         0,
-         0.39,
-         0.07
-        ],
-        "r": [
-         -70,
-         0,
-         0
-        ]
-       },
-       "spine": [
-        -18,
-        0,
-        0
-       ],
-       "neck": [
-        14,
-        0,
-        0
-       ]
-      }
-     }
-    }
-   }
-  ],
-  "lat-pulldown-wide-grip-cable": [
-   {
-    "key": "leaning-back",
-    "label": "Leaning far back",
-    "why": "Leaning far back and swinging turns it into a row and lets momentum pull the weight.",
-    "fix": "Lean back only slightly and pull the bar to the upper chest.",
-    "status": "preview",
-    "show": {
-     "pose": "bottom",
-     "cam": [
-      1,
-      0.2,
-      0.2
-     ]
-    },
-    "patch": {
-     "poses": {
-      "bottom": {
-       "root": {
-        "r": [
-         -32,
-         0,
-         0
-        ]
-       },
-       "spine": [
-        -8,
-        0,
-        0
-       ],
-       "bar": [
-        0,
-        0.95,
-        0.09
-       ]
-      }
-     }
-    }
-   }
-  ],
-  "lateral-raise-dumbbell": [
-   {
-    "key": "shrugging",
-    "label": "Shrugging and going too high",
-    "why": "Lifting above shoulder height while shrugging moves the work to the upper traps.",
-    "fix": "Shoulders down; raise to shoulder height, leading with the elbows.",
-    "status": "preview",
-    "show": {
-     "pose": "top",
-     "cam": [
-      0.1,
-      0.2,
-      1
-     ]
-    },
-    "patch": {
-     "poses": {
-      "top": {
-       "arms": {
-        "ua": [
-         1,
-         0.55,
-         0.2
-        ],
-        "fa": [
-         1,
-         0.6,
-         0.38
-        ]
-       },
-       "hands": {
-        "fingers": [
-         1,
-         0.55,
-         0.35
-        ]
-       },
-       "clav": [
-        26,
-        0
-       ],
-       "neck": [
-        6,
-        0,
-        0
-       ]
-      }
-     }
-    }
-   }
-  ],
-  "leg-press-machine": [
-   {
-    "key": "knees-cave",
-    "label": "Knees caving in",
-    "why": "The knees fall inward as you press, which strains the knees.",
-    "fix": "Keep the knees in line with the toes.",
-    "status": "preview",
-    "show": {
-     "pose": "in",
-     "cam": [
-      -0.2,
-      1,
-      0.3
-     ]
-    },
-    "patch": {
-     "poses": {
-      "in": {
-       "legs": {
-        "pole": [
-         -0.7,
-         1,
-         0.3
-        ]
-       }
-      }
-     }
-    }
-   }
-  ],
-  "overhead-press-barbell": [
-   {
-    "key": "leaning-back",
-    "label": "Leaning back",
-    "why": "Leaning back and over-arching the lower back turns the press into a standing incline press and loads the spine.",
-    "fix": "Squeeze the glutes and abs and keep the ribs down; move the head out of the way instead.",
-    "status": "preview",
-    "show": {
-     "pose": "top",
-     "cam": [
-      1,
-      0.2,
-      0.1
-     ]
-    },
-    "patch": {
-     "poses": {
-      "mid": {
-       "root": {
-        "r": [
-         -16,
-         0,
-         0
-        ]
-       },
-       "spine": [
-        -14,
-        0,
-        0
-       ]
-      },
-      "top": {
-       "root": {
-        "r": [
-         -14,
-         0,
-         0
-        ]
-       },
-       "spine": [
-        -14,
-        0,
-        0
-       ]
-      }
-     }
-    }
-   }
-  ],
-  "push-up": [
-   {
-    "key": "hips-sag",
-    "label": "Hips sagging",
-    "why": "The hips drop toward the floor, arching the lower back instead of holding a plank.",
-    "fix": "Squeeze glutes and abs so the body stays one straight line.",
-    "status": "preview",
-    "show": {
-     "pose": "bottom",
-     "cam": [
-      1,
-      0.2,
-      0.1
-     ]
-    },
-    "patch": {
-     "base": {
-      "spine": [
-       -24,
-       0,
-       0
-      ]
-     },
-     "poses": {
-      "top": {
-       "root": {
-        "p": [
-         0,
-         0.345,
-         0.25
-        ],
-        "r": [
-         74,
-         0,
-         0
-        ]
-       }
-      },
-      "bottom": {
-       "root": {
-        "p": [
-         0,
-         0.285,
-         0.27
-        ],
-        "r": [
-         80,
-         0,
-         0
-        ]
-       }
-      }
-     }
-    }
-   },
-   {
-    "key": "elbows-flared",
-    "label": "Elbows flared out",
-    "why": "Elbows straight out to the sides strain the shoulders.",
-    "fix": "Keep the elbows about 45 degrees from the body.",
-    "status": "preview",
-    "show": {
-     "pose": "bottom",
-     "cam": [
-      0.05,
-      0.35,
-      1
-     ]
-    },
-    "patch": {
-     "poses": {
-      "bottom": {
-       "arms": {
-        "pole": [
-         1,
-         0.5,
-         0.15
-        ]
-       }
-      }
-     }
-    }
-   }
-  ],
-  "reverse-lunge-dumbbell": [
-   {
-    "key": "knee-caves",
-    "label": "Front knee caving in",
-    "why": "The front knee falls inward, which twists the knee and loses balance.",
-    "fix": "Keep the front knee over the middle of the foot.",
-    "status": "preview",
-    "show": {
-     "pose": "lungeL",
-     "cam": [
-      0.12,
-      0.3,
-      1
-     ]
-    },
-    "patch": {
-     "poses": {
-      "lungeL": {
-       "legR": {
-        "pole": [
-         0.9,
-         0,
-         1
-        ]
-       }
-      },
-      "lungeR": {
-       "legL": {
-        "pole": [
-         -0.9,
-         0,
-         1
-        ]
-       }
-      }
-     }
-    }
-   }
-  ],
-  "romanian-deadlift-barbell": [
-   {
-    "key": "rounded-back",
-    "label": "Rounding the back",
-    "why": "Reaching for the floor by rounding the back instead of pushing the hips back.",
-    "fix": "Hips back, flat back; stop when the hamstrings are stretched.",
-    "status": "preview",
-    "show": {
-     "pose": "bottom",
-     "cam": [
-      0.8,
-      0.35,
-      -0.6
-     ]
-    },
-    "patch": {
-     "poses": {
-      "mid": {
-       "spine": [
-        24,
-        0,
-        0
-       ],
-       "root": {
-        "r": [
-         22,
-         0,
-         0
-        ]
-       }
-      },
-      "bottom": {
-       "spine": [
-        56,
-        0,
-        0
-       ],
-       "root": {
-        "r": [
-         36,
-         0,
-         0
-        ],
-        "p": [
-         0,
-         0.89,
-         -0.16
-        ]
-       },
-       "neck": [
-        0,
-        0,
-        0
-       ]
-      }
-     }
-    }
-   },
-   {
-    "key": "squatting",
-    "label": "Squatting it down",
-    "why": "The knees bend a lot and the hips drop, so it turns into a squat and the hamstrings barely stretch.",
-    "fix": "Soft knees only; move by pushing the hips back.",
-    "status": "preview",
-    "show": {
-     "pose": "bottom",
-     "cam": [
-      0.8,
-      0.35,
-      -0.6
-     ]
-    },
-    "patch": {
-     "poses": {
-      "mid": {
-       "root": {
-        "p": [
-         0,
-         0.82,
-         -0.14
-        ],
-        "r": [
-         22,
-         0,
-         0
-        ]
-       }
-      },
-      "bottom": {
-       "root": {
-        "p": [
-         0,
-         0.66,
-         -0.2
-        ],
-        "r": [
-         40,
-         0,
-         0
-        ]
-       },
-       "legs": {
-        "pole": [
-         0.15,
-         0,
-         1
-        ]
-       }
-      }
-     }
-    }
-   }
-  ],
-  "seated-row-cable": [
-   {
-    "key": "rocking",
-    "label": "Rocking the torso",
-    "why": "Reaching far forward with a round back and then rocking back uses the lower back and momentum.",
-    "fix": "Torso nearly still; start the pull by squeezing the shoulder blades.",
-    "status": "preview",
-    "show": {
-     "pose": "reach",
-     "cam": [
-      1,
-      0.3,
-      0.1
-     ]
-    },
-    "patch": {
-     "poses": {
-      "reach": {
-       "root": {
-        "r": [
-         34,
-         0,
-         0
-        ]
-       },
-       "spine": [
-        28,
-        0,
-        0
-       ],
-       "arms": {
-        "to": [
-         0.075,
-         0.6,
-         0.55
-        ]
-       }
-      },
-      "row": {
-       "root": {
-        "r": [
-         -26,
-         0,
-         0
-        ]
-       },
-       "spine": [
-        -6,
-        0,
-        0
-       ]
-      },
-      "mid": {
-       "root": {
-        "r": [
-         6,
-         0,
-         0
-        ]
-       }
-      }
-     }
-    }
-   }
-  ],
-  "squat-barbell": [
-   {
-    "key": "knees-cave",
-    "label": "Knees caving in",
-    "why": "The knees fall inward on the way up, which twists the knee and takes work off the glutes.",
-    "fix": "Push the knees out over the toes the whole rep.",
-    "status": "preview",
-    "show": {
-     "pose": "bottom",
-     "cam": [
-      0.12,
-      0.3,
-      1
-     ]
-    },
-    "patch": {
-     "poses": {
-      "bottom": {
-       "legs": {
-        "pole": [
-         -0.35,
-         0,
-         1
-        ]
-       }
-      }
-     }
-    }
-   },
-   {
-    "key": "chest-drops",
-    "label": "Chest dropping forward",
-    "why": "The chest falls forward and the hips shoot back, so the lower back takes the bar instead of the legs.",
-    "fix": "Brace, keep the chest up and the bar over the middle of the foot.",
-    "status": "preview",
-    "show": {
-     "pose": "bottom",
-     "cam": [
-      1,
-      0.3,
-      0.25
-     ]
-    },
-    "patch": {
-     "poses": {
-      "bottom": {
-       "root": {
-        "p": [
-         0,
-         0.56,
-         -0.42
-        ],
-        "r": [
-         60,
-         0,
-         0
-        ]
-       },
-       "spine": [
-        22,
-        0,
-        0
-       ],
-       "neck": [
-        -36,
-        0,
-        0
-       ]
-      }
-     }
-    }
-   }
-  ],
-  "triceps-rope-pushdown-cable": [
-   {
-    "key": "elbows-drift",
-    "label": "Elbows drifting forward",
-    "why": "The elbows move forward and the shoulders help, so the triceps do less.",
-    "fix": "Keep the elbows pinned at your sides; only the forearms move.",
-    "status": "preview",
-    "show": {
-     "pose": "top",
-     "cam": [
-      1,
-      0.2,
-      0.1
-     ]
-    },
-    "patch": {
-     "poses": {
-      "top": {
-       "arms": {
-        "to": [
-         0.18,
-         1.26,
-         0.46
-        ],
-        "pole": [
-         0.7,
-         0.1,
-         -1
-        ]
-       },
-       "spine": [
-        14,
-        0,
-        0
-       ]
-      },
-      "bottom": {
-       "arms": {
-        "pole": [
-         0.6,
-         -0.2,
-         -1
-        ]
-       }
-      }
-     }
-    }
-   }
-  ]
+  "bench-press-barbell": [{"key":"elbows-flared","label":"Elbows flared out","why":"Elbows out at 90 degrees with the bar coming down to the neck strains the front of the shoulder.","fix":"Tuck the elbows about 45 degrees and lower the bar to the lower chest.","status":"preview","show":{"pose":"bottom","cam":[0.1,1,0.25]},"patch":{"base":{"arms":{"pole":[1,0.05,-0.1]}},"poses":{"bottom":{"bar":[0,0.745,-0.28]}}}},
+   {"key":"hips-up","label":"Hips lifting off the bench","why":"The hips lift as the bar goes up, arching the lower back and turning it into a decline press.","fix":"Keep the glutes on the bench and drive through the feet, not up.","status":"preview","show":{"pose":"top","cam":[1,0.15,0.2]},"patch":{"poses":{"top":{"root":{"p":[0,0.64,0.24],"r":[-76,0,0]},"spine":[-30,0,0]}}}}],
+  "bent-over-row-barbell": [{"key":"rounded-back","label":"Rounded back","why":"The upper and lower back round, so the spine takes the load and the lats work less.","fix":"Flat back, chest proud, hinge from the hips.","status":"preview","show":{"pose":"row","cam":[1,0.25,0.15]},"patch":{"base":{"spine":[32,0,0],"root":{"r":[58,0,0]},"neck":[-15,0,0]}}},
+   {"key":"jerking","label":"Jerking the torso up","why":"The torso swings up to get the bar moving, so momentum does the work instead of the back.","fix":"Keep the torso still; pull with the elbows and lower slowly.","status":"preview","show":{"pose":"row","cam":[1,0.25,0.15]},"patch":{"poses":{"row":{"root":{"r":[40,0,0],"p":[0,0.84,-0.2]},"armL":{"to":[0.28,0.86,0.17]},"armR":{"to":[-0.28,0.86,0.17]}}}}}],
+  "bicep-curl-dumbbell": [{"key":"swinging","label":"Swinging the body","why":"Leaning back and swinging the elbows forward lets momentum and the shoulders lift the weight.","fix":"Pin the elbows at your sides and keep the torso still.","status":"preview","show":{"pose":"top","cam":[1,0.2,0.2]},"patch":{"poses":{"mid":{"root":{"r":[-8,0,0]},"arms":{"ua":[0.22,-0.8,0.55]}},"top":{"root":{"r":[-16,0,0]},"spine":[-8,0,0],"arms":{"ua":[0.2,-0.45,0.9],"fa":[0.18,1,0.25]}}}}}],
+  "deadlift-barbell": [{"key":"rounded-back","label":"Rounded back","why":"The back rounds as the bar leaves the floor, putting the load on the spine instead of the hips and legs.","fix":"Chest up, lats tight, and push the floor away with a flat back.","status":"preview","show":{"pose":"bottom","cam":[0.8,0.4,-0.6]},"patch":{"poses":{"bottom":{"spine":[52,0,0],"root":{"r":[28,0,0],"p":[0,0.72,-0.26]},"neck":[-4,0,0]}}}}],
+  "goblet-squat-dumbbell": [{"key":"knees-cave","label":"Knees caving in","why":"The knees fall inward, which twists the knee.","fix":"Push the knees out over the toes.","status":"preview","show":{"pose":"bottom","cam":[0.12,0.3,1]},"patch":{"poses":{"bottom":{"legs":{"pole":[-0.35,0,1]}}}}}],
+  "hip-thrust-barbell": [{"key":"short-lockout","label":"Stopping short at the top","why":"The hips stop well below the line of the shoulders and knees, so the glutes never reach their hardest, fully squeezed position.","fix":"Drive until the body is flat from shoulders to knees and squeeze the glutes for a second.","status":"preview","show":{"pose":"top","cam":[1,0.15,0.1]},"patch":{"poses":{"top":{"root":{"p":[0,0.39,0.07],"r":[-70,0,0]},"spine":[-18,0,0],"neck":[14,0,0]}}}}],
+  "lat-pulldown-wide-grip-cable": [{"key":"leaning-back","label":"Leaning far back","why":"Leaning far back and swinging turns it into a row and lets momentum pull the weight.","fix":"Lean back only slightly and pull the bar to the upper chest.","status":"preview","show":{"pose":"bottom","cam":[1,0.2,0.2]},"patch":{"poses":{"bottom":{"root":{"r":[-32,0,0]},"spine":[-8,0,0],"bar":[0,0.95,0.09]}}}}],
+  "lateral-raise-dumbbell": [{"key":"shrugging","label":"Shrugging and going too high","why":"Lifting above shoulder height while shrugging moves the work to the upper traps.","fix":"Shoulders down; raise to shoulder height, leading with the elbows.","status":"preview","show":{"pose":"top","cam":[0.1,0.2,1]},"patch":{"poses":{"top":{"arms":{"ua":[1,0.55,0.2],"fa":[1,0.6,0.38]},"hands":{"fingers":[1,0.55,0.35]},"clav":[26,0],"neck":[6,0,0]}}}}],
+  "leg-press-machine": [{"key":"knees-cave","label":"Knees caving in","why":"The knees fall inward as you press, which strains the knees.","fix":"Keep the knees in line with the toes.","status":"preview","show":{"pose":"in","cam":[-0.2,1,0.3]},"patch":{"poses":{"in":{"legs":{"pole":[-0.7,1,0.3]}}}}}],
+  "overhead-press-barbell": [{"key":"leaning-back","label":"Leaning back","why":"Leaning back and over-arching the lower back turns the press into a standing incline press and loads the spine.","fix":"Squeeze the glutes and abs and keep the ribs down; move the head out of the way instead.","status":"preview","show":{"pose":"top","cam":[1,0.2,0.1]},"patch":{"poses":{"mid":{"root":{"r":[-16,0,0]},"spine":[-14,0,0]},"top":{"root":{"r":[-14,0,0]},"spine":[-14,0,0]}}}}],
+  "push-up": [{"key":"hips-sag","label":"Hips sagging","why":"The hips drop toward the floor, arching the lower back instead of holding a plank.","fix":"Squeeze glutes and abs so the body stays one straight line.","status":"preview","show":{"pose":"bottom","cam":[1,0.2,0.1]},"patch":{"base":{"spine":[-24,0,0]},"poses":{"top":{"root":{"p":[0,0.345,0.25],"r":[74,0,0]}},"bottom":{"root":{"p":[0,0.285,0.27],"r":[80,0,0]}}}}},
+   {"key":"elbows-flared","label":"Elbows flared out","why":"Elbows straight out to the sides strain the shoulders.","fix":"Keep the elbows about 45 degrees from the body.","status":"preview","show":{"pose":"bottom","cam":[0.05,0.35,1]},"patch":{"poses":{"bottom":{"arms":{"pole":[1,0.5,0.15]}}}}}],
+  "reverse-lunge-dumbbell": [{"key":"knee-caves","label":"Front knee caving in","why":"The front knee falls inward, which twists the knee and loses balance.","fix":"Keep the front knee over the middle of the foot.","status":"preview","show":{"pose":"lungeL","cam":[0.12,0.3,1]},"patch":{"poses":{"lungeL":{"legR":{"pole":[0.9,0,1]}},"lungeR":{"legL":{"pole":[-0.9,0,1]}}}}}],
+  "romanian-deadlift-barbell": [{"key":"rounded-back","label":"Rounding the back","why":"Reaching for the floor by rounding the back instead of pushing the hips back.","fix":"Hips back, flat back; stop when the hamstrings are stretched.","status":"preview","show":{"pose":"bottom","cam":[0.8,0.35,-0.6]},"patch":{"poses":{"mid":{"spine":[24,0,0],"root":{"r":[22,0,0]}},"bottom":{"spine":[56,0,0],"root":{"r":[36,0,0],"p":[0,0.89,-0.16]},"neck":[0,0,0]}}}},
+   {"key":"squatting","label":"Squatting it down","why":"The knees bend a lot and the hips drop, so it turns into a squat and the hamstrings barely stretch.","fix":"Soft knees only; move by pushing the hips back.","status":"preview","show":{"pose":"bottom","cam":[0.8,0.35,-0.6]},"patch":{"poses":{"mid":{"root":{"p":[0,0.82,-0.14],"r":[22,0,0]}},"bottom":{"root":{"p":[0,0.66,-0.2],"r":[40,0,0]},"legs":{"pole":[0.15,0,1]}}}}}],
+  "seated-row-cable": [{"key":"rocking","label":"Rocking the torso","why":"Reaching far forward with a round back and then rocking back uses the lower back and momentum.","fix":"Torso nearly still; start the pull by squeezing the shoulder blades.","status":"preview","show":{"pose":"reach","cam":[1,0.3,0.1]},"patch":{"poses":{"reach":{"root":{"r":[34,0,0]},"spine":[28,0,0],"arms":{"to":[0.075,0.6,0.55]}},"row":{"root":{"r":[-26,0,0]},"spine":[-6,0,0]},"mid":{"root":{"r":[6,0,0]}}}}}],
+  "squat-barbell": [{"key":"knees-cave","label":"Knees caving in","why":"The knees fall inward on the way up, which twists the knee and takes work off the glutes.","fix":"Push the knees out over the toes the whole rep.","status":"preview","show":{"pose":"bottom","cam":[0.12,0.3,1]},"patch":{"poses":{"bottom":{"legs":{"pole":[-0.35,0,1]}}}}},
+   {"key":"chest-drops","label":"Chest dropping forward","why":"The chest falls forward and the hips shoot back, so the lower back takes the bar instead of the legs.","fix":"Brace, keep the chest up and the bar over the middle of the foot.","status":"preview","show":{"pose":"bottom","cam":[1,0.3,0.25]},"patch":{"poses":{"bottom":{"root":{"p":[0,0.56,-0.42],"r":[60,0,0]},"spine":[22,0,0],"neck":[-36,0,0]}}}}],
+  "triceps-rope-pushdown-cable": [{"key":"elbows-drift","label":"Elbows drifting forward","why":"The elbows move forward and the shoulders help, so the triceps do less.","fix":"Keep the elbows pinned at your sides; only the forearms move.","status":"preview","show":{"pose":"top","cam":[1,0.2,0.1]},"patch":{"poses":{"top":{"arms":{"to":[0.18,1.26,0.46],"pole":[0.7,0.1,-1]},"spine":[14,0,0]},"bottom":{"arms":{"pole":[0.6,-0.2,-1]}}}}}]
  }
 }

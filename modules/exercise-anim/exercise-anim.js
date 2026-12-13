@@ -1984,7 +1984,30 @@
   }
 
   // ---------- cards in the page ----------
-  const VIEWS = { '3d': d => (d.cam && d.cam.yaw != null ? d.cam.yaw : 0.7), front: d => (d.cam && d.cam.front != null ? d.cam.front : 0), side: d => (d.cam && d.cam.side != null ? d.cam.side : Math.PI / 2) };
+  const VIEWS = { '3d': d => (d.cam && d.cam.yaw != null ? d.cam.yaw : 0.7), front: d => (d.cam && d.cam.front != null ? d.cam.front : 0), side: d => (d.cam && d.cam.side != null ? d.cam.side : Math.PI / 2), top: d => (d.cam && d.cam.front != null ? d.cam.front : 0) + 0.25 };
+  const VIEW_NAMES = { '3d': '3D', front: 'Front', side: 'Side', top: 'Top' };
+  const pitchOf = (view, d) => (view === '3d' ? ((d.cam && d.cam.pitch) || 0.15) : view === 'top' ? 1.15 : 0.08);
+  // Speeds the card's speed button steps through (1 = the demo's own tempo)
+  const SPEEDS = [1, 0.5, 0.25, 1.5];
+  const speedLbl = v => (v === 0.5 ? '½×' : v === 0.25 ? '¼×' : v === 1.5 ? '1.5×' : '1×');
+  // One-side demos (single arm / single leg / split stance): the full view offers Mirror to show the other side
+  const ONE_SIDE = /single|one[- ]arm|one[- ]leg|1[- ]arm|unilateral|split squat|lunge|step[- ]?up|pistol|kickback|concentration|alternat/i;
+  // "Flag this demo": the fix list kept on the phone (copied out to the animation project from the full view)
+  const FLAG_KEY = 'mizan.demoFlags';
+  const FLAG_REASONS = [['hands', 'Hands or grip'], ['move', 'Wrong movement'], ['clip', 'Body goes through things'], ['gear', 'Equipment looks wrong'], ['camera', 'Hard to see'], ['muscles', 'Wrong muscles'], ['other', 'Other']];
+  const flagStore = {
+    list() { try { const v = JSON.parse(root.localStorage.getItem(FLAG_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } },
+    save(l) { try { root.localStorage.setItem(FLAG_KEY, JSON.stringify(l)); } catch (e) { } },
+    add(f) { const l = flagStore.list(); l.push(f); flagStore.save(l); return l.length; },
+    remove(i) { const l = flagStore.list(); l.splice(i, 1); flagStore.save(l); },
+    clear() { flagStore.save([]); },
+    // plain text for the animation project: one line per flag, exercise id in brackets so a fix thread can find the demo
+    text() {
+      const l = flagStore.list(); if (!l.length) return 'Demo fix list: empty';
+      return 'Demo fix list (' + l.length + ')\n' + l.map(f => '- ' + f.name + ' [' + f.id + '] at ' + Math.round((f.t || 0) * 100) + '% of the rep, ' + (VIEW_NAMES[f.view] || f.view || '3D') + ' view' + (f.mirror ? ', mirrored' : '') + (f.mode === 'clip' ? ', video' : '') + ': ' +
+        ((f.reasons || []).map(r => (FLAG_REASONS.find(x => x[0] === r) || [r, r])[1]).join(', ') || 'no reason picked') + (f.note ? ' - ' + f.note : '') + ' (' + String(f.at || '').slice(0, 16).replace('T', ' ') + ')').join('\n');
+    }
+  };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
   function create(opts) {
@@ -2002,29 +2025,36 @@
     }
     function state(id) {
       const d = DEFS[id], c = clipFor(id);
-      return states[id] || (states[id] = { t: 0, view: '3d', yaw: VIEWS['3d'](d), pitch: (d.cam && d.cam.pitch) || 0.15, playing: !reduce(), speed: 1, mode: c && (c.status === 'approved' || clipData().defaultMode === 'clip') ? 'clip' : '3d', clipFailed: false, vt: 0 });
+      if (states[id]) return states[id];
+      // starting view: the one that shows the worked muscles best for this demo (exercises.json `best`), else 3D
+      const E3 = root.Exercise3D, view = E3 && E3.has && E3.has(id) && E3.best ? E3.best(id) : '3d';
+      return (states[id] = { t: 0, view, yaw: VIEWS[view](d), pitch: pitchOf(view, d), playing: !reduce(), speed: 1, mirror: false, muscles: true, mode: c && (c.status === 'approved' || clipData().defaultMode === 'clip') ? 'clip' : '3d', clipFailed: false, vt: 0 });
     }
     // Common mistakes (Dec 13 2026): exercises with mistake variants get a "Mistake" button; each tap shows the next
     // mistake beside good form (split card, same rep in step), then back to good form only.
     const mxList = id => (root.Exercise3D && root.Exercise3D.mistakes && root.Exercise3D.has(id) && root.Exercise3D.mistakes(id)) || [];
     const mxCur = id => { const st = state(id); return st.mx ? mxList(id).find(m => m.key === st.mx) || null : null; };
     const mxLabels = id => { const m = mxCur(id), l = mxList(id); return m ? '<span class="ea-mx-ok">✓ Good form</span><span class="ea-mx-bad">✗ ' + esc(m.label) + (l.length > 1 ? ' · ' + (l.indexOf(m) + 1) + '/' + l.length : '') + '</span>' : ''; };
-    const mxBtn = id => { const l = mxList(id), m = mxCur(id); return l.length ? '<button type="button" data-ea-mx aria-pressed="' + !!m + '" aria-label="' + (m && l.indexOf(m) + 1 < l.length ? 'Next common mistake' : m ? 'Back to good form only' : 'Show a common mistake beside good form') + '">' + (m ? '✗ Mistake' : 'Mistake') + '</button>' : ''; };
+    const mxBtn = id => { const l = mxList(id), m = mxCur(id); return l.length ? '<button type="button" class="ea-mxb" data-ea-mx aria-pressed="' + !!m + '" aria-label="' + (m && l.indexOf(m) + 1 < l.length ? 'Next common mistake' : m ? 'Back to good form only' : 'Show a common mistake beside good form') + '">' + (m ? '✗ Mistake' : 'Mistake') + '</button>' : ''; };
     const modeOf = id => { const st = state(id); return clipFor(id) && !st.clipFailed ? st.mode : '3d'; };
     const has = id => !!DEFS[id];
+    const mirrorable = id => !!DEFS[id] && ONE_SIDE.test(DEFS[id].name || id);
     function cardHtml(id, cls) {
       if (!has(id)) return '';
       const st = state(id), d = DEFS[id], c = clipFor(id), live = c && !st.clipFailed, mode = modeOf(id);
+      // ea-mini (the rest timer's next-exercise demo): picture only, one button to open it full screen
+      if (cls === 'ea-mini') return '<div class="ea-card ea-mini" data-ea="' + esc(id) + '" data-mode="3d"' + (st.mirror ? ' data-mirror="1"' : '') + '><canvas role="img" aria-label="Animated demo: ' + esc(d.name) + '"></canvas>' +
+        '<span class="ea-tag">Next · ' + esc(d.name) + '</span><div class="ea-ctl"><span class="ea-sp"></span><button type="button" data-ea-full aria-label="Open the demo full screen">⤢</button></div></div>';
       const tag = mode === 'clip' ? 'Video demo' + (c.status === 'approved' ? '' : ' · preview') : (root.Exercise3D && root.Exercise3D.has(id) ? '3D body · preview · drag to turn' : '3D guide · drag to turn');
-      return '<div class="ea-card' + (cls ? ' ' + cls : '') + '" data-ea="' + esc(id) + '" data-mode="' + mode + '"' + (live ? ' data-clip="1"' : '') + (mxCur(id) ? ' data-mx="1"' : '') + '>' +
+      return '<div class="ea-card' + (cls ? ' ' + cls : '') + '" data-ea="' + esc(id) + '" data-mode="' + mode + '"' + (live ? ' data-clip="1"' : '') + (st.mirror ? ' data-mirror="1"' : '') + (mxCur(id) ? ' data-mx="1"' : '') + '>' +
         (live ? '<video muted loop playsinline preload="metadata" src="' + esc((clipData().base || 'clips/') + c.file) + '" aria-label="Video demo: ' + esc(d.name) + '"></video>' : '') +
         '<canvas role="img" aria-label="Animated demo: ' + esc(d.name) + '"></canvas>' +
-        '<span class="ea-tag">' + tag + '</span>' +
+        '<span class="ea-tag">' + tag + '</span>' + mxBtn(id) +
         '<div class="ea-mx" aria-live="polite">' + mxLabels(id) + '</div>' +
         (live ? '<div class="ea-mode" role="group" aria-label="Demo type">' + [['clip', 'Video'], ['3d', 'Rotate']].map(m => '<button type="button" data-ea-mode="' + m[0] + '" aria-pressed="' + (mode === m[0]) + '">' + m[1] + '</button>').join('') + '</div>' : '') +
-        '<div class="ea-ctl"><span class="ea-views">' + ['3d', 'front', 'side'].map(v => '<button type="button" data-ea-view="' + v + '" aria-pressed="' + (st.view === v) + '">' + (v === '3d' ? '3D' : v[0].toUpperCase() + v.slice(1)) + '</button>').join('') + '</span>' +
-        '<span class="ea-sp"></span>' + mxBtn(id) + '<button type="button" data-ea-play aria-label="' + (st.playing ? 'Pause' : 'Play') + '">' + (st.playing ? '❚❚' : '▶') + '</button>' +
-        '<button type="button" data-ea-speed aria-label="Speed">' + (st.speed === 1 ? '1×' : '½×') + '</button>' +
+        '<div class="ea-ctl"><span class="ea-views">' + ['3d', 'front', 'side', 'top'].map(v => '<button type="button" data-ea-view="' + v + '" aria-pressed="' + (st.view === v) + '">' + VIEW_NAMES[v] + '</button>').join('') + '</span>' +
+        '<span class="ea-sp"></span><button type="button" data-ea-play aria-label="' + (st.playing ? 'Pause' : 'Play') + '">' + (st.playing ? '❚❚' : '▶') + '</button>' +
+        '<button type="button" data-ea-speed aria-label="Speed ' + speedLbl(st.speed) + '">' + speedLbl(st.speed) + '</button>' +
         (cls === 'ea-big' ? '' : '<button type="button" data-ea-full aria-label="Full screen">⤢</button>') + '</div></div>';
     }
 
@@ -2046,11 +2076,13 @@
       const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const id = el.dataset.ea, st = state(id), E3 = root.Exercise3D;
       // Rotate view: the shared 3D body (modules/exercise-3d) when this exercise has one; the line mannequin while it loads or if WebGL fails
+      if (el.classList.contains('ea-big')) syncTools(id);
       if (E3 && E3.has(id)) {
         if (E3.status() === 'idle') E3.load().then(() => cards.forEach(c => { if (c.isConnected && c.dataset.mode !== 'clip') paint(c); })).catch(() => { });
         if (E3.paint(ctx, w, h, id, st)) { el.setAttribute('data-body', '1'); return; }
       }
-      draw(ctx, w, h, id, st, colorsFor(el));
+      if (st.mirror) { ctx.save(); ctx.translate(w, 0); ctx.scale(-1, 1); draw(ctx, w, h, id, st, colorsFor(el)); ctx.restore(); }
+      else draw(ctx, w, h, id, st, colorsFor(el));
     }
     let lastFrame = 0;
     function tick(now) {
@@ -2080,7 +2112,7 @@
         const st = state(el.dataset.ea);
         vid.playbackRate = st.speed;
         vid.addEventListener('loadedmetadata', () => { if (st.vt && vid.duration) { try { vid.currentTime = st.vt % vid.duration; } catch (e) { } } });
-        vid.addEventListener('timeupdate', () => { st.vt = vid.currentTime; });
+        vid.addEventListener('timeupdate', () => { st.vt = vid.currentTime; if (el.classList.contains('ea-big')) syncTools(el.dataset.ea); });
         vid.addEventListener('error', () => clipFailed(el.dataset.ea));
         vid.addEventListener('play', () => pauseOthers(vid));
       }
@@ -2121,8 +2153,99 @@
         const ml = el.querySelector('.ea-mx'); if (ml) ml.innerHTML = mxLabels(id);
         if (mxCur(id)) el.setAttribute('data-mx', '1'); else el.removeAttribute('data-mx');
         const p = el.querySelector('[data-ea-play]'); if (p) { p.textContent = st.playing ? '❚❚' : '▶'; p.setAttribute('aria-label', st.playing ? 'Pause' : 'Play'); }
-        const s = el.querySelector('[data-ea-speed]'); if (s) s.textContent = st.speed === 1 ? '1×' : '½×';
+        const s = el.querySelector('[data-ea-speed]'); if (s) { s.textContent = speedLbl(st.speed); s.setAttribute('aria-label', 'Speed ' + speedLbl(st.speed)); }
+        if (st.mirror) el.setAttribute('data-mirror', '1'); else el.removeAttribute('data-mirror');
       });
+      syncTools(id, true);
+    }
+    // ---------- full-screen tools: scrubber, frame steps, mirror, muscles, legend, flag ----------
+    const pct = t => Math.round(((t % 1) + 1) % 1 * 100) + '%';
+    function toolsHtml(id) {
+      const st = state(id), n = flagStore.list().length;
+      return '<div class="ea-tools" data-ea-for="' + esc(id) + '">' +
+        '<div class="ea-scrub"><button type="button" data-ea-step="-1" aria-label="Back one frame">‹</button>' +
+        '<input type="range" min="0" max="1000" step="1" value="' + Math.round(st.t * 1000) + '" aria-label="Position in the rep" data-ea-scrub>' +
+        '<button type="button" data-ea-step="1" aria-label="Forward one frame">›</button><span class="ea-pos" aria-live="off">' + pct(st.t) + '</span></div>' +
+        '<div class="ea-row">' + (mirrorable(id) ? '<button type="button" data-ea-mirror aria-pressed="' + !!st.mirror + '">⇋ Other side</button>' : '') +
+        '<button type="button" data-ea-mus aria-pressed="' + (st.muscles !== false) + '">Muscles</button>' +
+        '<button type="button" data-ea-flag>⚑ Flag this demo</button>' +
+        '<button type="button" data-ea-fixlist' + (n ? '' : ' hidden') + '>Fix list (' + n + ')</button></div>' +
+        '<div class="ea-legend" aria-live="polite"></div><div class="ea-sheet" hidden></div></div>';
+    }
+    function legendHtml(id) {
+      const E3 = root.Exercise3D, m = E3 && E3.muscles ? E3.muscles(id) : null;
+      if (!m || (!m.primary.length && !m.secondary.length)) return '';
+      return (m.primary.length ? '<span class="ea-key"><i class="p"></i>Main: ' + esc(m.primary.join(', ')) + '</span>' : '') +
+        (m.secondary.length ? '<span class="ea-key"><i class="s"></i>Helping: ' + esc(m.secondary.join(', ')) + '</span>' : '');
+    }
+    // keeps the full view's scrubber, position and legend in step with the card (called from paint and control changes)
+    function syncTools(id, buttons) {
+      if (typeof document === 'undefined') return;
+      document.querySelectorAll('.ea-tools[data-ea-for="' + id + '"]').forEach(tl => {
+        const st = state(id), r = tl.querySelector('[data-ea-scrub]'), ps = tl.querySelector('.ea-pos');
+        const t = modeOf(id) === 'clip' ? clipT(id) : st.t;
+        if (r && !tl._scrubbing) { const v = String(Math.round(t * 1000)); if (r.value !== v) r.value = v; }
+        if (ps) { const s = pct(t); if (ps.textContent !== s) ps.textContent = s; }
+        const lg = tl.querySelector('.ea-legend'); if (lg && !lg.firstChild) { const h = legendHtml(id); if (h) lg.innerHTML = h; }
+        if (lg) lg.hidden = st.muscles === false;
+        if (buttons) {
+          const mb = tl.querySelector('[data-ea-mirror]'); if (mb) mb.setAttribute('aria-pressed', String(!!st.mirror));
+          const mu = tl.querySelector('[data-ea-mus]'); if (mu) { mu.setAttribute('aria-pressed', String(st.muscles !== false)); mu.hidden = modeOf(id) === 'clip'; }
+          const fl = tl.querySelector('[data-ea-fixlist]'), n = flagStore.list().length; if (fl) { fl.hidden = !n; fl.textContent = 'Fix list (' + n + ')'; }
+        }
+      });
+    }
+    function videoOf(id) { const el = document.querySelector('.ea-card.ea-big[data-ea="' + id + '"]'); return el && el.querySelector('video'); }
+    function clipT(id) { const v = videoOf(id); return v && v.duration ? v.currentTime / v.duration : 0; }
+    // jump to phase t (0..1): pauses, so the frame stays put while you look at it
+    function seek(id, t) {
+      const st = state(id); t = ((t % 1) + 1) % 1;
+      if (modeOf(id) === 'clip') { const v = videoOf(id); if (v && v.duration) { try { v.currentTime = t * v.duration; } catch (e) { } } }
+      st.t = t; if (st.playing) { st.playing = false; rerenderControls(id); }
+      syncTools(id); kick();
+    }
+    function sheet(id, html) {
+      document.querySelectorAll('.ea-tools[data-ea-for="' + id + '"] .ea-sheet').forEach(sh => { sh.innerHTML = html || ''; sh.hidden = !html; const f = html && sh.querySelector('textarea,button'); if (f && f.focus) f.focus(); });
+    }
+    function flagFormHtml(id) {
+      const st = state(id);
+      return '<p class="ea-lbl">What looks wrong at ' + pct(modeOf(id) === 'clip' ? clipT(id) : st.t) + ' of the rep?</p><div class="ea-chips">' +
+        FLAG_REASONS.map(r => '<button type="button" data-ea-reason="' + r[0] + '" aria-pressed="false">' + esc(r[1]) + '</button>').join('') + '</div>' +
+        '<textarea rows="2" placeholder="Optional note, e.g. left thumb sticks through the bar" aria-label="Note"></textarea>' +
+        '<div class="ea-row"><button type="button" class="ea-pri" data-ea-flagsave>Save to fix list</button><button type="button" data-ea-sheetclose>Cancel</button></div>';
+    }
+    function fixListHtml() {
+      const l = flagStore.list();
+      if (!l.length) return '<p class="ea-muted">No flagged demos.</p><div class="ea-row"><button type="button" data-ea-sheetclose>Close</button></div>';
+      return '<p class="ea-lbl">Flagged demos (' + l.length + ')</p><ol class="ea-flags">' + l.map((f, i) => '<li><b>' + esc(f.name) + '</b> at ' + pct(f.t || 0) + ' · ' + esc((f.reasons || []).map(r => (FLAG_REASONS.find(x => x[0] === r) || [r, r])[1]).join(', ') || 'no reason') + (f.note ? ' · ' + esc(f.note) : '') +
+        ' <button type="button" class="ea-x-sm" data-ea-unflag="' + i + '" aria-label="Remove this flag">✕</button></li>').join('') + '</ol>' +
+        '<p class="ea-muted">Copy the list and paste it into the animation project chat; the demos get fixed from it.</p>' +
+        '<div class="ea-row"><button type="button" class="ea-pri" data-ea-copyflags>Copy list</button><button type="button" data-ea-clearflags>Clear all</button><button type="button" data-ea-sheetclose>Close</button></div>';
+    }
+    function copyText(txt, btn) {
+      const done = ok => { if (btn) btn.textContent = ok ? 'Copied ✓' : 'Copy failed'; };
+      try { if (root.navigator && navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt).then(() => done(true), () => fallback()); return; } } catch (e) { }
+      fallback();
+      function fallback() { try { const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); done(ok); } catch (e) { done(false); } }
+    }
+    function toolClick(t, id) {
+      const st = state(id);
+      if (t.hasAttribute('data-ea-step')) { const dur = (root.Exercise3D && root.Exercise3D.has(id) && root.Exercise3D.dur && root.Exercise3D.dur(id)) || DEFS[id].dur || 3; seek(id, (modeOf(id) === 'clip' ? clipT(id) : st.t) + (+t.dataset.eaStep) / (30 * dur)); return; }
+      if (t.hasAttribute('data-ea-mirror')) { st.mirror = !st.mirror; rerenderControls(id); kick(); return; }
+      if (t.hasAttribute('data-ea-mus')) { st.muscles = st.muscles === false; rerenderControls(id); kick(); return; }
+      if (t.hasAttribute('data-ea-flag')) { if (st.playing && modeOf(id) !== 'clip') { st.playing = false; rerenderControls(id); } sheet(id, flagFormHtml(id)); return; }
+      if (t.hasAttribute('data-ea-reason')) { t.setAttribute('aria-pressed', String(t.getAttribute('aria-pressed') !== 'true')); return; }
+      if (t.hasAttribute('data-ea-flagsave')) {
+        const sh = t.closest('.ea-sheet'), reasons = [...sh.querySelectorAll('[data-ea-reason][aria-pressed="true"]')].map(b => b.dataset.eaReason), note = (sh.querySelector('textarea') || {}).value || '';
+        flagStore.add({ id, name: DEFS[id].name, at: new Date().toISOString(), t: Math.round((modeOf(id) === 'clip' ? clipT(id) : st.t) * 1000) / 1000, view: st.view, mirror: !!st.mirror, mode: modeOf(id), speed: st.speed, reasons, note: note.trim().slice(0, 400) });
+        sheet(id, '<p class="ea-muted">Saved. ' + flagStore.list().length + ' demo' + (flagStore.list().length === 1 ? '' : 's') + ' on the fix list.</p><div class="ea-row"><button type="button" data-ea-fixlist>See the list</button><button type="button" data-ea-sheetclose>Done</button></div>');
+        syncTools(id, true); return;
+      }
+      if (t.hasAttribute('data-ea-fixlist')) { sheet(id, fixListHtml()); return; }
+      if (t.hasAttribute('data-ea-unflag')) { flagStore.remove(+t.dataset.eaUnflag); sheet(id, fixListHtml()); syncTools(id, true); return; }
+      if (t.hasAttribute('data-ea-copyflags')) { copyText(flagStore.text(), t); return; }
+      if (t.hasAttribute('data-ea-clearflags')) { flagStore.clear(); sheet(id, fixListHtml()); syncTools(id, true); return; }
+      if (t.hasAttribute('data-ea-sheetclose')) { sheet(id, ''); return; }
     }
     let bound = false, drag = null;
     function attach(doc) {
@@ -2134,6 +2257,8 @@
       if (root.MutationObserver) new root.MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(scan))).observe(doc.body || doc, { childList: true, subtree: true });
       if (!doc.getElementById('ea-style')) { const s = doc.createElement('style'); s.id = 'ea-style'; s.textContent = css; doc.head.appendChild(s); }
       doc.addEventListener('click', ev => {
+        const tt = ev.target.closest && ev.target.closest('.ea-tools [data-ea-step],.ea-tools [data-ea-mirror],.ea-tools [data-ea-mus],.ea-tools [data-ea-flag],.ea-tools [data-ea-reason],.ea-tools [data-ea-flagsave],.ea-tools [data-ea-fixlist],.ea-tools [data-ea-unflag],.ea-tools [data-ea-copyflags],.ea-tools [data-ea-clearflags],.ea-tools [data-ea-sheetclose]');
+        if (tt) { ev.preventDefault(); ev.stopPropagation(); toolClick(tt, tt.closest('.ea-tools').dataset.eaFor); return; }
         const t = ev.target.closest && ev.target.closest('[data-ea-view],[data-ea-mode],[data-ea-play],[data-ea-speed],[data-ea-full],[data-ea-open],[data-ea-close],[data-ea-mx],[data-ea-mxpick]');
         if (!t) return;
         if (t.hasAttribute('data-ea-open')) { ev.preventDefault(); open(t.getAttribute('data-ea-open')); return; }
@@ -2142,15 +2267,15 @@
         const id = card.dataset.ea, st = state(id), d = DEFS[id];
         ev.preventDefault(); ev.stopPropagation();
         if (t.hasAttribute('data-ea-mode')) { st.mode = t.dataset.eaMode === 'clip' ? 'clip' : '3d'; if (st.mode === 'clip') st.playing = true; }
-        else if (t.hasAttribute('data-ea-view')) { st.view = t.dataset.eaView; st.yaw = VIEWS[st.view](d); st.pitch = st.view === '3d' ? ((d.cam && d.cam.pitch) || 0.15) : 0.08; }
+        else if (t.hasAttribute('data-ea-view')) { st.view = t.dataset.eaView; st.yaw = VIEWS[st.view](d); st.pitch = pitchOf(st.view, d); }
         else if (t.hasAttribute('data-ea-mx') || t.hasAttribute('data-ea-mxpick')) {
           const l = mxList(id), i = l.findIndex(m => m.key === st.mx), pick = t.getAttribute('data-ea-mxpick');
           st.mx = pick != null ? (st.mx === pick ? null : pick) : (i + 1 < l.length ? l[i + 1].key : null);
-          if (st.mx) { st.view = 'mx'; st.mode = '3d'; } else if (st.view === 'mx') { st.view = '3d'; st.yaw = VIEWS['3d'](d); st.pitch = (d.cam && d.cam.pitch) || 0.15; }
+          if (st.mx) { st.view = 'mx'; st.mode = '3d'; } else if (st.view === 'mx') { st.view = '3d'; st.yaw = VIEWS['3d'](d); st.pitch = pitchOf('3d', d); }
           document.querySelectorAll('.ea-mx-pick[data-ea-mxpick]').forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute('data-ea-mxpick') === st.mx)));
         }
         else if (t.hasAttribute('data-ea-play')) st.playing = !st.playing;
-        else if (t.hasAttribute('data-ea-speed')) st.speed = st.speed === 1 ? 0.5 : 1;
+        else if (t.hasAttribute('data-ea-speed')) st.speed = SPEEDS[(SPEEDS.indexOf(st.speed) + 1) % SPEEDS.length];
         else if (t.hasAttribute('data-ea-full')) { open(id); return; }
         rerenderControls(id); kick();
       }, true);
@@ -2165,6 +2290,11 @@
         st.yaw -= (ev.clientX - drag.x) * 0.012; st.pitch = Math.max(-0.1, Math.min(1.2, st.pitch + (ev.clientY - drag.y) * 0.008));
         drag.x = ev.clientX; drag.y = ev.clientY; st.view = 'free'; rerenderControls(drag.id); kick();
       });
+      // scrubber: dragging the slider shows that moment of the rep (and pauses)
+      doc.addEventListener('input', ev => {
+        const r = ev.target; if (!r || !r.matches || !r.matches('.ea-tools [data-ea-scrub]')) return;
+        const tl = r.closest('.ea-tools'); tl._scrubbing = true; seek(tl.dataset.eaFor, (+r.value / 1000) % 1); tl._scrubbing = false;
+      });
       const end = () => { drag = null; };
       doc.addEventListener('pointerup', end); doc.addEventListener('pointercancel', end);
       doc.addEventListener('keydown', ev => { if (ev.key === 'Escape' && doc.querySelector('.ea-full')) close(); });
@@ -2178,7 +2308,7 @@
       const el = document.createElement('div');
       el.className = 'ea-full'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', d.name);
       el.innerHTML = '<div class="ea-full-head"><b>' + esc(info.title || d.name) + '</b><button type="button" class="ea-x" data-ea-close aria-label="Close">✕</button></div>' +
-        cardHtml(id, 'ea-big') +
+        cardHtml(id, 'ea-big') + toolsHtml(id) +
         '<div class="ea-full-body">' + (d.note ? '<p class="ea-note">' + esc(d.note) + '</p>' : '') +
         (cues.length ? '<p class="ea-lbl">Cues</p><ul>' + cues.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
         (steps.length ? '<p class="ea-lbl">The rep</p><ol>' + steps.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>' : '') +
@@ -2194,7 +2324,7 @@
     // (tools/clip-thumbs/make-3d-thumbs.js -> <base>thumbs3d/<id>.webp), else null and the logger shows a letter circle.
     // The old clip stills (<base>thumbs/) stay on disk but are no longer shown.
     const thumb = id => DEFS[id] ? (clipData().base || 'clips/') + 'thumbs3d/' + id + '.webp' : null;
-    return Object.assign(api, { has, cardHtml, attach, open, close, thumb, ids: () => Object.keys(DEFS), css });
+    return Object.assign(api, { has, cardHtml, attach, open, close, thumb, mirrorable, flags: flagStore, state, ids: () => Object.keys(DEFS), css });
   }
 
   const css = [
@@ -2217,18 +2347,37 @@
     '.ea-full{position:fixed;inset:0;z-index:2147483000;background:var(--bg,#f6f7f9);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 10px) max(14px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 12px) max(14px,env(safe-area-inset-left,0px));overflow:auto}',
     '.ea-full-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:1.05rem}',
     '.ea-x{font:inherit;font-size:1rem;min-width:40px;min-height:40px;border-radius:999px;border:1px solid var(--line,#dde1e6);background:var(--surface,#fff);color:var(--ink,#111);cursor:pointer}',
-    '.ea-card.ea-big{height:min(62vh,560px);flex:none}',
+    '.ea-card.ea-big{height:min(58vh,540px);flex:none}',
+    '.ea-card.ea-mini{height:150px;margin:.3rem 0 .2rem}',
+    '.ea-card[data-mirror="1"] video{transform:scaleX(-1)}',
+    '.ea-tools{max-width:640px;margin:0 0 .4rem}',
+    '.ea-scrub{display:flex;align-items:center;gap:6px}',
+    '.ea-scrub input{flex:1;min-width:0;accent-color:var(--accent,#e8672f);height:30px}',
+    '.ea-pos{min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums;font-size:.8rem;color:var(--muted,#6b7280)}',
+    '.ea-row,.ea-chips{display:flex;flex-wrap:wrap;gap:6px;margin:.35rem 0}',
+    '.ea-tools button{font:inherit;font-size:.78rem;font-weight:600;min-width:36px;min-height:34px;padding:2px 10px;border-radius:999px;border:1px solid var(--line,#dde1e6);background:var(--surface,#fff);color:var(--ink,#111);cursor:pointer}',
+    '.ea-tools button[aria-pressed="true"]{background:var(--accent,#e8672f);border-color:var(--accent,#e8672f);color:var(--accent-ink,#fff)}',
+    '.ea-tools button.ea-pri{background:var(--ink,#111);border-color:var(--ink,#111);color:var(--surface,#fff)}',
+    '.ea-tools button:focus-visible{outline:2px solid var(--accent,#e8672f);outline-offset:1px}',
+    '.ea-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.8rem;color:var(--ink,#111);margin:.1rem 0 .2rem}',
+    '.ea-key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}.ea-key i.p{background:#d9392c}.ea-key i.s{background:#f0a030}',
+    '.ea-sheet{background:var(--surface,#fff);border:1px solid var(--line,#dde1e6);border-radius:var(--r,12px);padding:8px 10px;margin:.3rem 0}',
+    '.ea-sheet textarea{width:100%;box-sizing:border-box;font:inherit;font-size:.88rem;border:1px solid var(--line,#dde1e6);border-radius:8px;padding:6px 8px;background:var(--bg,#f6f7f9);color:var(--ink,#111)}',
+    '.ea-flags{margin:.2rem 0;padding-left:1.2rem;font-size:.85rem}.ea-flags li{margin:.2rem 0}',
+    '.ea-tools .ea-x-sm{min-height:26px;min-width:26px;padding:0 6px;font-size:.7rem;margin-left:4px}',
     '.ea-full-body{max-width:640px;font-size:.92rem;color:var(--ink,#111)}.ea-full-body ul,.ea-full-body ol{margin:.2rem 0 .6rem;padding-left:1.2rem}',
     '.ea-lbl{margin:.5rem 0 .1rem;font-size:.7rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#6b7280)}',
     '.ea-note{margin:.3rem 0;padding:.4rem .55rem;border-left:3px solid var(--warn,#b7791f);background:var(--surface,#fff);font-size:.85rem}',
     '.ea-muted{color:var(--muted,#6b7280);font-size:.8rem}',
-    '.ea-mx{display:none;position:absolute;left:0;right:0;top:30px;pointer-events:none}',
+    '.ea-mxb{position:absolute;top:5px;right:6px;font:inherit;font-size:.74rem;font-weight:600;min-height:30px;padding:2px 10px;border-radius:999px;border:1px solid var(--line,#dde1e6);background:var(--surface,#fff);color:var(--ink,#111);cursor:pointer;white-space:nowrap}',
+    '.ea-mxb[aria-pressed="true"]{background:#d9392c;border-color:#d9392c;color:#fff}.ea-mxb:focus-visible{outline:2px solid #d9392c;outline-offset:1px}',
+    '.ea-card[data-clip] .ea-mxb{top:40px}',
+    '.ea-mx{display:none;position:absolute;left:0;right:0;bottom:44px;justify-content:space-between;pointer-events:none}',
     '.ea-card[data-mx] .ea-mx{display:flex}.ea-card[data-mx] .ea-tag{display:none}',
     '.ea-card[data-mx]::after{content:"";position:absolute;top:10%;bottom:44px;left:50%;border-left:1px dashed var(--line,#c9ced6);pointer-events:none}',
-    '.ea-ctl [data-ea-mx]{white-space:nowrap}',
-    '.ea-mx{justify-content:space-between}.ea-mx span{max-width:48%;margin:0 6px;padding:2px 7px;border-radius:999px;background:var(--surface,#fff);font-size:.72rem;font-weight:700;line-height:1.25}',
+    '.ea-mx span{max-width:48%;margin:0 6px;padding:2px 7px;border-radius:999px;background:var(--surface,#fff);font-size:.72rem;font-weight:700;line-height:1.25}',
     '.ea-mx-ok{color:#2f8a4d}.ea-mx-bad{color:#d9392c}',
-    '.ea-card[data-mode="clip"] .ea-mx,.ea-card[data-mode="clip"] [data-ea-mx]{display:none}',
+    '.ea-card[data-mode="clip"] .ea-mx,.ea-card[data-mode="clip"] .ea-mxb{display:none}',
     '.ea-mxl{display:flex;flex-direction:column;gap:6px;margin:.3rem 0 .6rem}',
     '.ea-mx-pick{font:inherit;text-align:left;display:flex;flex-direction:column;gap:2px;padding:.5rem .6rem;border-radius:10px;border:1px solid var(--line,#dde1e6);background:var(--surface,#fff);color:var(--ink,#111);cursor:pointer}',
     '.ea-mx-pick b{color:#d9392c;font-size:.88rem}.ea-mx-pick span{font-size:.82rem}.ea-mx-fix{color:#2f8a4d;font-weight:600}',

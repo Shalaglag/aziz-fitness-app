@@ -24,8 +24,14 @@ The Rotate view plays the recipe demos Aziz reviewed (the project's recipe viewe
 ## Common mistakes (Dec 13 2026)
 `exercises.json` `mistakes` {app id: [{key, label, why, fix, status, show: {pose, cam}, patch}]}: a mistake is `patch` (only `base` / `poses`) deep-merged over the good recipe (objects merge, arrays and numbers replace), so equipment, grips, tempo and camera stay the same and the two reps play in step. `paint` with `st.mx = key` splits the card: good form left, mistake right, both framed on the same points; view `'mx'` uses `show.cam`. The card (modules/exercise-anim) shows a Mistake button that steps through them and a list in the full-screen view. Source: the project's `recipes/mistakes/mistakes.json`, copied by `import_recipes.py` (`--mistakes=path`). All `preview`; only Aziz marks anything approved.
 
+## Viewer controls (Dec 13 2026)
+- `st.muscles === false` hides the red / amber; otherwise the colours glow up to 32% brighter over each `move` segment of the recipe tempo (`pulseAt`).
+- `st.mirror` draws the frame flipped left-right. `st.view` 'top' looks down from the reviewed camera's side.
+- `exercises.json` `best` {id: front|side|top}: starting view, measured by `node tools/exercise-3d/best_view.js` (renders 4 views x 4 moments with muscles on and off, counts changed pixels, red double; another view must beat 3D by 25%, Top by 80%). Shards: `BEST_SHARD=i/4 BEST_PART=p_i.json`, then `--merge p_*.json`. Re-run after an import.
+
 ## API (`window.Exercise3D`)
 - `mistakes(id)` (list, [] when none), `has(id)`, `ids()`, `info(id)`, `status()` ('idle' | 'loading' | 'ready' | 'failed'), `load()` (Promise).
+- `muscles(id)` ({primary, secondary} plain names, after load), `best(id)` (starting view), `labels`, `pulseAt(tempo, t)`.
 - `paint(ctx, w, h, id, st)`: renders exercise `id` at `st.t` (0..1), `st.yaw`, `st.pitch`, `st.zoom` into a 2D canvas context. Returns false while not ready.
 - `core(THREE, gltf, meta, opts)`: the engine without the app (used by the preview page and the tests). It returns `setExercise(id)`, `pose(t01)`, `contacts()`, `solveGrip(side, r)`, `setMuscles(primary, secondary)`, `scene`, `skinned`. opts: `data`, `gripAt` (0.7), `gripDiag` (0.3 rad), `primary`, `secondary`, `bodyColor`.
 
