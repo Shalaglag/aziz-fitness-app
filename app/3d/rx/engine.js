@@ -105,7 +105,7 @@ export class Rig {
       let ok = a, bad = Math.min(hi, a + st);
       if (bad > ok) for (let i = 0; i < 14; i++) { const m = (ok + bad) / 2; if (tryA(m) >= 0) ok = m; else bad = m; }
       tryA(ok); return ok; };
-    const anchorAt = t => { const base = wr.clone().lerp(kMid, t); let lo = 0, hi = 0.07;   // palm skin just touching
+    const anchorAt = t => { const base = wr.clone().lerp(kMid, t); let lo = 0, hi = Math.max(0.07, r + 0.04);   // palm skin just touching (wide range: a dumbbell head held in the palms is ~8 cm radius)
       for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (gap(w, base.clone().addScaledVector(hd.pn, m)) < 0.0015) lo = m; else hi = m; }
       return base.addScaledVector(hd.pn, hi); };
     const ang = b => { const q = this.Q[this.parentOf[b]].clone().invert().multiply(this.Q[b]); return 2 * Math.acos(Math.min(1, Math.abs(q.w))); };
@@ -113,8 +113,8 @@ export class Rig {
       const ax = t.clone().cross(pnp).normalize(); return ax.dot(A) < 0 ? ax.negate() : ax; };
     const wrapFingers = C => { let cost = 0;
       for (let f = 2; f <= 5; f++) {
-        const spread = (f - 3.5) * 0.02, lim = [1.75, 1.95, 1.6];
-        loc(`finger${f}-1.${s}`, qAxis(flexAx(`finger${f}-1.${s}`), 0.3 + spread)); loc(`finger${f}-2.${s}`, qAxis(flexAx(`finger${f}-2.${s}`), 0.9)); loc(`finger${f}-3.${s}`, qAxis(flexAx(`finger${f}-3.${s}`), 0.6));
+        const spread = (f - 3.5) * 0.02, lim = r > 0.06 ? [0.6, 0.75, 0.55] : [1.75, 1.95, 1.6];   // big object (dumbbell head in the palms): a finger can't fold past it into a fist
+        loc(`finger${f}-1.${s}`, qAxis(flexAx(`finger${f}-1.${s}`), 0.3 + spread)); loc(`finger${f}-2.${s}`, qAxis(flexAx(`finger${f}-2.${s}`), Math.min(0.9, lim[1]))); loc(`finger${f}-3.${s}`, qAxis(flexAx(`finger${f}-3.${s}`), Math.min(0.6, lim[2])));
         for (let j = 1; j <= 3; j++) { const b = `finger${f}-${j}.${s}`, ax = flexAx(b);
           maxCurl(a => { loc(b, qAxis(ax, a)); return gap(b, C) - 0.0015; }, j === 2 ? 0.1 : 0.05, lim[j - 1]); }
         // blended skin: if any segment is still inside the handle, open the knuckle a little and re-close the rest
