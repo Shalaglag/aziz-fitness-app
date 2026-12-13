@@ -777,10 +777,12 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       await page.click('[data-act="scalereset"]'); await page.waitForTimeout(100);
       assert.strictEqual(await fs(), 15, "Reset goes back to the default size");
       await openTrain(page);
-      const lg = await page.evaluate(async () => { const s = WorkoutLogger.settings(); const btn = [...document.querySelectorAll('#lbHost [data-a="startTplName"],#lbHost [data-a="startTpl"]')][0]; btn.click(); await new Promise(r => setTimeout(r, 400)); const tog = document.querySelectorAll(".lb-live-body .lb-demo-toggle").length, before = document.querySelectorAll(".lb-live-body .ea-card").length; const t = document.querySelector(".lb-live-body .lb-demo-toggle"); if (t) t.click(); await new Promise(r => setTimeout(r, 200)); return { gym: s.gym, listOnce: s.listOnce, tog, before, after: document.querySelectorAll(".lb-live-body .ea-card").length }; });
+      const lg = await page.evaluate(async () => { const s = WorkoutLogger.settings(); const btn = [...document.querySelectorAll('#lbHost [data-a="startTplName"],#lbHost [data-a="startTpl"]')][0]; btn.click(); await new Promise(r => setTimeout(r, 400)); const cards = () => [...document.querySelectorAll(".lb-live-body .ea-card")].filter(c => !c.closest(".wu")).length; const wu = document.querySelector(".lb-live-body details.wu"); const warm = wu ? { open: wu.open, demos: wu.querySelectorAll(".ea-card.ea-mini").length } : null; const tog = document.querySelectorAll(".lb-live-body .lb-demo-toggle").length, before = cards(); const t = document.querySelector(".lb-live-body .lb-demo-toggle"); if (t) t.click(); await new Promise(r => setTimeout(r, 200)); return { gym: s.gym, listOnce: s.listOnce, tog, before, after: cards(), warm }; });
       assert.strictEqual(lg.gym, false, "live workouts open in List view");
       assert.strictEqual(lg.listOnce, true);
       assert.ok(lg.tog > 0 && lg.before === 0 && lg.after === 1, "demos start collapsed and one opens on tap: " + JSON.stringify(lg));
+      // Warm-up matched to the day's muscles (modules/exercise-match): a closed card at the top with 2+ small demos
+      assert.ok(lg.warm && lg.warm.open === false && lg.warm.demos >= 2, "warm-up card starts closed with demos: " + JSON.stringify(lg.warm));
       assert.deepStrictEqual(errors, []);
       await page.close();
     });

@@ -5652,6 +5652,7 @@ Power Clean (Barbell)|Other|Barbell|`;
     let html = '<div class="lb-live-meta"><input class="lb-title-in" value="' + esc(d.name) + '" data-in="wName" aria-label="Name">' +
       (E.mode === 'template' ? '<label class="lb-field inline">Folder<input class="lb-input" value="' + esc(d.folder || '') + '" data-in="tFolder"></label>' : '<p class="lb-muted small">' + fmtDate(d.start, { weekday: 'long', month: 'short', day: 'numeric' }) + ' · started ' + fmtTime(d.start) + '</p>') +
       '<textarea class="lb-input lb-notes" rows="1" placeholder="' + (E.mode === 'template' ? 'Template notes' : 'Workout notes') + '" data-in="wNotes">' + esc(d.notes || '') + '</textarea></div>';
+    html += warmHtml();
     d.exercises.forEach((e, i) => {
       const ex = getEx(e.exId), f = fieldsFor(ex), prev = prevFor(e);
       if (e.ss && !ssColors[e.ss]) ssColors[e.ss] = Object.keys(ssColors).length;
@@ -5739,6 +5740,13 @@ Power Clean (Barbell)|Other|Barbell|`;
     }
     return out;
   }
+  // Warm-up matched to today's muscles (modules/exercise-match, owned by the animation project): easy cardio, two or
+  // three light moves with their 3D demos, then ramp-up sets of the first lift. Shown until the first set is ticked.
+  function warmHtml() {
+    const M = global.ExerciseMatch, an = S.opts && S.opts.anim;
+    if (!M || !M.warmupHtml || !an || !an.has || !E || E.mode !== 'live' || E.doc.exercises.some(e => (e.sets || []).some(x => x.done))) return '';
+    return M.warmupHtml(E.doc.exercises.map(e => e.exId), { anim: an, name: id => getEx(id).name, weighted: id => isWeighted(getEx(id)) });
+  }
   function gymHtml() {
     const d = E.doc;
     if (!fixCur()) return '<div class="lb-gym"><div class="lb-gym-card center"><p>No sets in this workout yet.</p><button class="lb-btn primary wide" data-a="addEx">Add exercises</button></div></div>';
@@ -5755,7 +5763,7 @@ Power Clean (Barbell)|Other|Barbell|`;
       (E.flash ? (typeof E.flash === 'object' && PRC ? PRC.bannerHtml(E.flash, esc) : '<div class="lb-gym-pr" role="status">New record · ' + esc(E.flash) + '</div>') : '') +
       '<div class="lb-gym-top"><span>Exercise ' + (ei + 1) + ' of ' + d.exercises.length + ' · ' + prog.done + '/' + prog.total + ' sets</span>' +
       (e.ss ? '<span class="lb-gym-ss ss' + (ssIds.indexOf(e.ss) % 4) + '">Superset ' + String.fromCharCode(65 + ssIds.indexOf(e.ss)) + ' · ' + (partners.findIndex(o => o.k === ei) + 1) + '/' + partners.length + '</span>' : '') + '</div>' +
-      '<div class="lb-gym-prog" role="progressbar" aria-label="Sets done" aria-valuemin="0" aria-valuemax="' + prog.total + '" aria-valuenow="' + prog.done + '"><i style="--p:' + (prog.total ? (prog.done / prog.total).toFixed(4) : 0) + '"></i></div>' +
+      '<div class="lb-gym-prog" role="progressbar" aria-label="Sets done" aria-valuemin="0" aria-valuemax="' + prog.total + '" aria-valuenow="' + prog.done + '"><i style="--p:' + (prog.total ? (prog.done / prog.total).toFixed(4) : 0) + '"></i></div>' + warmHtml() +
       '<div class="lb-gym-headrow"><button class="lb-gym-name" data-a="exOpen" data-id="' + e.exId + '">' + esc(ex.name) + '</button><span class="lb-gym-headend">' + demoSlot(e.exId, 'toggle') + '<button class="lb-icon" data-a="exMenu" data-ei="' + ei + '" aria-label="Exercise options">•••</button></span></div>' +
       demoSlot(e.exId, 'card') +
       (e.ss ? '<p class="lb-muted small">Alternate with ' + esc(partners.filter(o => o.k !== ei).map(o => getEx(o.x.exId).name).join(', ')) + ', rest after the round.</p>' : '') +
@@ -45836,6 +45844,7 @@ window.EXERCISE_CLIPS={
   const pitchOf = (view, d) => (view === '3d' ? ((d.cam && d.cam.pitch) || 0.15) : view === 'top' ? 1.15 : 0.08);
   // Speeds the card's speed button steps through (1 = the demo's own tempo)
   const SPEEDS = [1, 0.5, 0.25, 1.5];
+  const TEMPO_WORDS = { u: '▲ Work', d: '▼ Slow return', h: 'Pause', m: 'Move' };
   const speedLbl = v => (v === 0.5 ? '½×' : v === 0.25 ? '¼×' : v === 1.5 ? '1.5×' : '1×');
   // One-side demos (single arm / single leg / split stance): the full view offers Mirror to show the other side
   const ONE_SIDE = /single|one[- ]arm|one[- ]leg|1[- ]arm|unilateral|split squat|lunge|step[- ]?up|pistol|kickback|concentration|alternat/i;
@@ -45886,17 +45895,17 @@ window.EXERCISE_CLIPS={
     const modeOf = id => { const st = state(id); return clipFor(id) && !st.clipFailed ? st.mode : '3d'; };
     const has = id => !!DEFS[id];
     const mirrorable = id => !!DEFS[id] && ONE_SIDE.test(DEFS[id].name || id);
-    function cardHtml(id, cls) {
+    function cardHtml(id, cls, o) {
       if (!has(id)) return '';
       const st = state(id), d = DEFS[id], c = clipFor(id), live = c && !st.clipFailed, mode = modeOf(id);
       // ea-mini (the rest timer's next-exercise demo): picture only, one button to open it full screen
       if (cls === 'ea-mini') return '<div class="ea-card ea-mini" data-ea="' + esc(id) + '" data-mode="3d"' + (st.mirror ? ' data-mirror="1"' : '') + '><canvas role="img" aria-label="Animated demo: ' + esc(d.name) + '"></canvas>' +
-        '<span class="ea-tag">Next · ' + esc(d.name) + '</span><div class="ea-ctl"><span class="ea-sp"></span><button type="button" data-ea-full aria-label="Open the demo full screen">⤢</button></div></div>';
+        '<span class="ea-tag">' + esc(o && o.tag != null ? o.tag : 'Next · ' + d.name) + '</span><div class="ea-ctl"><span class="ea-sp"></span><button type="button" data-ea-full aria-label="Open the demo full screen">⤢</button></div></div>';
       const tag = mode === 'clip' ? 'Video demo' + (c.status === 'approved' ? '' : ' · preview') : (root.Exercise3D && root.Exercise3D.has(id) ? '3D body · preview · drag to turn' : '3D guide · drag to turn');
       return '<div class="ea-card' + (cls ? ' ' + cls : '') + '" data-ea="' + esc(id) + '" data-mode="' + mode + '"' + (live ? ' data-clip="1"' : '') + (st.mirror ? ' data-mirror="1"' : '') + (mxCur(id) ? ' data-mx="1"' : '') + '>' +
         (live ? '<video muted loop playsinline preload="metadata" src="' + esc((clipData().base || 'clips/') + c.file) + '" aria-label="Video demo: ' + esc(d.name) + '"></video>' : '') +
         '<canvas role="img" aria-label="Animated demo: ' + esc(d.name) + '"></canvas>' +
-        '<span class="ea-tag">' + tag + '</span>' + mxBtn(id) +
+        '<span class="ea-tag">' + tag + '</span>' + mxBtn(id) + '<div class="ea-tp" hidden></div>' +
         '<div class="ea-mx" aria-live="polite">' + mxLabels(id) + '</div>' +
         (live ? '<div class="ea-mode" role="group" aria-label="Demo type">' + [['clip', 'Video'], ['3d', 'Rotate']].map(m => '<button type="button" data-ea-mode="' + m[0] + '" aria-pressed="' + (mode === m[0]) + '">' + m[1] + '</button>').join('') + '</div>' : '') +
         '<div class="ea-ctl"><span class="ea-views">' + ['3d', 'front', 'side', 'top'].map(v => '<button type="button" data-ea-view="' + v + '" aria-pressed="' + (st.view === v) + '">' + VIEW_NAMES[v] + '</button>').join('') + '</span>' +
@@ -45915,6 +45924,34 @@ window.EXERCISE_CLIPS={
       out.shadow = lum < 0.45 ? 'rgba(0,0,0,0.45)' : 'rgba(20,30,50,0.18)';
       return out;
     }
+    // Rep tempo guide (Dec 13 2026): a strip under the 3D demo, one block per part of the rep (red = work, amber = slow
+    // return, grey = pause), a marker that moves with the demo and the current part's name and length at this speed.
+    function tempoOf(id) { const E3 = root.Exercise3D; return E3 && E3.tempo && E3.has(id) ? E3.tempo(id) : null; }
+    function tempoDraw(el, id, st) {
+      const box = el.querySelector('.ea-tp'); if (!box) return;
+      const g = tempoOf(id);
+      if (!g) { if (!box.hidden) { box.hidden = true; el.removeAttribute('data-tp'); } return; }
+      if (box._id !== id) {
+        box._id = id; box._i = -1; box.hidden = false; el.setAttribute('data-tp', '1');
+        box.innerHTML = g.static ? '<span class="ea-tp-w h">Hold steady · breathe</span>' : '<span class="ea-tp-w"></span><div class="ea-tp-bar">' + g.segs.map(sg => '<i class="' + sg.k + '" style="flex:' + sg.d.toFixed(2) + '"></i>').join('') + '<b class="ea-tp-cur"></b></div>';
+      }
+      if (g.static) return;
+      const t = ((st.t % 1) + 1) % 1; let x = t * g.total, i = 0;
+      while (i < g.segs.length - 1 && x >= g.segs[i].d) { x -= g.segs[i].d; i++; }
+      const cur = box.querySelector('.ea-tp-cur'); if (cur) cur.style.left = (t * 100).toFixed(2) + '%';
+      const key = i + '|' + st.speed;
+      if (box._i !== key) {
+        box._i = key; const sg = g.segs[i], w = box.querySelector('.ea-tp-w');
+        if (w) { w.className = 'ea-tp-w ' + sg.k; w.textContent = TEMPO_WORDS[sg.k] + ' · ' + (sg.d / (st.speed || 1)).toFixed(1) + ' s'; }
+        box.querySelectorAll('.ea-tp-bar i').forEach((n, j) => n.classList.toggle('on', j === i));
+      }
+    }
+    // full-view line: the whole rep in words, at the card's speed ("Work 1.0 s · Pause 0.3 s · Slow return 1.4 s")
+    function tempoLine(id) {
+      const g = tempoOf(id), sp = state(id).speed || 1; if (!g) return '';
+      if (g.static) return 'Hold the position steady and keep breathing.';
+      return g.segs.filter(sg => sg.d >= 0.05).map(sg => TEMPO_WORDS[sg.k] + ' ' + (sg.d / sp).toFixed(1) + ' s').join(' · ') + (sp !== 1 ? ' (at ' + speedLbl(sp) + ')' : '') + '. Red on the strip under the demo is the work, amber the slow return.';
+    }
     function paint(el) {
       const cv = el.querySelector('canvas'); if (!cv) return;
       const dpr = Math.min(2, root.devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight;
@@ -45926,7 +45963,7 @@ window.EXERCISE_CLIPS={
       if (el.classList.contains('ea-big')) syncTools(id);
       if (E3 && E3.has(id)) {
         if (E3.status() === 'idle') E3.load().then(() => cards.forEach(c => { if (c.isConnected && c.dataset.mode !== 'clip') paint(c); })).catch(() => { });
-        if (E3.paint(ctx, w, h, id, st)) { el.setAttribute('data-body', '1'); return; }
+        if (E3.paint(ctx, w, h, id, st)) { el.setAttribute('data-body', '1'); tempoDraw(el, id, st); return; }
       }
       if (st.mirror) { ctx.save(); ctx.translate(w, 0); ctx.scale(-1, 1); draw(ctx, w, h, id, st, colorsFor(el)); ctx.restore(); }
       else draw(ctx, w, h, id, st, colorsFor(el));
@@ -46034,6 +46071,7 @@ window.EXERCISE_CLIPS={
         if (r && !tl._scrubbing) { const v = String(Math.round(t * 1000)); if (r.value !== v) r.value = v; }
         if (ps) { const s = pct(t); if (ps.textContent !== s) ps.textContent = s; }
         const lg = tl.querySelector('.ea-legend'); if (lg && !lg.firstChild) { const h = legendHtml(id); if (h) lg.innerHTML = h; }
+        const tp = document.querySelector('.ea-full .ea-tpl'); if (tp) { const line = modeOf(id) === 'clip' ? '' : tempoLine(id), p = tp.querySelector('.ea-tpl-t'); if (p && p.textContent !== line) p.textContent = line; tp.hidden = !line; }
         if (lg) lg.hidden = st.muscles === false;
         if (buttons) {
           const mb = tl.querySelector('[data-ea-mirror]'); if (mb) mb.setAttribute('aria-pressed', String(!!st.mirror));
@@ -46158,12 +46196,23 @@ window.EXERCISE_CLIPS={
         cardHtml(id, 'ea-big') + toolsHtml(id) +
         '<div class="ea-full-body">' + (d.note ? '<p class="ea-note">' + esc(d.note) + '</p>' : '') +
         (cues.length ? '<p class="ea-lbl">Cues</p><ul>' + cues.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+        '<div class="ea-tpl"' + (tempoLine(id) ? '' : ' hidden') + '><p class="ea-lbl">Rep tempo</p><p class="ea-tpl-t">' + esc(tempoLine(id)) + '</p></div>' +
         (steps.length ? '<p class="ea-lbl">The rep</p><ol>' + steps.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>' : '') +
         (mxList(id).length ? '<p class="ea-lbl">Common mistakes · tap one to see it beside good form</p><div class="ea-mxl">' + mxList(id).map(m => '<button type="button" class="ea-mx-pick" data-ea-mxpick="' + esc(m.key) + '" aria-pressed="' + (state(id).mx === m.key) + '"><b>✗ ' + esc(m.label) + '</b><span>' + esc(m.why) + '</span><span class="ea-mx-fix">Fix: ' + esc(m.fix) + '</span></button>').join('') + '</div>' : '') +
+        swapHtml(id) +
         '<p class="ea-muted">Made for this app. Red is the main muscle worked; amber shows the muscles that help.</p></div>';
       document.body.appendChild(el);
       scan(el);
       const x = el.querySelector('.ea-x'); if (x) x.focus();
+    }
+    // Same-muscle swaps (Dec 13 2026, modules/exercise-match): up to 4 exercises with a 3D demo that work the same
+    // muscles on other equipment, with how closely they match. Tap one to watch it here.
+    function swapHtml(id) {
+      const M = root.ExerciseMatch; if (!M || !M.similar) return '';
+      const l = M.similar(id, { has: k => has(k) && !!(root.Exercise3D && root.Exercise3D.has(k)), name: k => (DEFS[k] || {}).name || '' });
+      if (!l.length) return '';
+      return '<p class="ea-lbl">Swaps for the same muscles · tap to watch</p><div class="ea-swl">' + l.map(x => '<button type="button" class="ea-sw" data-ea-open="' + esc(x.id) + '"><b>' + esc(DEFS[x.id].name) + '</b><span>' + esc(x.equip) + ' · ' + x.match + '% muscle match</span></button>').join('') + '</div>' +
+        '<p class="ea-muted">Weights don’t carry over to a swap: start lighter and find your working weight.</p>';
     }
     function close() { if (typeof document === 'undefined') return; document.querySelectorAll('.ea-full').forEach(n => n.remove()); }
 
@@ -46229,6 +46278,17 @@ window.EXERCISE_CLIPS={
     '.ea-mx-pick{font:inherit;text-align:left;display:flex;flex-direction:column;gap:2px;padding:.5rem .6rem;border-radius:10px;border:1px solid var(--line,#dde1e6);background:var(--surface,#fff);color:var(--ink,#111);cursor:pointer}',
     '.ea-mx-pick b{color:#d9392c;font-size:.88rem}.ea-mx-pick span{font-size:.82rem}.ea-mx-fix{color:#2f8a4d;font-weight:600}',
     '.ea-mx-pick[aria-pressed="true"]{border-color:#d9392c;box-shadow:0 0 0 1px #d9392c inset}',
+    '.ea-tp{position:absolute;left:10px;right:10px;bottom:42px;pointer-events:none}',
+    '.ea-tp-w{display:inline-block;margin:0 0 3px;padding:1px 7px;border-radius:999px;background:var(--surface,#fff);font-size:.7rem;font-weight:700;line-height:1.35;color:var(--muted,#6b7280)}',
+    '.ea-tp-w.u{color:#d9392c}.ea-tp-w.d{color:#b86e0e}',
+    '.ea-tp-bar{position:relative;display:flex;gap:2px;height:5px}',
+    '.ea-tp-bar i{display:block;min-width:2px;border-radius:3px;background:var(--line,#c9ced6);opacity:.55}.ea-tp-bar i.u{background:#d9392c}.ea-tp-bar i.d{background:#f0a030}.ea-tp-bar i.on{opacity:1}',
+    '.ea-tp-cur{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:1px;background:var(--ink,#111)}',
+    '.ea-card[data-mode="clip"] .ea-tp{display:none}.ea-card[data-mx] .ea-tp-w{display:none}.ea-card[data-tp][data-mx] .ea-mx{bottom:54px}.ea-card[data-tp][data-mx]::after{bottom:54px}',
+    '.ea-tpl-t{margin:.1rem 0 .5rem}',
+    '.ea-swl{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:.3rem 0 .3rem}',
+    '.ea-sw{font:inherit;text-align:left;display:flex;flex-direction:column;gap:2px;padding:.5rem .6rem;min-height:44px;border-radius:10px;border:1px solid var(--line,#dde1e6);background:var(--surface,#fff);color:var(--ink,#111);cursor:pointer}',
+    '.ea-sw b{font-size:.86rem;line-height:1.25}.ea-sw span{font-size:.76rem;color:var(--muted,#6b7280)}.ea-sw:focus-visible{outline:2px solid var(--accent,#e8672f);outline-offset:1px}',
     '@media (prefers-reduced-motion: reduce){.ea-ctl button{transition:none}}'
   ].join('\n');
 
@@ -46651,7 +46711,7 @@ window.EXERCISE_3D={
     "held": [
       "chest-supported-row-machine"
     ],
-    "mistakes_md5": "5570c1a5"
+    "mistakes_md5": "ef831a06"
   },
   "best": {
     "back-extension": "front",
@@ -47248,6 +47308,79 @@ window.EXERCISE_3D={
         }
       }
     ],
+    "cable-crossover": [
+      {
+        "key": "pressing",
+        "label": "Bending the arms into a press",
+        "why": "The elbows bend a lot and the hands push forward, which turns the fly into a press and takes the stretch off the chest.",
+        "fix": "Keep a soft, fixed bend in the elbows and bring the hands together in a wide arc.",
+        "status": "preview",
+        "show": {
+          "pose": "closed",
+          "cam": [
+            0.5,
+            0.35,
+            1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "closed": {
+              "armL": {
+                "to": [
+                  0.06,
+                  1.25,
+                  0.42
+                ],
+                "pole": [
+                  0.5,
+                  -1,
+                  -0.4
+                ]
+              },
+              "armR": {
+                "to": [
+                  -0.06,
+                  1.25,
+                  0.42
+                ],
+                "pole": [
+                  -0.5,
+                  -1,
+                  -0.4
+                ]
+              }
+            },
+            "mid": {
+              "armL": {
+                "to": [
+                  0.36,
+                  1.33,
+                  0.32
+                ],
+                "pole": [
+                  0.5,
+                  -1,
+                  -0.4
+                ]
+              },
+              "armR": {
+                "to": [
+                  -0.36,
+                  1.33,
+                  0.32
+                ],
+                "pole": [
+                  -0.5,
+                  -1,
+                  -0.4
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
     "deadlift-barbell": [
       {
         "key": "rounded-back",
@@ -47323,6 +47456,43 @@ window.EXERCISE_3D={
         }
       }
     ],
+    "hack-squat-machine": [
+      {
+        "key": "knees-cave",
+        "label": "Knees caving in",
+        "why": "The knees fall inward at the bottom, which twists the knee and takes work off the quads and glutes.",
+        "fix": "Push the knees out in line with the toes, all the way down and up.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            0.15,
+            0.35,
+            1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "bottom": {
+              "legL": {
+                "pole": [
+                  -0.45,
+                  0,
+                  1
+                ]
+              },
+              "legR": {
+                "pole": [
+                  0.45,
+                  0,
+                  1
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
     "hip-thrust-barbell": [
       {
         "key": "short-lockout",
@@ -47368,6 +47538,88 @@ window.EXERCISE_3D={
         }
       }
     ],
+    "incline-bench-press-dumbbell": [
+      {
+        "key": "elbows-flared",
+        "label": "Elbows flared out",
+        "why": "Elbows straight out to the sides at the bottom puts the strain on the front of the shoulder instead of the chest.",
+        "fix": "Keep the elbows about 45 degrees from the body and lower the dumbbells beside the upper chest.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            0.15,
+            1,
+            0.3
+          ]
+        },
+        "patch": {
+          "poses": {
+            "bottom": {
+              "armL": {
+                "to": [
+                  0.4,
+                  0.86,
+                  -0.06
+                ],
+                "pole": [
+                  1,
+                  0.05,
+                  -0.15
+                ]
+              },
+              "armR": {
+                "to": [
+                  -0.4,
+                  0.86,
+                  -0.06
+                ],
+                "pole": [
+                  -1,
+                  0.05,
+                  -0.15
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "lat-pulldown-single-arm-cable": [
+      {
+        "key": "twisting",
+        "label": "Twisting and leaning back",
+        "why": "Twisting the body and leaning back pulls with the torso, so the lat on the working side does less.",
+        "fix": "Keep the chest facing forward and pull the elbow down to your side.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            -0.55,
+            0.2,
+            -1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "bottom": {
+              "root": {
+                "r": [
+                  -26,
+                  0,
+                  0
+                ]
+              },
+              "spine": [
+                -10,
+                0,
+                22
+              ]
+            }
+          }
+        }
+      }
+    ],
     "lat-pulldown-wide-grip-cable": [
       {
         "key": "leaning-back",
@@ -47403,6 +47655,52 @@ window.EXERCISE_3D={
                 0.95,
                 0.09
               ]
+            }
+          }
+        }
+      }
+    ],
+    "lateral-raise-cable": [
+      {
+        "key": "shrugging",
+        "label": "Shrugging",
+        "why": "The shoulders hike up to the ears, so the upper traps lift the weight instead of the side delts.",
+        "fix": "Keep the shoulders down and lead with the elbows; stop at shoulder height.",
+        "status": "preview",
+        "show": {
+          "pose": "high",
+          "cam": [
+            0.1,
+            0.2,
+            1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "high": {
+              "clav": [
+                34,
+                0
+              ],
+              "neck": [
+                6,
+                0,
+                0
+              ],
+              "armL": {
+                "to": [
+                  0.6,
+                  1.47,
+                  0.103
+                ]
+              },
+              "armR": {
+                "to": [
+                  -0.6,
+                  1.47,
+                  0.103
+                ]
+              }
             }
           }
         }
@@ -47459,6 +47757,41 @@ window.EXERCISE_3D={
         }
       }
     ],
+    "leg-extension-machine": [
+      {
+        "key": "hips-lift",
+        "label": "Leaning back, hips lifting",
+        "why": "Leaning back and lifting the hips off the seat to kick the weight up uses momentum and takes work off the quads.",
+        "fix": "Sit back, hold the handles and keep your hips down; raise the pad smoothly.",
+        "status": "preview",
+        "show": {
+          "pose": "up",
+          "cam": [
+            1,
+            0.25,
+            0.3
+          ]
+        },
+        "patch": {
+          "poses": {
+            "up": {
+              "root": {
+                "p": [
+                  0,
+                  0.585,
+                  -0.09
+                ],
+                "r": [
+                  -12,
+                  0,
+                  0
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
     "leg-press-machine": [
       {
         "key": "knees-cave",
@@ -47482,6 +47815,41 @@ window.EXERCISE_3D={
                   -0.7,
                   1,
                   0.3
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "lying-leg-curl-machine": [
+      {
+        "key": "hips-lift",
+        "label": "Hips lifting off the pad",
+        "why": "The hips pop up as the heels come in, which arches the lower back and shortens the work for the hamstrings.",
+        "fix": "Press the hips into the pad and curl only at the knees.",
+        "status": "preview",
+        "show": {
+          "pose": "in",
+          "cam": [
+            1,
+            0.3,
+            0.25
+          ]
+        },
+        "patch": {
+          "poses": {
+            "in": {
+              "root": {
+                "p": [
+                  0,
+                  0.95,
+                  0.04
+                ],
+                "r": [
+                  102,
+                  180,
+                  0
                 ]
               }
             }
@@ -47912,6 +48280,240 @@ window.EXERCISE_3D={
         }
       }
     ],
+    "squat-smith-machine": [
+      {
+        "key": "knees-cave",
+        "label": "Knees caving in",
+        "why": "The knees fall inward at the bottom, which twists the knee and takes work off the glutes.",
+        "fix": "Push the knees out over the toes the whole rep.",
+        "status": "preview",
+        "show": {
+          "pose": "bottom",
+          "cam": [
+            0.12,
+            0.3,
+            1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "bottom": {
+              "legs": {
+                "pole": [
+                  -0.35,
+                  0,
+                  1
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "standing-calf-raise-machine": [
+      {
+        "key": "half-reps",
+        "label": "Half reps",
+        "why": "Stopping short at the bottom and the top skips the deep stretch and the full squeeze, where the calves do the most work.",
+        "fix": "Lower the heels all the way, pause, then rise as high as you can.",
+        "status": "preview",
+        "show": {
+          "pose": "down",
+          "cam": [
+            1,
+            0.15,
+            -0.3
+          ]
+        },
+        "patch": {
+          "poses": {
+            "down": {
+              "root": {
+                "p": [
+                  0,
+                  1.077,
+                  -0.07
+                ]
+              },
+              "legs": {
+                "to": [
+                  0.12,
+                  0.252,
+                  0.015
+                ]
+              },
+              "legL": {
+                "to": [
+                  0.12,
+                  0.252,
+                  0.015
+                ]
+              },
+              "legR": {
+                "to": [
+                  -0.12,
+                  0.252,
+                  0.015
+                ]
+              },
+              "feet": {
+                "fwd": [
+                  0.1,
+                  -0.28,
+                  0.95
+                ],
+                "up": [
+                  0,
+                  0.95,
+                  0.28
+                ]
+              }
+            },
+            "up": {
+              "root": {
+                "p": [
+                  0,
+                  1.103,
+                  -0.064
+                ]
+              },
+              "legs": {
+                "to": [
+                  0.12,
+                  0.278,
+                  0.035
+                ]
+              },
+              "legL": {
+                "to": [
+                  0.12,
+                  0.278,
+                  0.035
+                ]
+              },
+              "legR": {
+                "to": [
+                  -0.12,
+                  0.278,
+                  0.035
+                ]
+              },
+              "feet": {
+                "fwd": [
+                  0.1,
+                  -0.5,
+                  0.86
+                ],
+                "up": [
+                  0,
+                  0.86,
+                  0.5
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "t-bar-row": [
+      {
+        "key": "rounded-back",
+        "label": "Rounded back",
+        "why": "The lower back rounds over the bar, which loads the spine instead of the back muscles.",
+        "fix": "Keep the chest up and the back flat, hinged at the hips.",
+        "status": "preview",
+        "show": {
+          "pose": "row",
+          "cam": [
+            1,
+            0.25,
+            0.1
+          ]
+        },
+        "patch": {
+          "base": {
+            "spine": [
+              30,
+              0,
+              0
+            ],
+            "neck": [
+              -18,
+              0,
+              0
+            ]
+          }
+        }
+      }
+    ],
+    "triceps-pushdown-straight-bar": [
+      {
+        "key": "elbows-drift",
+        "label": "Elbows drifting forward",
+        "why": "The elbows swing forward and up on the way back, so the shoulders and lats help and the triceps rest.",
+        "fix": "Pin the elbows to your sides; only the forearms move.",
+        "status": "preview",
+        "show": {
+          "pose": "top",
+          "cam": [
+            1,
+            0.2,
+            0.1
+          ]
+        },
+        "patch": {
+          "poses": {
+            "top": {
+              "armL": {
+                "to": [
+                  0.19,
+                  1.25,
+                  0.47
+                ],
+                "pole": [
+                  0.7,
+                  0.1,
+                  -1
+                ]
+              },
+              "armR": {
+                "to": [
+                  -0.19,
+                  1.25,
+                  0.47
+                ],
+                "pole": [
+                  -0.7,
+                  0.1,
+                  -1
+                ]
+              },
+              "spine": [
+                14,
+                0,
+                0
+              ]
+            },
+            "bottom": {
+              "armL": {
+                "pole": [
+                  0.6,
+                  -0.2,
+                  -1
+                ]
+              },
+              "armR": {
+                "pole": [
+                  -0.6,
+                  -0.2,
+                  -1
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
     "triceps-rope-pushdown-cable": [
       {
         "key": "elbows-drift",
@@ -47961,6 +48563,314 @@ window.EXERCISE_3D={
         }
       }
     ]
+  },
+  "tempo": {
+    "ab-wheel-rollout": "hdhu",
+    "ab-wheel-rollout-standing": "hdhu",
+    "arnold-press-dumbbell": "huhd",
+    "assisted-pull-up-machine": "huhd",
+    "back-extension": "hdhu",
+    "back-extension-machine": "huhd",
+    "bayesian-curl-cable": "huhd",
+    "belt-squat-machine": "hdhu",
+    "bench-dip": "hdhu",
+    "bench-press-barbell": "hdhuh",
+    "bench-press-dumbbell": "hdhu",
+    "bench-press-smith-machine": "hdhu",
+    "bent-over-row-barbell": "huhd",
+    "bent-over-row-dumbbell": "huhd",
+    "bent-over-row-reverse-grip-barbell": "huhd",
+    "bicep-curl-barbell": "huhd",
+    "bicep-curl-cable": "huhd",
+    "bicep-curl-dumbbell": "huhdh",
+    "bicep-curl-ez-bar": "huhd",
+    "bicep-curl-rope-cable": "huhd",
+    "bicep-curl-seated-dumbbell": "huhd",
+    "bicep-curl-single-arm-cable": "huhd",
+    "bicycle-crunch": "hmhmhhmhmh",
+    "bird-dog": "hmhmhmhm",
+    "bodyweight-squat": "hdhuh",
+    "box-squat-barbell": "hdhuh",
+    "bulgarian-split-squat-barbell": "hdhu",
+    "bulgarian-split-squat-dumbbell": "hdhu",
+    "bulgarian-split-squat-smith-machine": "hdhu",
+    "burpee": "hmmhmmm",
+    "cable-crossover": "huhd",
+    "cable-crunch": "huhd",
+    "cable-crunch-standing": "huhd",
+    "cable-pull-through": "hdhu",
+    "cable-woodchop": "huhd",
+    "calf-press-leg-press": "huhdh",
+    "calf-raise-barbell": "huhdh",
+    "calf-raise-bodyweight": "huhdh",
+    "calf-raise-dumbbell-single-leg": "huhdh",
+    "calf-raise-hack-squat": "huhdh",
+    "calf-raise-smith-machine": "huhdh",
+    "captain-s-chair-leg-raise": "huhd",
+    "chest-dip": "hdhu",
+    "chest-fly-cable": "huhd",
+    "chest-fly-dumbbell": "hdhu",
+    "chest-press-cable": "huhd",
+    "chest-press-machine": "huhd",
+    "chest-press-plate-loaded": "huhd",
+    "chest-supported-row-dumbbell": "huhd",
+    "chest-supported-row-plate-loaded": "huhd",
+    "chest-supported-t-bar-row-machine": "huhd",
+    "chin-up": "huhd",
+    "chin-up-weighted": "huhd",
+    "close-grip-bench-press-barbell": "hdhu",
+    "close-grip-bench-press-smith-machine": "hdhu",
+    "close-grip-push-up": "hdhu",
+    "concentration-curl-dumbbell": "huhd",
+    "copenhagen-plank": "static",
+    "crunch": "huhd",
+    "curl-smith-machine": "huhd",
+    "dead-bug": "hmhmhmhm",
+    "dead-hang": "static",
+    "deadlift-barbell": "huhd",
+    "deadlift-dumbbell": "huhd",
+    "deadlift-smith-machine": "huhd",
+    "decline-bench-press-barbell": "hdhu",
+    "decline-bench-press-dumbbell": "hdhu",
+    "decline-bench-press-smith-machine": "hdhu",
+    "decline-chest-press-machine": "huhd",
+    "decline-crunch": "huhd",
+    "decline-push-up": "hdhu",
+    "decline-sit-up": "huhd",
+    "deficit-deadlift-barbell": "huhd",
+    "diamond-push-up": "hdhu",
+    "donkey-calf-raise-machine": "huhdh",
+    "donkey-kick-cable": "huhd",
+    "drag-curl-barbell": "huhd",
+    "dragon-flag": "hdhu",
+    "face-pull-cable": "huhd",
+    "floor-press-barbell": "hdhu",
+    "flutter-kick": "hmmhmmhmm",
+    "frog-pump": "huhd",
+    "front-raise-barbell": "huhd",
+    "front-raise-cable": "huhd",
+    "front-raise-dumbbell": "huhd",
+    "front-raise-plate": "huhd",
+    "front-raise-rope-cable": "huhd",
+    "front-squat-barbell": "hdhuh",
+    "front-squat-smith-machine": "hdhuh",
+    "glute-bridge": "huhd",
+    "glute-bridge-barbell": "huhd",
+    "glute-ham-raise": "huhd",
+    "glute-kickback-cable": "huhd",
+    "glute-kickback-machine": "huhd",
+    "glute-kickback-smith-machine": "huhd",
+    "goblet-squat-dumbbell": "hdhuh",
+    "goblet-squat-kettlebell": "hdhuh",
+    "good-morning-barbell": "hdhu",
+    "gundam-chest-press-machine": "huhd",
+    "hack-squat-barbell": "hdhu",
+    "hack-squat-machine": "hdhu",
+    "hammer-curl-cable-rope": "huhd",
+    "hammer-curl-cross-body-dumbbell": "huhd",
+    "hammer-curl-dumbbell": "huhd",
+    "hanging-knee-raise": "huhd",
+    "hanging-leg-raise": "huhd",
+    "high-row-machine": "huhd",
+    "hip-abduction-cable": "huhd",
+    "hip-abductor-machine": "huhd",
+    "hip-adduction-cable": "huhd",
+    "hip-adductor-machine": "huhd",
+    "hip-thrust-barbell": "huhdh",
+    "hip-thrust-dumbbell": "huhd",
+    "hip-thrust-machine": "huhd",
+    "hip-thrust-smith-machine": "huhd",
+    "hollow-hold": "static",
+    "hyperextension-weighted": "hdhu",
+    "incline-bench-press-barbell": "hdhu",
+    "incline-bench-press-dumbbell": "hdhu",
+    "incline-bench-press-smith-machine": "hdhu",
+    "incline-cable-fly": "huhd",
+    "incline-chest-fly-dumbbell": "hdhu",
+    "incline-chest-press-machine": "huhd",
+    "incline-chest-press-plate-loaded": "huhd",
+    "incline-curl-dumbbell": "huhd",
+    "incline-hammer-curl-dumbbell": "huhd",
+    "incline-push-up": "hdhu",
+    "inverted-row": "huhd",
+    "iso-lateral-high-row-plate-loaded": "huhd",
+    "iso-lateral-low-row-plate-loaded": "huhd",
+    "jm-press-barbell": "hdhu",
+    "jump-rope": "hmmhmmhmmhmmhmm",
+    "kettlebell-swing": "huuhddhhuuhddh",
+    "landmine-press": "huhd",
+    "landmine-row": "huhd",
+    "landmine-shoulder-press": "huhd",
+    "lat-pulldown-close-grip-cable": "huhd",
+    "lat-pulldown-machine": "huhd",
+    "lat-pulldown-neutral-grip": "huhd",
+    "lat-pulldown-plate-loaded": "huhd",
+    "lat-pulldown-reverse-grip": "huhd",
+    "lat-pulldown-single-arm-cable": "huhd",
+    "lat-pulldown-v-bar": "huhd",
+    "lat-pulldown-wide-grip-cable": "huhd",
+    "lateral-raise-cable": "huhd",
+    "lateral-raise-dumbbell": "huhdh",
+    "lateral-raise-machine": "huhd",
+    "lateral-raise-plate-loaded": "huhd",
+    "lateral-raise-seated-dumbbell": "huhd",
+    "lateral-raise-single-arm-cable": "huhd",
+    "leg-curl-cable": "huhd",
+    "leg-curl-plate-loaded": "huhd",
+    "leg-extension-machine": "huhd",
+    "leg-press-horizontal": "huhd",
+    "leg-press-machine": "hdhu",
+    "leg-press-single-leg": "huhd",
+    "low-row-machine": "huhd",
+    "low-to-high-cable-fly": "huhd",
+    "lunge-barbell": "hdhuhdhu",
+    "lunge-dumbbell": "hdhuhdhu",
+    "lying-leg-curl-machine": "huhd",
+    "lying-leg-curl-single-leg": "huhd",
+    "lying-leg-raise": "huhd",
+    "lying-triceps-extension-dumbbell": "hdhu",
+    "meadows-row": "huhd",
+    "mountain-climber": "hmmhmmhmm",
+    "nordic-curl": "hdhu",
+    "oblique-crunch-machine": "huhd",
+    "one-arm-row-dumbbell": "huhd",
+    "overhead-cable-curl": "huhd",
+    "overhead-press-barbell": "huhdh",
+    "overhead-press-dumbbell": "huhd",
+    "overhead-press-smith-machine": "huhd",
+    "overhead-squat-barbell": "hdhuh",
+    "overhead-triceps-extension-dumbbell": "huhd",
+    "overhead-triceps-extension-ez-bar": "huhd",
+    "overhead-triceps-extension-single-arm-dumbbell": "huhd",
+    "pallof-press-cable": "hmhm",
+    "pec-deck-machine": "huuuuuhddddd",
+    "pendlay-row-barbell": "huhd",
+    "pendulum-squat-machine": "hddddhuuuu",
+    "plank": "static",
+    "power-clean-barbell": "huuhuhd",
+    "preacher-curl-barbell": "huhd",
+    "preacher-curl-cable": "huhd",
+    "preacher-curl-dumbbell": "huhd",
+    "preacher-curl-ez-bar": "huhd",
+    "preacher-curl-machine": "huuuuuuhdddddd",
+    "pull-up": "huhd",
+    "pull-up-neutral-grip": "huhd",
+    "pull-up-weighted": "huhd",
+    "pull-up-wide-grip": "huhd",
+    "pullover-cable": "huuuuhdddd",
+    "pullover-dumbbell": "hddddhuuuu",
+    "pullover-machine": "huuuuuuhdddddd",
+    "push-press-barbell": "hduhd",
+    "push-up": "hdhuh",
+    "rack-pull-barbell": "huhd",
+    "rear-delt-row-dumbbell": "huhd",
+    "reverse-crunch": "huhd",
+    "reverse-curl-barbell": "huhd",
+    "reverse-curl-cable": "huhd",
+    "reverse-curl-ez-bar": "huhd",
+    "reverse-fly-cable": "huhd",
+    "reverse-fly-dumbbell": "huhd",
+    "reverse-fly-incline-dumbbell": "huhd",
+    "reverse-fly-machine": "huuuuuhddddd",
+    "reverse-fly-seated-dumbbell": "huhd",
+    "reverse-hyper-machine": "huhd",
+    "reverse-lunge-barbell": "hdhuhdhu",
+    "reverse-lunge-dumbbell": "hdhuhdhu",
+    "reverse-lunge-smith-machine": "hdhuhdhu",
+    "reverse-wrist-curl-barbell": "huhd",
+    "reverse-wrist-curl-dumbbell": "huhd",
+    "romanian-deadlift-barbell": "hdhuh",
+    "romanian-deadlift-dumbbell": "hdhu",
+    "romanian-deadlift-smith-machine": "hdhu",
+    "rotator-cuff-external-rotation-cable": "huhd",
+    "row-smith-machine": "huhd",
+    "russian-twist": "hmhmhm",
+    "russian-twist-weighted": "hmhmhm",
+    "seated-abs-machine": "huhd",
+    "seated-bicep-curl-machine": "huuuuuuhdddddd",
+    "seated-calf-raise-machine": "huhdh",
+    "seated-leg-curl-machine": "huhd",
+    "seated-leg-curl-single-leg": "huhd",
+    "seated-overhead-press-barbell": "huhd",
+    "seated-overhead-press-dumbbell": "huhd",
+    "seated-overhead-press-smith-machine": "huhd",
+    "seated-row-cable": "huhdh",
+    "seated-row-machine": "huhd",
+    "seated-row-neutral-grip-cable": "huhdh",
+    "seated-row-single-arm-cable": "huhdh",
+    "seated-row-wide-grip-cable": "huhdh",
+    "shoulder-press-machine": "huhd",
+    "shoulder-press-plate-loaded": "huhd",
+    "shrug-barbell": "huhd",
+    "shrug-cable": "huhd",
+    "shrug-dumbbell": "huhd",
+    "shrug-machine": "huhd",
+    "shrug-smith-machine": "huhd",
+    "side-bend-dumbbell": "hmhmm",
+    "side-plank": "static",
+    "single-arm-pushdown-cable": "huhd",
+    "single-leg-extension-machine": "huhd",
+    "single-leg-hip-thrust": "huhd",
+    "single-leg-romanian-deadlift-dumbbell": "hdhu",
+    "sissy-squat": "hdhu",
+    "sit-up": "huhd",
+    "skull-crusher-cable": "hdhu",
+    "skull-crusher-dumbbell": "hdhu",
+    "skull-crusher-ez-bar": "hdhu",
+    "spider-curl-dumbbell": "huhd",
+    "split-squat-dumbbell": "hdhu",
+    "split-squat-smith-machine": "hdhu",
+    "squat-barbell": "hdhuh",
+    "squat-dumbbell": "hdhuh",
+    "squat-machine": "hddddhuuuu",
+    "squat-smith-machine": "hdhuh",
+    "stair-climber": "hmmhmm",
+    "stair-climber-stepmill": "hmmhmm",
+    "standing-bicep-curl-cable": "huhd",
+    "standing-calf-raise-machine": "huhdh",
+    "standing-lateral-raise-machine": "huhd",
+    "standing-leg-curl-machine": "huhd",
+    "standing-row-cable": "huhd",
+    "step-up-barbell": "huhd",
+    "step-up-dumbbell": "huhd",
+    "step-up-weighted-glute-focus": "huhd",
+    "stiff-leg-deadlift-barbell": "hdhu",
+    "straight-arm-pulldown-cable": "huuuuhdddd",
+    "straight-arm-pulldown-rope": "huuuuhdddd",
+    "sumo-deadlift-barbell": "huhd",
+    "sumo-squat-dumbbell": "hdhuh",
+    "svend-press-plate": "huhd",
+    "swimming": "hmmmmhmmmm",
+    "t-bar-row": "huhd",
+    "thruster-barbell": "hduuhd",
+    "toes-to-bar": "huhd",
+    "torso-rotation-machine": "hmhm",
+    "trap-bar-deadlift": "huhd",
+    "triceps-dip": "hdhu",
+    "triceps-dip-machine": "huhd",
+    "triceps-dip-plate-loaded-machine": "huhd",
+    "triceps-extension-cable": "huhd",
+    "triceps-extension-machine": "huuuuuuhdddddd",
+    "triceps-kickback-cable": "huhd",
+    "triceps-kickback-dumbbell": "huhd",
+    "triceps-pushdown-reverse-grip": "huhd",
+    "triceps-pushdown-straight-bar": "huhd",
+    "triceps-pushdown-v-bar": "huhd",
+    "triceps-rope-pushdown-cable": "huhdh",
+    "turkish-get-up-kettlebell": "hmmmmmhmmmmm",
+    "upright-row-barbell": "huhd",
+    "upright-row-cable": "huhd",
+    "upright-row-dumbbell": "huhd",
+    "v-up": "huhd",
+    "walking-lunge-dumbbell": "hdhuhdhu",
+    "wall-sit": "static",
+    "weighted-dip": "hdhu",
+    "wide-push-up": "hdhu",
+    "wrist-curl-barbell": "huhd",
+    "wrist-curl-dumbbell": "huhd",
+    "y-raise-cable": "huhd",
+    "zercher-squat-barbell": "hdhuh",
+    "zottman-curl-dumbbell": "hmmmm"
   }
 };
 </script>
@@ -48549,6 +49459,18 @@ window.EXERCISE_3D={
     for (const s of en.tempo) { if (x < s.d) return s.move ? Math.sin(Math.PI * x / s.d) : 0; x -= s.d; }
     return 0;
   }
+  // Rep tempo guide (Dec 13 2026): EXERCISE_3D.tempo {id: one letter per recipe tempo segment | 'static'}, made by
+  // tools/exercise-3d/tempo_guide.cjs. u = work (the lift / pull / press), d = slow return, h = pause, m = move (alternating
+  // sides, swings). Neighbouring segments of one kind are joined, so a press split over keyframes reads as one 'work'.
+  // -> null (no guide: continuous cardio, or before load), {static: true} (planks, hangs) or {segs: [{k, d}], total}
+  function tempoGuide(id) {
+    const code = (DATA().tempo || {})[id]; if (!code) return null;
+    if (code === 'static') return { static: true };
+    const r = gl && gl.recipes[id], t = r && r.tempo; if (!t || t.length !== code.length) return null;
+    const segs = [];
+    t.forEach((x, i) => { const k = code[i], d = +x[1] || 0, l = segs[segs.length - 1]; if (l && l.k === k) l.d += d; else segs.push({ k, d }); });
+    return { segs, total: segs.reduce((n, s) => n + s.d, 0) };
+  }
   // the mistake poser for the current recipe (null = off); both halves are framed on the same points so they match in size
   function setMistake(id, key) {
     const m = key ? mistakeOf(id, key) : null;
@@ -48637,9 +49559,4307 @@ window.EXERCISE_3D={
   }
   // Starting view per demo (tools/exercise-3d/best_view.js): the view that shows the worked muscles best, '3d' if none is clearly better
   const best = id => { const v = (DATA().best || {})[id]; return ['3d', 'front', 'side', 'top'].includes(v) ? v : '3d'; };
-  const api = { muscles, best, labels: LABEL, pulseAt: (tempo, t) => pulseAt({ tempo: tempo.map(x => ({ move: x[0] === 'move', d: +x[1] || 0 })), total: tempo.reduce((n, x) => n + (+x[1] || 0), 0) }, t), core, has, load, paint, decodeMasks, mistakes, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
+  const api = { muscles, best, labels: LABEL, tempo: tempoGuide, pulseAt: (tempo, t) => pulseAt({ tempo: tempo.map(x => ({ move: x[0] === 'move', d: +x[1] || 0 })), total: tempo.reduce((n, x) => n + (+x[1] || 0), 0) }, t), core, has, load, paint, decodeMasks, mistakes, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Exercise3D = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+window.EXERCISE_MATCH={
+  "ab-wheel-rollout": [
+    [
+      "abs_rectus"
+    ],
+    [
+      "lats",
+      "obliques",
+      "delt_front",
+      "hip_flexors",
+      "serratus_anterior"
+    ],
+    "Bodyweight",
+    "ab"
+  ],
+  "ab-wheel-rollout-standing": [
+    [
+      "abs_rectus"
+    ],
+    [
+      "lats",
+      "obliques",
+      "delt_front",
+      "hip_flexors",
+      "serratus_anterior"
+    ],
+    "Bodyweight",
+    "ab"
+  ],
+  "air-bike": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "delt_front",
+      "chest_mid",
+      "lats",
+      "triceps_lateral",
+      "biceps_long",
+      "calves_gastrocnemius"
+    ],
+    "Cardio",
+    "air"
+  ],
+  "arnold-press-dumbbell": [
+    [
+      "delt_front",
+      "delt_side"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "traps_upper",
+      "chest_upper"
+    ],
+    "Dumbbell",
+    "arnold"
+  ],
+  "assisted-pull-up-machine": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "biceps_short",
+      "brachialis",
+      "rhomboids",
+      "traps_lower"
+    ],
+    "Machine",
+    "pullup"
+  ],
+  "back-extension": [
+    [
+      "erector_spinae"
+    ],
+    [
+      "glute_max",
+      "hamstrings"
+    ],
+    "Bodyweight",
+    "back"
+  ],
+  "back-extension-machine": [
+    [
+      "erector_spinae"
+    ],
+    [
+      "glute_max",
+      "hamstrings"
+    ],
+    "Machine",
+    "back"
+  ],
+  "bayesian-curl-cable": [
+    [
+      "biceps_long"
+    ],
+    [
+      "biceps_short",
+      "brachialis",
+      "brachioradialis"
+    ],
+    "Cable",
+    "curl"
+  ],
+  "belt-squat-machine": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings",
+      "rectus_femoris"
+    ],
+    "Machine",
+    "squat"
+  ],
+  "bench-dip": [
+    [
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    [
+      "chest_lower",
+      "delt_front"
+    ],
+    "Bodyweight",
+    "dip"
+  ],
+  "bench-press-barbell": [
+    [
+      "chest_mid",
+      "chest_lower"
+    ],
+    [
+      "chest_upper",
+      "delt_front",
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    "Barbell",
+    "bench"
+  ],
+  "bench-press-dumbbell": [
+    [
+      "chest_mid",
+      "chest_lower"
+    ],
+    [
+      "chest_upper",
+      "delt_front",
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    "Dumbbell",
+    "bench"
+  ],
+  "bench-press-smith-machine": [
+    [
+      "chest_mid",
+      "chest_lower"
+    ],
+    [
+      "chest_upper",
+      "delt_front",
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    "Smith machine",
+    "bench"
+  ],
+  "bent-over-row-barbell": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "erector_spinae",
+      "hamstrings",
+      "teres_major"
+    ],
+    "Barbell",
+    "row"
+  ],
+  "bent-over-row-dumbbell": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "erector_spinae",
+      "hamstrings",
+      "teres_major"
+    ],
+    "Dumbbell",
+    "row"
+  ],
+  "bent-over-row-reverse-grip-barbell": [
+    [
+      "lats"
+    ],
+    [
+      "biceps_long",
+      "biceps_short",
+      "rhomboids",
+      "traps_mid",
+      "delt_rear",
+      "erector_spinae"
+    ],
+    "Barbell",
+    "row"
+  ],
+  "bicep-curl-barbell": [
+    [
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "brachialis",
+      "brachioradialis",
+      "delt_front",
+      "forearm_flexors"
+    ],
+    "Barbell",
+    "curl"
+  ],
+  "bicep-curl-cable": [
+    [
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "brachialis",
+      "brachioradialis",
+      "delt_front",
+      "forearm_flexors"
+    ],
+    "Cable",
+    "curl"
+  ],
+  "bicep-curl-dumbbell": [
+    [
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "brachialis",
+      "brachioradialis",
+      "delt_front",
+      "forearm_flexors"
+    ],
+    "Dumbbell",
+    "curl"
+  ],
+  "bicep-curl-ez-bar": [
+    [
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "brachialis",
+      "brachioradialis",
+      "delt_front",
+      "forearm_flexors"
+    ],
+    "Barbell",
+    "curl"
+  ],
+  "bicep-curl-rope-cable": [
+    [
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "brachialis",
+      "brachioradialis",
+      "delt_front",
+      "forearm_flexors"
+    ],
+    "Cable",
+    "curl"
+  ],
+  "bicep-curl-seated-dumbbell": [
+    [
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "brachialis",
+      "brachioradialis",
+      "delt_front",
+      "forearm_flexors"
+    ],
+    "Dumbbell",
+    "curl"
+  ],
+  "bicep-curl-single-arm-cable": [
+    [
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "brachialis",
+      "brachioradialis",
+      "delt_front",
+      "forearm_flexors"
+    ],
+    "Cable",
+    "curl"
+  ],
+  "bicycle-crunch": [
+    [
+      "abs_rectus",
+      "obliques"
+    ],
+    [
+      "hip_flexors",
+      "rectus_femoris"
+    ],
+    "Bodyweight",
+    "bicycle"
+  ],
+  "bird-dog": [
+    [
+      "erector_spinae",
+      "glute_max"
+    ],
+    [
+      "abs_rectus",
+      "obliques",
+      "delt_front",
+      "hamstrings",
+      "glute_med"
+    ],
+    "Bodyweight",
+    "bird"
+  ],
+  "bodyweight-squat": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Bodyweight",
+    "squat"
+  ],
+  "box-squat-barbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "erector_spinae",
+      "hamstrings",
+      "rectus_femoris",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Barbell",
+    "squat"
+  ],
+  "bulgarian-split-squat-barbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "erector_spinae",
+      "hamstrings",
+      "rectus_femoris",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Barbell",
+    "squat"
+  ],
+  "bulgarian-split-squat-dumbbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "erector_spinae",
+      "hamstrings",
+      "rectus_femoris",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Dumbbell",
+    "squat"
+  ],
+  "bulgarian-split-squat-smith-machine": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings",
+      "glute_med",
+      "rectus_femoris"
+    ],
+    "Smith machine",
+    "bulgarian"
+  ],
+  "burpee": [
+    [
+      "quads_vasti",
+      "glute_max",
+      "chest_mid"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "delt_front",
+      "abs_rectus",
+      "calves_gastrocnemius",
+      "hip_flexors"
+    ],
+    "Cardio",
+    "burpee"
+  ],
+  "cable-crossover": [
+    [
+      "chest_mid"
+    ],
+    [
+      "chest_upper",
+      "chest_lower",
+      "delt_front",
+      "biceps_short"
+    ],
+    "Cable",
+    "fly"
+  ],
+  "cable-crunch": [
+    [
+      "abs_rectus"
+    ],
+    [
+      "obliques"
+    ],
+    "Cable",
+    "crunch"
+  ],
+  "cable-crunch-standing": [
+    [
+      "abs_rectus"
+    ],
+    [
+      "obliques"
+    ],
+    "Cable",
+    "crunch"
+  ],
+  "cable-pull-through": [
+    [
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "erector_spinae"
+    ],
+    "Cable",
+    "pull"
+  ],
+  "cable-woodchop": [
+    [
+      "obliques"
+    ],
+    [
+      "abs_rectus",
+      "delt_front",
+      "glute_max",
+      "quads_vasti"
+    ],
+    "Cable",
+    "woodchop"
+  ],
+  "calf-press-leg-press": [
+    [
+      "calves_gastrocnemius"
+    ],
+    [
+      "calves_soleus"
+    ],
+    "Machine",
+    "calf"
+  ],
+  "calf-raise-barbell": [
+    [
+      "calves_gastrocnemius"
+    ],
+    [
+      "calves_soleus"
+    ],
+    "Barbell",
+    "calf"
+  ],
+  "calf-raise-bodyweight": [
+    [
+      "calves_gastrocnemius"
+    ],
+    [
+      "calves_soleus"
+    ],
+    "Bodyweight",
+    "calf"
+  ],
+  "calf-raise-dumbbell-single-leg": [
+    [
+      "calves_gastrocnemius"
+    ],
+    [
+      "calves_soleus"
+    ],
+    "Dumbbell",
+    "calf"
+  ],
+  "calf-raise-hack-squat": [
+    [
+      "calves_gastrocnemius"
+    ],
+    [
+      "calves_soleus"
+    ],
+    "Machine",
+    "calf"
+  ],
+  "calf-raise-smith-machine": [
+    [
+      "calves_gastrocnemius"
+    ],
+    [
+      "calves_soleus"
+    ],
+    "Smith machine",
+    "calf"
+  ],
+  "captain-s-chair-leg-raise": [
+    [
+      "abs_rectus",
+      "hip_flexors"
+    ],
+    [
+      "obliques",
+      "rectus_femoris",
+      "triceps_lateral"
+    ],
+    "Bodyweight",
+    "T38"
+  ],
+  "chest-dip": [
+    [
+      "chest_lower",
+      "chest_mid"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "delt_front"
+    ],
+    "Bodyweight",
+    "dip"
+  ],
+  "chest-fly-cable": [
+    [
+      "chest_mid"
+    ],
+    [
+      "chest_upper",
+      "chest_lower",
+      "delt_front",
+      "biceps_short"
+    ],
+    "Cable",
+    "fly"
+  ],
+  "chest-fly-dumbbell": [
+    [
+      "chest_mid"
+    ],
+    [
+      "chest_upper",
+      "chest_lower",
+      "delt_front",
+      "biceps_short"
+    ],
+    "Dumbbell",
+    "fly"
+  ],
+  "chest-press-cable": [
+    [
+      "chest_mid",
+      "chest_lower"
+    ],
+    [
+      "chest_upper",
+      "delt_front",
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    "Cable",
+    "bench"
+  ],
+  "chest-press-machine": [
+    [
+      "chest_mid",
+      "chest_lower"
+    ],
+    [
+      "chest_upper",
+      "delt_front",
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    "Machine",
+    "bench"
+  ],
+  "chest-press-plate-loaded": [
+    [
+      "chest_mid",
+      "chest_lower"
+    ],
+    [
+      "chest_upper",
+      "delt_front",
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    "Plate-loaded",
+    "bench"
+  ],
+  "chest-supported-row-dumbbell": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "teres_major"
+    ],
+    "Dumbbell",
+    "row"
+  ],
+  "chest-supported-row-machine": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "teres_major"
+    ],
+    "Machine",
+    "row"
+  ],
+  "chest-supported-row-plate-loaded": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "teres_major"
+    ],
+    "Plate-loaded",
+    "row"
+  ],
+  "chest-supported-t-bar-row-machine": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "teres_major"
+    ],
+    "Machine",
+    "row"
+  ],
+  "chin-up": [
+    [
+      "lats",
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "teres_major",
+      "brachialis",
+      "rhomboids",
+      "traps_lower",
+      "abs_rectus"
+    ],
+    "Bodyweight",
+    "chinup"
+  ],
+  "chin-up-weighted": [
+    [
+      "lats",
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "teres_major",
+      "brachialis",
+      "rhomboids",
+      "traps_lower",
+      "abs_rectus"
+    ],
+    "Bodyweight",
+    "chinup"
+  ],
+  "close-grip-bench-press-barbell": [
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "chest_mid"
+    ],
+    [
+      "delt_front",
+      "chest_lower",
+      "chest_upper"
+    ],
+    "Barbell",
+    "bench"
+  ],
+  "close-grip-bench-press-smith-machine": [
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "chest_mid"
+    ],
+    [
+      "delt_front",
+      "chest_lower",
+      "chest_upper"
+    ],
+    "Smith machine",
+    "bench"
+  ],
+  "close-grip-push-up": [
+    [
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    [
+      "chest_mid",
+      "delt_front",
+      "chest_lower",
+      "abs_rectus"
+    ],
+    "Bodyweight",
+    "pushup"
+  ],
+  "concentration-curl-dumbbell": [
+    [
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "brachialis"
+    ],
+    "Dumbbell",
+    "curl"
+  ],
+  "copenhagen-plank": [
+    [
+      "adductors"
+    ],
+    [
+      "obliques",
+      "abs_rectus",
+      "glute_med"
+    ],
+    "Bodyweight",
+    "copenhagen"
+  ],
+  "crunch": [
+    [
+      "abs_rectus"
+    ],
+    [
+      "obliques"
+    ],
+    "Bodyweight",
+    "crunch"
+  ],
+  "curl-smith-machine": [
+    [
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "brachialis",
+      "brachioradialis",
+      "delt_front",
+      "forearm_flexors"
+    ],
+    "Smith machine",
+    "curl"
+  ],
+  "cycling-outdoor": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "calves_gastrocnemius",
+      "rectus_femoris",
+      "hip_flexors"
+    ],
+    "Cardio",
+    "cycle"
+  ],
+  "dead-bug": [
+    [
+      "abs_rectus"
+    ],
+    [
+      "obliques",
+      "hip_flexors"
+    ],
+    "Bodyweight",
+    "dead"
+  ],
+  "dead-hang": [
+    [
+      "forearm_flexors"
+    ],
+    [
+      "lats",
+      "teres_major",
+      "rotator_cuff"
+    ],
+    "Bodyweight",
+    "dead"
+  ],
+  "deadlift-barbell": [
+    [
+      "glute_max",
+      "hamstrings",
+      "erector_spinae"
+    ],
+    [
+      "quads_vasti",
+      "adductors",
+      "traps_upper",
+      "traps_mid",
+      "lats",
+      "forearm_flexors"
+    ],
+    "Barbell",
+    "deadlift"
+  ],
+  "deadlift-dumbbell": [
+    [
+      "glute_max",
+      "hamstrings",
+      "erector_spinae"
+    ],
+    [
+      "quads_vasti",
+      "adductors",
+      "traps_upper",
+      "traps_mid",
+      "lats",
+      "forearm_flexors"
+    ],
+    "Dumbbell",
+    "deadlift"
+  ],
+  "deadlift-smith-machine": [
+    [
+      "glute_max",
+      "hamstrings",
+      "erector_spinae"
+    ],
+    [
+      "quads_vasti",
+      "adductors",
+      "traps_upper",
+      "traps_mid",
+      "lats",
+      "forearm_flexors"
+    ],
+    "Smith machine",
+    "deadlift"
+  ],
+  "decline-bench-press-barbell": [
+    [
+      "chest_lower",
+      "chest_mid"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "delt_front"
+    ],
+    "Barbell",
+    "bench"
+  ],
+  "decline-bench-press-dumbbell": [
+    [
+      "chest_lower",
+      "chest_mid"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "delt_front"
+    ],
+    "Dumbbell",
+    "bench"
+  ],
+  "decline-bench-press-smith-machine": [
+    [
+      "chest_lower",
+      "chest_mid"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "delt_front"
+    ],
+    "Smith machine",
+    "bench"
+  ],
+  "decline-chest-press-machine": [
+    [
+      "chest_lower",
+      "chest_mid"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "delt_front"
+    ],
+    "Machine",
+    "bench"
+  ],
+  "decline-crunch": [
+    [
+      "abs_rectus"
+    ],
+    [
+      "obliques"
+    ],
+    "Bodyweight",
+    "crunch"
+  ],
+  "decline-push-up": [
+    [
+      "chest_upper",
+      "chest_mid"
+    ],
+    [
+      "delt_front",
+      "triceps_long",
+      "triceps_lateral",
+      "serratus_anterior",
+      "abs_rectus"
+    ],
+    "Bodyweight",
+    "pushup"
+  ],
+  "decline-sit-up": [
+    [
+      "abs_rectus",
+      "hip_flexors"
+    ],
+    [
+      "obliques",
+      "rectus_femoris"
+    ],
+    "Bodyweight",
+    "situp"
+  ],
+  "deficit-deadlift-barbell": [
+    [
+      "glute_max",
+      "hamstrings",
+      "erector_spinae"
+    ],
+    [
+      "quads_vasti",
+      "adductors",
+      "traps_upper",
+      "lats",
+      "forearm_flexors"
+    ],
+    "Barbell",
+    "deadlift"
+  ],
+  "diamond-push-up": [
+    [
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    [
+      "chest_mid",
+      "delt_front",
+      "chest_lower",
+      "abs_rectus"
+    ],
+    "Bodyweight",
+    "pushup"
+  ],
+  "donkey-calf-raise-machine": [
+    [
+      "calves_gastrocnemius"
+    ],
+    [
+      "calves_soleus"
+    ],
+    "Machine",
+    "calf"
+  ],
+  "donkey-kick-cable": [
+    [
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "glute_med",
+      "erector_spinae"
+    ],
+    "Cable",
+    "kickback"
+  ],
+  "drag-curl-barbell": [
+    [
+      "biceps_long"
+    ],
+    [
+      "biceps_short",
+      "brachialis",
+      "delt_rear"
+    ],
+    "Barbell",
+    "curl"
+  ],
+  "dragon-flag": [
+    [
+      "abs_rectus"
+    ],
+    [
+      "obliques",
+      "hip_flexors",
+      "lats",
+      "glute_max"
+    ],
+    "Bodyweight",
+    "dragon"
+  ],
+  "elliptical": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "calves_gastrocnemius",
+      "delt_front",
+      "lats"
+    ],
+    "Cardio",
+    "elliptical"
+  ],
+  "face-pull-cable": [
+    [
+      "delt_rear",
+      "rotator_cuff"
+    ],
+    [
+      "traps_mid",
+      "rhomboids",
+      "traps_lower"
+    ],
+    "Cable",
+    "face"
+  ],
+  "farmer-s-walk": [
+    [
+      "forearm_flexors",
+      "traps_upper"
+    ],
+    [
+      "obliques",
+      "abs_rectus",
+      "erector_spinae",
+      "glute_med",
+      "calves_gastrocnemius",
+      "quads_vasti"
+    ],
+    "Dumbbell",
+    "T45"
+  ],
+  "floor-press-barbell": [
+    [
+      "chest_mid",
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    [
+      "delt_front",
+      "chest_lower",
+      "chest_upper"
+    ],
+    "Barbell",
+    "floor"
+  ],
+  "flutter-kick": [
+    [
+      "hip_flexors",
+      "abs_rectus"
+    ],
+    [
+      "rectus_femoris",
+      "obliques"
+    ],
+    "Bodyweight",
+    "flutter"
+  ],
+  "frog-pump": [
+    [
+      "glute_max"
+    ],
+    [
+      "glute_med",
+      "adductors"
+    ],
+    "Bodyweight",
+    "frog"
+  ],
+  "front-raise-barbell": [
+    [
+      "delt_front"
+    ],
+    [
+      "chest_upper",
+      "delt_side",
+      "serratus_anterior"
+    ],
+    "Barbell",
+    "front"
+  ],
+  "front-raise-cable": [
+    [
+      "delt_front"
+    ],
+    [
+      "chest_upper",
+      "delt_side",
+      "serratus_anterior"
+    ],
+    "Cable",
+    "front"
+  ],
+  "front-raise-dumbbell": [
+    [
+      "delt_front"
+    ],
+    [
+      "chest_upper",
+      "delt_side",
+      "serratus_anterior"
+    ],
+    "Dumbbell",
+    "front"
+  ],
+  "front-raise-plate": [
+    [
+      "delt_front"
+    ],
+    [
+      "chest_upper",
+      "delt_side",
+      "serratus_anterior"
+    ],
+    "Plate",
+    "front"
+  ],
+  "front-raise-rope-cable": [
+    [
+      "delt_front"
+    ],
+    [
+      "chest_upper",
+      "delt_side",
+      "serratus_anterior"
+    ],
+    "Cable",
+    "front"
+  ],
+  "front-squat-barbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "erector_spinae",
+      "hamstrings",
+      "rectus_femoris",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Barbell",
+    "squat"
+  ],
+  "front-squat-smith-machine": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "abs_rectus",
+      "erector_spinae",
+      "traps_upper",
+      "rectus_femoris"
+    ],
+    "Smith machine",
+    "squat"
+  ],
+  "glute-bridge": [
+    [
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "adductors",
+      "glute_med"
+    ],
+    "Bodyweight",
+    "glute"
+  ],
+  "glute-bridge-barbell": [
+    [
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "adductors",
+      "glute_med"
+    ],
+    "Barbell",
+    "glute"
+  ],
+  "glute-ham-raise": [
+    [
+      "hamstrings"
+    ],
+    [
+      "calves_gastrocnemius",
+      "glute_max",
+      "erector_spinae"
+    ],
+    "Bodyweight",
+    "glute"
+  ],
+  "glute-kickback-cable": [
+    [
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "glute_med",
+      "erector_spinae"
+    ],
+    "Cable",
+    "kickback"
+  ],
+  "glute-kickback-machine": [
+    [
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "glute_med",
+      "erector_spinae"
+    ],
+    "Machine",
+    "kickback"
+  ],
+  "glute-kickback-smith-machine": [
+    [
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "glute_med",
+      "erector_spinae"
+    ],
+    "Smith machine",
+    "kickback"
+  ],
+  "goblet-squat-dumbbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "erector_spinae",
+      "hamstrings",
+      "rectus_femoris",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Dumbbell",
+    "squat"
+  ],
+  "goblet-squat-kettlebell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "abs_rectus",
+      "erector_spinae",
+      "traps_upper",
+      "rectus_femoris"
+    ],
+    "Kettlebell",
+    "squat"
+  ],
+  "good-morning-barbell": [
+    [
+      "hamstrings",
+      "glute_max"
+    ],
+    [
+      "erector_spinae",
+      "adductors"
+    ],
+    "Barbell",
+    "good"
+  ],
+  "gundam-chest-press-machine": [
+    [
+      "chest_mid"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "delt_front",
+      "chest_upper",
+      "chest_lower"
+    ],
+    "Machine",
+    "bench"
+  ],
+  "hack-squat-barbell": [
+    [
+      "quads_vasti"
+    ],
+    [
+      "glute_max",
+      "adductors",
+      "hamstrings",
+      "forearm_flexors",
+      "traps_upper"
+    ],
+    "Barbell",
+    "hack"
+  ],
+  "hack-squat-machine": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings",
+      "rectus_femoris"
+    ],
+    "Machine",
+    "squat"
+  ],
+  "hammer-curl-cable-rope": [
+    [
+      "brachialis",
+      "brachioradialis"
+    ],
+    [
+      "biceps_long",
+      "biceps_short",
+      "forearm_extensors"
+    ],
+    "Cable",
+    "hammer"
+  ],
+  "hammer-curl-cross-body-dumbbell": [
+    [
+      "brachialis",
+      "brachioradialis"
+    ],
+    [
+      "biceps_long",
+      "biceps_short",
+      "forearm_extensors"
+    ],
+    "Dumbbell",
+    "hammer"
+  ],
+  "hammer-curl-dumbbell": [
+    [
+      "brachialis",
+      "brachioradialis"
+    ],
+    [
+      "biceps_long",
+      "biceps_short",
+      "forearm_extensors"
+    ],
+    "Dumbbell",
+    "hammer"
+  ],
+  "hanging-knee-raise": [
+    [
+      "abs_rectus",
+      "hip_flexors"
+    ],
+    [
+      "obliques",
+      "rectus_femoris",
+      "forearm_flexors",
+      "lats"
+    ],
+    "Bodyweight",
+    "leg"
+  ],
+  "hanging-leg-raise": [
+    [
+      "abs_rectus",
+      "hip_flexors"
+    ],
+    [
+      "obliques",
+      "rectus_femoris",
+      "forearm_flexors",
+      "lats"
+    ],
+    "Bodyweight",
+    "leg"
+  ],
+  "high-row-machine": [
+    [
+      "lats",
+      "teres_major"
+    ],
+    [
+      "traps_mid",
+      "rhomboids",
+      "biceps_long",
+      "brachialis",
+      "delt_rear",
+      "traps_lower"
+    ],
+    "Machine",
+    "row"
+  ],
+  "hip-abduction-cable": [
+    [
+      "glute_med"
+    ],
+    [
+      "glute_max"
+    ],
+    "Cable",
+    "hip"
+  ],
+  "hip-abductor-machine": [
+    [
+      "glute_med"
+    ],
+    [
+      "glute_max"
+    ],
+    "Machine",
+    "hip"
+  ],
+  "hip-adduction-cable": [
+    [
+      "adductors"
+    ],
+    [
+      "hip_flexors"
+    ],
+    "Cable",
+    "hip"
+  ],
+  "hip-adductor-machine": [
+    [
+      "adductors"
+    ],
+    [
+      "hip_flexors"
+    ],
+    "Machine",
+    "hip"
+  ],
+  "hip-thrust-barbell": [
+    [
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "quads_vasti",
+      "adductors",
+      "glute_med"
+    ],
+    "Barbell",
+    "hip"
+  ],
+  "hip-thrust-dumbbell": [
+    [
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "quads_vasti",
+      "adductors",
+      "glute_med"
+    ],
+    "Dumbbell",
+    "hip"
+  ],
+  "hip-thrust-machine": [
+    [
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "quads_vasti",
+      "adductors",
+      "glute_med"
+    ],
+    "Machine",
+    "hip"
+  ],
+  "hip-thrust-smith-machine": [
+    [
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "quads_vasti",
+      "adductors",
+      "glute_med"
+    ],
+    "Smith machine",
+    "hip"
+  ],
+  "hollow-hold": [
+    [
+      "abs_rectus"
+    ],
+    [
+      "hip_flexors",
+      "obliques",
+      "rectus_femoris"
+    ],
+    "Bodyweight",
+    "hollow"
+  ],
+  "hyperextension-weighted": [
+    [
+      "erector_spinae"
+    ],
+    [
+      "glute_max",
+      "hamstrings"
+    ],
+    "Bodyweight",
+    "back"
+  ],
+  "incline-bench-press-barbell": [
+    [
+      "chest_upper"
+    ],
+    [
+      "chest_mid",
+      "delt_front",
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    "Barbell",
+    "bench"
+  ],
+  "incline-bench-press-dumbbell": [
+    [
+      "chest_upper"
+    ],
+    [
+      "chest_mid",
+      "delt_front",
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    "Dumbbell",
+    "bench"
+  ],
+  "incline-bench-press-smith-machine": [
+    [
+      "chest_upper"
+    ],
+    [
+      "chest_mid",
+      "delt_front",
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    "Smith machine",
+    "bench"
+  ],
+  "incline-cable-fly": [
+    [
+      "chest_upper"
+    ],
+    [
+      "chest_mid",
+      "delt_front",
+      "biceps_short"
+    ],
+    "Cable",
+    "fly"
+  ],
+  "incline-chest-fly-dumbbell": [
+    [
+      "chest_upper"
+    ],
+    [
+      "chest_mid",
+      "delt_front",
+      "biceps_short"
+    ],
+    "Dumbbell",
+    "fly"
+  ],
+  "incline-chest-press-machine": [
+    [
+      "chest_upper"
+    ],
+    [
+      "chest_mid",
+      "delt_front",
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    "Machine",
+    "bench"
+  ],
+  "incline-chest-press-plate-loaded": [
+    [
+      "chest_upper"
+    ],
+    [
+      "chest_mid",
+      "delt_front",
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    "Plate-loaded",
+    "bench"
+  ],
+  "incline-curl-dumbbell": [
+    [
+      "biceps_long"
+    ],
+    [
+      "biceps_short",
+      "brachialis",
+      "brachioradialis"
+    ],
+    "Dumbbell",
+    "curl"
+  ],
+  "incline-hammer-curl-dumbbell": [
+    [
+      "brachialis",
+      "brachioradialis"
+    ],
+    [
+      "biceps_long",
+      "biceps_short",
+      "forearm_extensors"
+    ],
+    "Dumbbell",
+    "hammer"
+  ],
+  "incline-push-up": [
+    [
+      "chest_lower",
+      "chest_mid"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "delt_front",
+      "serratus_anterior"
+    ],
+    "Bodyweight",
+    "pushup"
+  ],
+  "inverted-row": [
+    [
+      "traps_mid",
+      "rhomboids",
+      "lats"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "abs_rectus",
+      "glute_max"
+    ],
+    "Bodyweight",
+    "row"
+  ],
+  "iso-lateral-high-row-plate-loaded": [
+    [
+      "lats",
+      "teres_major"
+    ],
+    [
+      "traps_mid",
+      "rhomboids",
+      "biceps_long",
+      "brachialis",
+      "delt_rear",
+      "traps_lower"
+    ],
+    "Plate-loaded",
+    "row"
+  ],
+  "iso-lateral-low-row-plate-loaded": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "teres_major"
+    ],
+    "Plate-loaded",
+    "row"
+  ],
+  "jm-press-barbell": [
+    [
+      "triceps_lateral",
+      "triceps_long"
+    ],
+    [
+      "chest_mid",
+      "delt_front"
+    ],
+    "Barbell",
+    "jm"
+  ],
+  "jump-rope": [
+    [
+      "calves_gastrocnemius",
+      "calves_soleus"
+    ],
+    [
+      "quads_vasti",
+      "glute_max",
+      "delt_side",
+      "forearm_flexors",
+      "tibialis_anterior"
+    ],
+    "Cardio",
+    "jump"
+  ],
+  "kettlebell-swing": [
+    [
+      "glute_max",
+      "hamstrings"
+    ],
+    [
+      "erector_spinae",
+      "abs_rectus",
+      "delt_front",
+      "forearm_flexors",
+      "quads_vasti"
+    ],
+    "Kettlebell",
+    "kb"
+  ],
+  "landmine-press": [
+    [
+      "delt_front",
+      "chest_upper"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "serratus_anterior",
+      "obliques"
+    ],
+    "Barbell",
+    "landmine"
+  ],
+  "landmine-row": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "erector_spinae",
+      "hamstrings"
+    ],
+    "Barbell",
+    "row"
+  ],
+  "landmine-shoulder-press": [
+    [
+      "delt_front",
+      "chest_upper"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "serratus_anterior",
+      "obliques"
+    ],
+    "Barbell",
+    "landmine"
+  ],
+  "lat-pulldown-close-grip-cable": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "rhomboids",
+      "traps_mid",
+      "biceps_long",
+      "biceps_short",
+      "brachialis"
+    ],
+    "Cable",
+    "pulldown"
+  ],
+  "lat-pulldown-machine": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "rhomboids",
+      "traps_mid",
+      "traps_lower",
+      "biceps_short",
+      "brachialis",
+      "delt_rear"
+    ],
+    "Machine",
+    "pulldown"
+  ],
+  "lat-pulldown-neutral-grip": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "brachialis",
+      "brachioradialis",
+      "biceps_long",
+      "rhomboids",
+      "traps_lower"
+    ],
+    "Cable",
+    "pulldown"
+  ],
+  "lat-pulldown-plate-loaded": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "rhomboids",
+      "traps_mid",
+      "traps_lower",
+      "biceps_short",
+      "brachialis",
+      "delt_rear"
+    ],
+    "Plate-loaded",
+    "pulldown"
+  ],
+  "lat-pulldown-reverse-grip": [
+    [
+      "lats",
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "teres_major",
+      "brachialis",
+      "rhomboids",
+      "traps_lower"
+    ],
+    "Cable",
+    "pulldown"
+  ],
+  "lat-pulldown-single-arm-cable": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "biceps_long",
+      "brachialis",
+      "obliques",
+      "rhomboids"
+    ],
+    "Cable",
+    "pulldown"
+  ],
+  "lat-pulldown-v-bar": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "rhomboids",
+      "traps_mid",
+      "biceps_long",
+      "biceps_short",
+      "brachialis"
+    ],
+    "Cable",
+    "pulldown"
+  ],
+  "lat-pulldown-wide-grip-cable": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "rhomboids",
+      "traps_mid",
+      "traps_lower",
+      "biceps_short",
+      "brachialis",
+      "delt_rear"
+    ],
+    "Cable",
+    "pulldown"
+  ],
+  "lateral-raise-cable": [
+    [
+      "delt_side"
+    ],
+    [
+      "delt_front",
+      "traps_upper",
+      "rotator_cuff"
+    ],
+    "Cable",
+    "lateral"
+  ],
+  "lateral-raise-dumbbell": [
+    [
+      "delt_side"
+    ],
+    [
+      "delt_front",
+      "traps_upper",
+      "rotator_cuff"
+    ],
+    "Dumbbell",
+    "lateral"
+  ],
+  "lateral-raise-machine": [
+    [
+      "delt_side"
+    ],
+    [
+      "delt_front",
+      "traps_upper",
+      "rotator_cuff"
+    ],
+    "Machine",
+    "lateral"
+  ],
+  "lateral-raise-plate-loaded": [
+    [
+      "delt_side"
+    ],
+    [
+      "delt_front",
+      "traps_upper",
+      "rotator_cuff"
+    ],
+    "Plate-loaded",
+    "lateral"
+  ],
+  "lateral-raise-seated-dumbbell": [
+    [
+      "delt_side"
+    ],
+    [
+      "delt_front",
+      "traps_upper",
+      "rotator_cuff"
+    ],
+    "Dumbbell",
+    "lateral"
+  ],
+  "lateral-raise-single-arm-cable": [
+    [
+      "delt_side"
+    ],
+    [
+      "delt_front",
+      "traps_upper",
+      "rotator_cuff"
+    ],
+    "Cable",
+    "lateral"
+  ],
+  "leg-curl-cable": [
+    [
+      "hamstrings"
+    ],
+    [
+      "calves_gastrocnemius"
+    ],
+    "Cable",
+    "leg"
+  ],
+  "leg-curl-plate-loaded": [
+    [
+      "hamstrings"
+    ],
+    [
+      "calves_gastrocnemius"
+    ],
+    "Plate-loaded",
+    "leg"
+  ],
+  "leg-extension-machine": [
+    [
+      "quads_vasti",
+      "rectus_femoris"
+    ],
+    [],
+    "Machine",
+    "leg"
+  ],
+  "leg-press-horizontal": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings"
+    ],
+    "Machine",
+    "leg"
+  ],
+  "leg-press-machine": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings"
+    ],
+    "Machine",
+    "leg"
+  ],
+  "leg-press-single-leg": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings",
+      "glute_med"
+    ],
+    "Machine",
+    "leg"
+  ],
+  "low-row-machine": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "teres_major"
+    ],
+    "Machine",
+    "row"
+  ],
+  "low-to-high-cable-fly": [
+    [
+      "chest_upper"
+    ],
+    [
+      "chest_mid",
+      "delt_front",
+      "biceps_short"
+    ],
+    "Cable",
+    "fly"
+  ],
+  "lunge-barbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings",
+      "glute_med",
+      "rectus_femoris",
+      "calves_soleus"
+    ],
+    "Barbell",
+    "lunge"
+  ],
+  "lunge-dumbbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings",
+      "glute_med",
+      "rectus_femoris",
+      "calves_soleus"
+    ],
+    "Dumbbell",
+    "lunge"
+  ],
+  "lying-leg-curl-machine": [
+    [
+      "hamstrings"
+    ],
+    [
+      "calves_gastrocnemius"
+    ],
+    "Machine",
+    "leg"
+  ],
+  "lying-leg-curl-single-leg": [
+    [
+      "hamstrings"
+    ],
+    [
+      "calves_gastrocnemius"
+    ],
+    "Machine",
+    "leg"
+  ],
+  "lying-leg-raise": [
+    [
+      "abs_rectus",
+      "hip_flexors"
+    ],
+    [
+      "rectus_femoris",
+      "obliques"
+    ],
+    "Bodyweight",
+    "leg"
+  ],
+  "lying-triceps-extension-dumbbell": [
+    [
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    [],
+    "Dumbbell",
+    "skullcrusher"
+  ],
+  "meadows-row": [
+    [
+      "lats"
+    ],
+    [
+      "traps_mid",
+      "rhomboids",
+      "delt_rear",
+      "biceps_long",
+      "forearm_flexors"
+    ],
+    "Barbell",
+    "row"
+  ],
+  "mountain-climber": [
+    [
+      "abs_rectus",
+      "hip_flexors"
+    ],
+    [
+      "delt_front",
+      "obliques",
+      "quads_vasti",
+      "chest_mid",
+      "rectus_femoris"
+    ],
+    "Cardio",
+    "mountain"
+  ],
+  "nordic-curl": [
+    [
+      "hamstrings"
+    ],
+    [
+      "calves_gastrocnemius",
+      "glute_max"
+    ],
+    "Bodyweight",
+    "nordic"
+  ],
+  "oblique-crunch-machine": [
+    [
+      "obliques"
+    ],
+    [
+      "abs_rectus"
+    ],
+    "Machine",
+    "crunch"
+  ],
+  "one-arm-row-dumbbell": [
+    [
+      "lats"
+    ],
+    [
+      "rhomboids",
+      "traps_mid",
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "teres_major"
+    ],
+    "Dumbbell",
+    "row"
+  ],
+  "overhead-cable-curl": [
+    [
+      "biceps_short"
+    ],
+    [
+      "biceps_long",
+      "brachialis"
+    ],
+    "Cable",
+    "curl"
+  ],
+  "overhead-press-barbell": [
+    [
+      "delt_front"
+    ],
+    [
+      "delt_side",
+      "triceps_long",
+      "triceps_lateral",
+      "traps_upper",
+      "chest_upper",
+      "serratus_anterior",
+      "abs_rectus",
+      "obliques"
+    ],
+    "Barbell",
+    "ohp"
+  ],
+  "overhead-press-dumbbell": [
+    [
+      "delt_front"
+    ],
+    [
+      "delt_side",
+      "triceps_long",
+      "triceps_lateral",
+      "traps_upper",
+      "chest_upper",
+      "serratus_anterior",
+      "abs_rectus",
+      "obliques"
+    ],
+    "Dumbbell",
+    "ohp"
+  ],
+  "overhead-press-smith-machine": [
+    [
+      "delt_front"
+    ],
+    [
+      "delt_side",
+      "triceps_long",
+      "triceps_lateral",
+      "traps_upper",
+      "chest_upper",
+      "serratus_anterior",
+      "abs_rectus",
+      "obliques"
+    ],
+    "Smith machine",
+    "ohp"
+  ],
+  "overhead-squat-barbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "erector_spinae",
+      "hamstrings",
+      "rectus_femoris",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Barbell",
+    "squat"
+  ],
+  "overhead-triceps-extension-dumbbell": [
+    [
+      "triceps_long"
+    ],
+    [
+      "triceps_lateral"
+    ],
+    "Dumbbell",
+    "tri"
+  ],
+  "overhead-triceps-extension-ez-bar": [
+    [
+      "triceps_long"
+    ],
+    [
+      "triceps_lateral"
+    ],
+    "Barbell",
+    "tri"
+  ],
+  "overhead-triceps-extension-single-arm-dumbbell": [
+    [
+      "triceps_long"
+    ],
+    [
+      "triceps_lateral"
+    ],
+    "Dumbbell",
+    "tri"
+  ],
+  "pallof-press-cable": [
+    [
+      "obliques"
+    ],
+    [
+      "abs_rectus",
+      "delt_front",
+      "glute_med"
+    ],
+    "Cable",
+    "pallof"
+  ],
+  "pec-deck-machine": [
+    [
+      "chest_mid"
+    ],
+    [
+      "chest_upper",
+      "chest_lower",
+      "delt_front"
+    ],
+    "Machine",
+    "pec"
+  ],
+  "pendlay-row-barbell": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "erector_spinae",
+      "biceps_long",
+      "brachialis",
+      "hamstrings"
+    ],
+    "Barbell",
+    "row"
+  ],
+  "pendulum-squat-machine": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings",
+      "rectus_femoris"
+    ],
+    "Machine",
+    "squat"
+  ],
+  "plank": [
+    [
+      "abs_rectus"
+    ],
+    [
+      "obliques",
+      "delt_front",
+      "serratus_anterior",
+      "glute_max",
+      "quads_vasti"
+    ],
+    "Bodyweight",
+    "plank"
+  ],
+  "power-clean-barbell": [
+    [
+      "glute_max",
+      "hamstrings",
+      "quads_vasti",
+      "traps_upper"
+    ],
+    [
+      "erector_spinae",
+      "calves_gastrocnemius",
+      "delt_front",
+      "forearm_flexors"
+    ],
+    "Barbell",
+    "clean"
+  ],
+  "preacher-curl-barbell": [
+    [
+      "biceps_short",
+      "brachialis"
+    ],
+    [
+      "biceps_long",
+      "brachioradialis"
+    ],
+    "Barbell",
+    "curl"
+  ],
+  "preacher-curl-cable": [
+    [
+      "biceps_short",
+      "brachialis"
+    ],
+    [
+      "biceps_long",
+      "brachioradialis"
+    ],
+    "Cable",
+    "curl"
+  ],
+  "preacher-curl-dumbbell": [
+    [
+      "biceps_short",
+      "brachialis"
+    ],
+    [
+      "biceps_long",
+      "brachioradialis"
+    ],
+    "Dumbbell",
+    "curl"
+  ],
+  "preacher-curl-ez-bar": [
+    [
+      "biceps_short",
+      "brachialis"
+    ],
+    [
+      "biceps_long",
+      "brachioradialis"
+    ],
+    "Barbell",
+    "curl"
+  ],
+  "preacher-curl-machine": [
+    [
+      "biceps_short",
+      "brachialis"
+    ],
+    [
+      "biceps_long",
+      "brachioradialis"
+    ],
+    "Machine",
+    "curl"
+  ],
+  "pull-up": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "rhomboids",
+      "traps_lower",
+      "biceps_short",
+      "brachialis",
+      "delt_rear",
+      "abs_rectus"
+    ],
+    "Bodyweight",
+    "pullup"
+  ],
+  "pull-up-neutral-grip": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "brachialis",
+      "brachioradialis",
+      "biceps_long",
+      "rhomboids",
+      "traps_lower"
+    ],
+    "Bodyweight",
+    "pullup"
+  ],
+  "pull-up-weighted": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "rhomboids",
+      "traps_lower",
+      "biceps_short",
+      "brachialis",
+      "delt_rear",
+      "abs_rectus"
+    ],
+    "Bodyweight",
+    "pullup"
+  ],
+  "pull-up-wide-grip": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "rhomboids",
+      "traps_mid",
+      "traps_lower",
+      "delt_rear",
+      "brachialis",
+      "biceps_short"
+    ],
+    "Bodyweight",
+    "pullup"
+  ],
+  "pullover-cable": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "chest_lower",
+      "serratus_anterior"
+    ],
+    "Cable",
+    "pullover"
+  ],
+  "pullover-dumbbell": [
+    [
+      "lats",
+      "chest_mid"
+    ],
+    [
+      "triceps_long",
+      "teres_major",
+      "serratus_anterior",
+      "chest_lower"
+    ],
+    "Dumbbell",
+    "pullover"
+  ],
+  "pullover-machine": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "chest_lower",
+      "serratus_anterior"
+    ],
+    "Machine",
+    "pullover"
+  ],
+  "push-press-barbell": [
+    [
+      "delt_front"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "quads_vasti",
+      "glute_max",
+      "delt_side",
+      "traps_upper",
+      "calves_gastrocnemius"
+    ],
+    "Barbell",
+    "push"
+  ],
+  "push-up": [
+    [
+      "chest_mid",
+      "chest_lower"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "delt_front",
+      "chest_upper",
+      "serratus_anterior",
+      "abs_rectus"
+    ],
+    "Bodyweight",
+    "pushup"
+  ],
+  "rack-pull-barbell": [
+    [
+      "erector_spinae",
+      "glute_max",
+      "traps_upper"
+    ],
+    [
+      "hamstrings",
+      "traps_mid",
+      "lats",
+      "forearm_flexors"
+    ],
+    "Barbell",
+    "rack"
+  ],
+  "rear-delt-row-dumbbell": [
+    [
+      "delt_rear"
+    ],
+    [
+      "traps_mid",
+      "rhomboids",
+      "brachialis",
+      "biceps_long",
+      "rotator_cuff"
+    ],
+    "Dumbbell",
+    "rear"
+  ],
+  "reverse-crunch": [
+    [
+      "abs_rectus"
+    ],
+    [
+      "obliques",
+      "hip_flexors"
+    ],
+    "Bodyweight",
+    "rev"
+  ],
+  "reverse-curl-barbell": [
+    [
+      "brachioradialis",
+      "brachialis"
+    ],
+    [
+      "forearm_extensors",
+      "biceps_long",
+      "biceps_short"
+    ],
+    "Barbell",
+    "reverse"
+  ],
+  "reverse-curl-cable": [
+    [
+      "brachioradialis",
+      "brachialis"
+    ],
+    [
+      "forearm_extensors",
+      "biceps_long",
+      "biceps_short"
+    ],
+    "Cable",
+    "reverse"
+  ],
+  "reverse-curl-ez-bar": [
+    [
+      "brachioradialis",
+      "brachialis"
+    ],
+    [
+      "forearm_extensors",
+      "biceps_long",
+      "biceps_short"
+    ],
+    "Barbell",
+    "reverse"
+  ],
+  "reverse-fly-cable": [
+    [
+      "delt_rear"
+    ],
+    [
+      "rhomboids",
+      "traps_mid",
+      "delt_side",
+      "rotator_cuff"
+    ],
+    "Cable",
+    "rear"
+  ],
+  "reverse-fly-dumbbell": [
+    [
+      "delt_rear"
+    ],
+    [
+      "rhomboids",
+      "traps_mid",
+      "delt_side",
+      "rotator_cuff"
+    ],
+    "Dumbbell",
+    "rear"
+  ],
+  "reverse-fly-incline-dumbbell": [
+    [
+      "delt_rear"
+    ],
+    [
+      "rhomboids",
+      "traps_mid",
+      "delt_side",
+      "rotator_cuff"
+    ],
+    "Dumbbell",
+    "rear"
+  ],
+  "reverse-fly-machine": [
+    [
+      "delt_rear"
+    ],
+    [
+      "rhomboids",
+      "traps_mid",
+      "delt_side",
+      "rotator_cuff"
+    ],
+    "Machine",
+    "rear"
+  ],
+  "reverse-fly-seated-dumbbell": [
+    [
+      "delt_rear"
+    ],
+    [
+      "rhomboids",
+      "traps_mid",
+      "delt_side",
+      "rotator_cuff"
+    ],
+    "Dumbbell",
+    "rear"
+  ],
+  "reverse-hyper-machine": [
+    [
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "erector_spinae"
+    ],
+    "Machine",
+    "reverse"
+  ],
+  "reverse-lunge-barbell": [
+    [
+      "glute_max",
+      "quads_vasti"
+    ],
+    [
+      "hamstrings",
+      "adductors",
+      "glute_med"
+    ],
+    "Barbell",
+    "lunge"
+  ],
+  "reverse-lunge-dumbbell": [
+    [
+      "glute_max",
+      "quads_vasti"
+    ],
+    [
+      "hamstrings",
+      "adductors",
+      "glute_med"
+    ],
+    "Dumbbell",
+    "lunge"
+  ],
+  "reverse-lunge-smith-machine": [
+    [
+      "glute_max",
+      "quads_vasti"
+    ],
+    [
+      "hamstrings",
+      "adductors",
+      "glute_med"
+    ],
+    "Smith machine",
+    "lunge"
+  ],
+  "reverse-wrist-curl-barbell": [
+    [
+      "forearm_extensors"
+    ],
+    [
+      "brachioradialis"
+    ],
+    "Barbell",
+    "wrist"
+  ],
+  "reverse-wrist-curl-dumbbell": [
+    [
+      "forearm_extensors"
+    ],
+    [
+      "brachioradialis"
+    ],
+    "Dumbbell",
+    "wrist"
+  ],
+  "romanian-deadlift-barbell": [
+    [
+      "hamstrings",
+      "glute_max"
+    ],
+    [
+      "erector_spinae",
+      "adductors",
+      "forearm_flexors"
+    ],
+    "Barbell",
+    "rdl"
+  ],
+  "romanian-deadlift-dumbbell": [
+    [
+      "hamstrings",
+      "glute_max"
+    ],
+    [
+      "erector_spinae",
+      "adductors",
+      "forearm_flexors"
+    ],
+    "Dumbbell",
+    "rdl"
+  ],
+  "romanian-deadlift-smith-machine": [
+    [
+      "hamstrings",
+      "glute_max"
+    ],
+    [
+      "erector_spinae",
+      "adductors",
+      "forearm_flexors"
+    ],
+    "Smith machine",
+    "rdl"
+  ],
+  "rotator-cuff-external-rotation-cable": [
+    [
+      "rotator_cuff"
+    ],
+    [
+      "delt_rear"
+    ],
+    "Cable",
+    "external"
+  ],
+  "row-smith-machine": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "erector_spinae",
+      "hamstrings",
+      "teres_major"
+    ],
+    "Smith machine",
+    "row"
+  ],
+  "rowing-machine": [
+    [
+      "quads_vasti",
+      "glute_max",
+      "lats"
+    ],
+    [
+      "hamstrings",
+      "traps_mid",
+      "rhomboids",
+      "biceps_long",
+      "delt_rear",
+      "erector_spinae",
+      "calves_gastrocnemius"
+    ],
+    "Cardio",
+    "row"
+  ],
+  "running-outdoor": [
+    [
+      "quads_vasti",
+      "glute_max",
+      "calves_gastrocnemius"
+    ],
+    [
+      "hamstrings",
+      "calves_soleus",
+      "hip_flexors",
+      "tibialis_anterior",
+      "abs_rectus"
+    ],
+    "Cardio",
+    "run"
+  ],
+  "russian-twist": [
+    [
+      "obliques"
+    ],
+    [
+      "abs_rectus",
+      "hip_flexors"
+    ],
+    "Bodyweight",
+    "russian"
+  ],
+  "russian-twist-weighted": [
+    [
+      "obliques"
+    ],
+    [
+      "abs_rectus",
+      "hip_flexors"
+    ],
+    "Bodyweight",
+    "russian"
+  ],
+  "seated-abs-machine": [
+    [
+      "abs_rectus"
+    ],
+    [
+      "obliques"
+    ],
+    "Machine",
+    "crunch"
+  ],
+  "seated-bicep-curl-machine": [
+    [
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "brachialis",
+      "brachioradialis",
+      "delt_front",
+      "forearm_flexors"
+    ],
+    "Machine",
+    "curl"
+  ],
+  "seated-calf-raise-machine": [
+    [
+      "calves_soleus"
+    ],
+    [
+      "calves_gastrocnemius"
+    ],
+    "Machine",
+    "calf"
+  ],
+  "seated-leg-curl-machine": [
+    [
+      "hamstrings"
+    ],
+    [
+      "calves_gastrocnemius"
+    ],
+    "Machine",
+    "leg"
+  ],
+  "seated-leg-curl-single-leg": [
+    [
+      "hamstrings"
+    ],
+    [
+      "calves_gastrocnemius"
+    ],
+    "Machine",
+    "leg"
+  ],
+  "seated-overhead-press-barbell": [
+    [
+      "delt_front"
+    ],
+    [
+      "delt_side",
+      "triceps_long",
+      "triceps_lateral",
+      "traps_upper",
+      "chest_upper",
+      "serratus_anterior"
+    ],
+    "Barbell",
+    "ohp"
+  ],
+  "seated-overhead-press-dumbbell": [
+    [
+      "delt_front"
+    ],
+    [
+      "delt_side",
+      "triceps_long",
+      "triceps_lateral",
+      "traps_upper",
+      "chest_upper",
+      "serratus_anterior"
+    ],
+    "Dumbbell",
+    "ohp"
+  ],
+  "seated-overhead-press-smith-machine": [
+    [
+      "delt_front"
+    ],
+    [
+      "delt_side",
+      "triceps_long",
+      "triceps_lateral",
+      "traps_upper",
+      "chest_upper",
+      "serratus_anterior"
+    ],
+    "Smith machine",
+    "ohp"
+  ],
+  "seated-row-cable": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "teres_major",
+      "erector_spinae"
+    ],
+    "Cable",
+    "row"
+  ],
+  "seated-row-machine": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "teres_major",
+      "erector_spinae"
+    ],
+    "Machine",
+    "row"
+  ],
+  "seated-row-neutral-grip-cable": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "teres_major",
+      "erector_spinae"
+    ],
+    "Cable",
+    "row"
+  ],
+  "seated-row-single-arm-cable": [
+    [
+      "lats"
+    ],
+    [
+      "rhomboids",
+      "traps_mid",
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "teres_major"
+    ],
+    "Cable",
+    "row"
+  ],
+  "seated-row-wide-grip-cable": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "teres_major",
+      "erector_spinae"
+    ],
+    "Cable",
+    "row"
+  ],
+  "shoulder-press-machine": [
+    [
+      "delt_front"
+    ],
+    [
+      "delt_side",
+      "triceps_long",
+      "triceps_lateral",
+      "traps_upper",
+      "chest_upper",
+      "serratus_anterior"
+    ],
+    "Machine",
+    "ohp"
+  ],
+  "shoulder-press-plate-loaded": [
+    [
+      "delt_front"
+    ],
+    [
+      "delt_side",
+      "triceps_long",
+      "triceps_lateral",
+      "traps_upper",
+      "chest_upper",
+      "serratus_anterior"
+    ],
+    "Plate-loaded",
+    "ohp"
+  ],
+  "shrug-barbell": [
+    [
+      "traps_upper"
+    ],
+    [
+      "traps_mid",
+      "forearm_flexors"
+    ],
+    "Barbell",
+    "shrug"
+  ],
+  "shrug-cable": [
+    [
+      "traps_upper"
+    ],
+    [
+      "traps_mid",
+      "forearm_flexors"
+    ],
+    "Cable",
+    "shrug"
+  ],
+  "shrug-dumbbell": [
+    [
+      "traps_upper"
+    ],
+    [
+      "traps_mid",
+      "forearm_flexors"
+    ],
+    "Dumbbell",
+    "shrug"
+  ],
+  "shrug-machine": [
+    [
+      "traps_upper"
+    ],
+    [
+      "traps_mid",
+      "forearm_flexors"
+    ],
+    "Machine",
+    "shrug"
+  ],
+  "shrug-smith-machine": [
+    [
+      "traps_upper"
+    ],
+    [
+      "traps_mid",
+      "forearm_flexors"
+    ],
+    "Smith machine",
+    "shrug"
+  ],
+  "side-bend-dumbbell": [
+    [
+      "obliques"
+    ],
+    [
+      "erector_spinae",
+      "abs_rectus"
+    ],
+    "Dumbbell",
+    "side"
+  ],
+  "side-plank": [
+    [
+      "obliques"
+    ],
+    [
+      "glute_med",
+      "abs_rectus",
+      "delt_side"
+    ],
+    "Bodyweight",
+    "side"
+  ],
+  "single-arm-pushdown-cable": [
+    [
+      "triceps_lateral"
+    ],
+    [
+      "triceps_long",
+      "forearm_extensors"
+    ],
+    "Cable",
+    "pushdown"
+  ],
+  "single-leg-extension-machine": [
+    [
+      "quads_vasti",
+      "rectus_femoris"
+    ],
+    [],
+    "Machine",
+    "leg"
+  ],
+  "single-leg-hip-thrust": [
+    [
+      "glute_max"
+    ],
+    [
+      "glute_med",
+      "hamstrings",
+      "quads_vasti",
+      "adductors"
+    ],
+    "Bodyweight",
+    "hip"
+  ],
+  "single-leg-romanian-deadlift-dumbbell": [
+    [
+      "hamstrings",
+      "glute_max"
+    ],
+    [
+      "glute_med",
+      "erector_spinae",
+      "adductors",
+      "obliques"
+    ],
+    "Dumbbell",
+    "rdl"
+  ],
+  "sissy-squat": [
+    [
+      "quads_vasti",
+      "rectus_femoris"
+    ],
+    [
+      "abs_rectus",
+      "hip_flexors"
+    ],
+    "Bodyweight",
+    "sissy"
+  ],
+  "sit-up": [
+    [
+      "abs_rectus",
+      "hip_flexors"
+    ],
+    [
+      "obliques",
+      "rectus_femoris"
+    ],
+    "Bodyweight",
+    "situp"
+  ],
+  "ski-erg": [
+    [
+      "lats",
+      "abs_rectus"
+    ],
+    [
+      "triceps_long",
+      "teres_major",
+      "glute_max",
+      "hamstrings",
+      "delt_rear"
+    ],
+    "Cardio",
+    "ski"
+  ],
+  "skull-crusher-cable": [
+    [
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    [],
+    "Cable",
+    "skullcrusher"
+  ],
+  "skull-crusher-dumbbell": [
+    [
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    [],
+    "Dumbbell",
+    "skullcrusher"
+  ],
+  "skull-crusher-ez-bar": [
+    [
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    [],
+    "Barbell",
+    "skullcrusher"
+  ],
+  "spider-curl-dumbbell": [
+    [
+      "biceps_short"
+    ],
+    [
+      "biceps_long",
+      "brachialis"
+    ],
+    "Dumbbell",
+    "curl"
+  ],
+  "split-squat-dumbbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "erector_spinae",
+      "hamstrings",
+      "rectus_femoris",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Dumbbell",
+    "squat"
+  ],
+  "split-squat-smith-machine": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings",
+      "glute_med",
+      "rectus_femoris"
+    ],
+    "Smith machine",
+    "split"
+  ],
+  "squat-barbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "erector_spinae",
+      "hamstrings",
+      "rectus_femoris",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Barbell",
+    "squat"
+  ],
+  "squat-dumbbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "erector_spinae",
+      "hamstrings",
+      "rectus_femoris",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Dumbbell",
+    "squat"
+  ],
+  "squat-machine": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings",
+      "rectus_femoris"
+    ],
+    "Machine",
+    "squat"
+  ],
+  "squat-smith-machine": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "erector_spinae",
+      "hamstrings",
+      "rectus_femoris",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Smith machine",
+    "squat"
+  ],
+  "stair-climber": [
+    [
+      "glute_max",
+      "quads_vasti"
+    ],
+    [
+      "hamstrings",
+      "calves_gastrocnemius"
+    ],
+    "Cardio",
+    "stair"
+  ],
+  "stair-climber-stepmill": [
+    [
+      "glute_max",
+      "quads_vasti"
+    ],
+    [
+      "hamstrings",
+      "calves_gastrocnemius"
+    ],
+    "Cardio",
+    "stair"
+  ],
+  "standing-bicep-curl-cable": [
+    [
+      "biceps_long",
+      "biceps_short"
+    ],
+    [
+      "brachialis",
+      "brachioradialis",
+      "delt_front",
+      "forearm_flexors"
+    ],
+    "Cable",
+    "curl"
+  ],
+  "standing-calf-raise-machine": [
+    [
+      "calves_gastrocnemius"
+    ],
+    [
+      "calves_soleus"
+    ],
+    "Machine",
+    "calf"
+  ],
+  "standing-lateral-raise-machine": [
+    [
+      "delt_side"
+    ],
+    [
+      "delt_front",
+      "traps_upper",
+      "rotator_cuff"
+    ],
+    "Machine",
+    "lateral"
+  ],
+  "standing-leg-curl-machine": [
+    [
+      "hamstrings"
+    ],
+    [
+      "calves_gastrocnemius"
+    ],
+    "Machine",
+    "leg"
+  ],
+  "standing-row-cable": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "abs_rectus",
+      "erector_spinae"
+    ],
+    "Cable",
+    "row"
+  ],
+  "stationary-bike": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "calves_gastrocnemius",
+      "rectus_femoris",
+      "hip_flexors"
+    ],
+    "Cardio",
+    "cycle"
+  ],
+  "step-up-barbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "glute_med",
+      "adductors",
+      "calves_gastrocnemius"
+    ],
+    "Barbell",
+    "step"
+  ],
+  "step-up-dumbbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "glute_med",
+      "adductors",
+      "calves_gastrocnemius"
+    ],
+    "Dumbbell",
+    "step"
+  ],
+  "step-up-weighted-glute-focus": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "glute_med",
+      "adductors",
+      "calves_gastrocnemius"
+    ],
+    "Bodyweight",
+    "step"
+  ],
+  "stiff-leg-deadlift-barbell": [
+    [
+      "hamstrings"
+    ],
+    [
+      "glute_max",
+      "erector_spinae",
+      "adductors",
+      "forearm_flexors"
+    ],
+    "Barbell",
+    "stiff"
+  ],
+  "straight-arm-pulldown-cable": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "triceps_long",
+      "chest_lower",
+      "abs_rectus"
+    ],
+    "Cable",
+    "straight"
+  ],
+  "straight-arm-pulldown-rope": [
+    [
+      "lats"
+    ],
+    [
+      "teres_major",
+      "triceps_long",
+      "chest_lower",
+      "abs_rectus"
+    ],
+    "Cable",
+    "straight"
+  ],
+  "sumo-deadlift-barbell": [
+    [
+      "glute_max",
+      "adductors",
+      "quads_vasti"
+    ],
+    [
+      "hamstrings",
+      "erector_spinae",
+      "traps_upper",
+      "forearm_flexors"
+    ],
+    "Barbell",
+    "deadlift"
+  ],
+  "sumo-squat-dumbbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "erector_spinae",
+      "hamstrings",
+      "rectus_femoris",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Dumbbell",
+    "squat"
+  ],
+  "svend-press-plate": [
+    [
+      "chest_mid"
+    ],
+    [
+      "chest_upper",
+      "delt_front",
+      "triceps_lateral"
+    ],
+    "Plate",
+    "svend"
+  ],
+  "swimming": [
+    [
+      "lats",
+      "delt_front"
+    ],
+    [
+      "chest_mid",
+      "triceps_long",
+      "rotator_cuff",
+      "abs_rectus",
+      "glute_max",
+      "quads_vasti"
+    ],
+    "Cardio",
+    "swim"
+  ],
+  "t-bar-row": [
+    [
+      "lats",
+      "traps_mid",
+      "rhomboids"
+    ],
+    [
+      "delt_rear",
+      "biceps_long",
+      "brachialis",
+      "erector_spinae",
+      "hamstrings"
+    ],
+    "Barbell",
+    "row"
+  ],
+  "thruster-barbell": [
+    [
+      "quads_vasti",
+      "glute_max",
+      "delt_front"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "delt_side",
+      "abs_rectus",
+      "traps_upper"
+    ],
+    "Barbell",
+    "thruster"
+  ],
+  "toes-to-bar": [
+    [
+      "abs_rectus",
+      "hip_flexors"
+    ],
+    [
+      "lats",
+      "obliques",
+      "forearm_flexors",
+      "rectus_femoris"
+    ],
+    "Bodyweight",
+    "toes"
+  ],
+  "torso-rotation-machine": [
+    [
+      "obliques"
+    ],
+    [
+      "abs_rectus"
+    ],
+    "Machine",
+    "torso"
+  ],
+  "trap-bar-deadlift": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "hamstrings",
+      "erector_spinae",
+      "traps_upper",
+      "forearm_flexors",
+      "adductors"
+    ],
+    "Barbell",
+    "deadlift"
+  ],
+  "treadmill-incline-walk": [
+    [
+      "glute_max",
+      "quads_vasti",
+      "calves_gastrocnemius"
+    ],
+    [
+      "hamstrings",
+      "calves_soleus"
+    ],
+    "Cardio",
+    "walk"
+  ],
+  "treadmill-run": [
+    [
+      "quads_vasti",
+      "glute_max",
+      "calves_gastrocnemius"
+    ],
+    [
+      "hamstrings",
+      "calves_soleus",
+      "hip_flexors",
+      "tibialis_anterior",
+      "abs_rectus"
+    ],
+    "Cardio",
+    "run"
+  ],
+  "triceps-dip": [
+    [
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    [
+      "chest_lower",
+      "delt_front"
+    ],
+    "Bodyweight",
+    "dip"
+  ],
+  "triceps-dip-machine": [
+    [
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    [
+      "chest_lower",
+      "delt_front"
+    ],
+    "Machine",
+    "dip"
+  ],
+  "triceps-dip-plate-loaded-machine": [
+    [
+      "triceps_long",
+      "triceps_lateral"
+    ],
+    [
+      "chest_lower",
+      "delt_front"
+    ],
+    "Plate-loaded",
+    "dip"
+  ],
+  "triceps-extension-cable": [
+    [
+      "triceps_long"
+    ],
+    [
+      "triceps_lateral"
+    ],
+    "Cable",
+    "tri"
+  ],
+  "triceps-extension-machine": [
+    [
+      "triceps_lateral",
+      "triceps_long"
+    ],
+    [],
+    "Machine",
+    "tri"
+  ],
+  "triceps-kickback-cable": [
+    [
+      "triceps_lateral",
+      "triceps_long"
+    ],
+    [
+      "delt_rear"
+    ],
+    "Cable",
+    "kickback"
+  ],
+  "triceps-kickback-dumbbell": [
+    [
+      "triceps_lateral",
+      "triceps_long"
+    ],
+    [
+      "delt_rear"
+    ],
+    "Dumbbell",
+    "kickback"
+  ],
+  "triceps-pushdown-reverse-grip": [
+    [
+      "triceps_lateral"
+    ],
+    [
+      "triceps_long",
+      "forearm_extensors"
+    ],
+    "Cable",
+    "pushdown"
+  ],
+  "triceps-pushdown-straight-bar": [
+    [
+      "triceps_lateral"
+    ],
+    [
+      "triceps_long",
+      "forearm_extensors"
+    ],
+    "Cable",
+    "pushdown"
+  ],
+  "triceps-pushdown-v-bar": [
+    [
+      "triceps_lateral"
+    ],
+    [
+      "triceps_long",
+      "forearm_extensors"
+    ],
+    "Cable",
+    "pushdown"
+  ],
+  "triceps-rope-pushdown-cable": [
+    [
+      "triceps_lateral"
+    ],
+    [
+      "triceps_long"
+    ],
+    "Cable",
+    "pushdown"
+  ],
+  "turkish-get-up-kettlebell": [
+    [
+      "delt_front",
+      "obliques"
+    ],
+    [
+      "abs_rectus",
+      "glute_max",
+      "quads_vasti",
+      "triceps_lateral",
+      "rotator_cuff",
+      "hamstrings"
+    ],
+    "Kettlebell",
+    "tgu"
+  ],
+  "upright-row-barbell": [
+    [
+      "delt_side",
+      "traps_upper"
+    ],
+    [
+      "delt_front",
+      "biceps_long",
+      "brachialis"
+    ],
+    "Barbell",
+    "upright"
+  ],
+  "upright-row-cable": [
+    [
+      "delt_side",
+      "traps_upper"
+    ],
+    [
+      "delt_front",
+      "biceps_long",
+      "brachialis"
+    ],
+    "Cable",
+    "upright"
+  ],
+  "upright-row-dumbbell": [
+    [
+      "delt_side",
+      "traps_upper"
+    ],
+    [
+      "delt_front",
+      "biceps_long",
+      "brachialis"
+    ],
+    "Dumbbell",
+    "upright"
+  ],
+  "v-up": [
+    [
+      "abs_rectus",
+      "hip_flexors"
+    ],
+    [
+      "rectus_femoris",
+      "obliques"
+    ],
+    "Bodyweight",
+    "v"
+  ],
+  "walking-lunge-dumbbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "hamstrings",
+      "glute_med",
+      "rectus_femoris",
+      "calves_soleus"
+    ],
+    "Dumbbell",
+    "lunge"
+  ],
+  "walking-outdoor": [
+    [
+      "glute_max",
+      "quads_vasti",
+      "calves_gastrocnemius"
+    ],
+    [
+      "hamstrings",
+      "tibialis_anterior",
+      "hip_flexors"
+    ],
+    "Cardio",
+    "walk"
+  ],
+  "wall-sit": [
+    [
+      "quads_vasti"
+    ],
+    [
+      "glute_max",
+      "rectus_femoris",
+      "calves_soleus"
+    ],
+    "Bodyweight",
+    "wall"
+  ],
+  "weighted-dip": [
+    [
+      "chest_lower",
+      "chest_mid"
+    ],
+    [
+      "triceps_long",
+      "triceps_lateral",
+      "delt_front"
+    ],
+    "Bodyweight",
+    "dip"
+  ],
+  "wide-push-up": [
+    [
+      "chest_mid",
+      "chest_lower"
+    ],
+    [
+      "delt_front",
+      "chest_upper",
+      "triceps_lateral",
+      "abs_rectus"
+    ],
+    "Bodyweight",
+    "pushup"
+  ],
+  "wrist-curl-barbell": [
+    [
+      "forearm_flexors"
+    ],
+    [],
+    "Barbell",
+    "wrist"
+  ],
+  "wrist-curl-dumbbell": [
+    [
+      "forearm_flexors"
+    ],
+    [],
+    "Dumbbell",
+    "wrist"
+  ],
+  "y-raise-cable": [
+    [
+      "traps_lower",
+      "delt_side"
+    ],
+    [
+      "traps_mid",
+      "delt_rear",
+      "rotator_cuff"
+    ],
+    "Cable",
+    "y"
+  ],
+  "zercher-squat-barbell": [
+    [
+      "quads_vasti",
+      "glute_max"
+    ],
+    [
+      "adductors",
+      "erector_spinae",
+      "hamstrings",
+      "rectus_femoris",
+      "abs_rectus",
+      "calves_soleus"
+    ],
+    "Barbell",
+    "squat"
+  ],
+  "zottman-curl-dumbbell": [
+    [
+      "biceps_long",
+      "biceps_short",
+      "brachioradialis"
+    ],
+    [
+      "brachialis",
+      "forearm_extensors"
+    ],
+    "Dumbbell",
+    "zottman"
+  ]
+};
+</script>
+<script>
+/* ExerciseMatch (Dec 13 2026, Mizan exercise animation project): matching by worked muscles, for two things
+ *  - similar(id)  swaps that work the same muscles, best first, one per kind of equipment (the 3D demo's full view
+ *                 lists them as "Same muscles, other equipment", tap one to watch its demo)
+ *  - warmup(ids)  a short warm-up matched to the day's muscles: easy cardio, then bodyweight / light moves that
+ *                 have a 3D demo, then ramp-up sets of the first main lift
+ * Data: window.EXERCISE_MATCH {app id: [primary[], secondary[], equipment kind, family]} from the project's exercise
+ * research (tools/exercise-match/build_muscles.py). Plain JS, no network. Exposes window.ExerciseMatch.
+ */
+(function (root) {
+  'use strict';
+  const DATA = () => root.EXERCISE_MATCH || {};
+  const row = id => DATA()[id] || null;
+  // muscle vector: main muscle 2, helping muscle 1
+  function vec(id) { const r = row(id); if (!r) return null; const v = {}; r[1].forEach(m => { v[m] = 1; }); r[0].forEach(m => { v[m] = 2; }); return v; }
+  // 0..1 cosine match of the two exercises' muscle vectors (1 = same muscles, same emphasis)
+  function score(a, b) {
+    const x = vec(a), y = vec(b); if (!x || !y) return 0;
+    let d = 0, nx = 0, ny = 0;
+    for (const k in x) { d += x[k] * (y[k] || 0); nx += x[k] * x[k]; }
+    for (const k in y) ny += y[k] * y[k];
+    return nx && ny ? d / Math.sqrt(nx * ny) : 0;
+  }
+  const EQ_WORDS = ['barbell', 'dumbbell', 'cable', 'machine', 'smith', 'plate', 'loaded', 'ez', 'bar', 'kettlebell', 'bodyweight'];
+  const isCardio = id => { const r = row(id); return !!r && r[2] === 'Cardio'; };
+  // Hip hinges Aziz skips (deadlifts, RDLs, hip thrusts, back extensions...): ExerciseSwap's own rule when present
+  const avoided = (id, name) => { const S = root.ExerciseSwap; return !!(S && S.isAvoided && (S.isAvoided(name || '') || S.isAvoided(id.replace(/-/g, ' ')))); };
+
+  // Swaps for `id`: same muscles (match >= min), one per equipment kind, other equipment first, like-for-like movement
+  // (same family) ahead of a different movement at the same match. opts: {limit 4, min 0.8, has(id) (only ids with a
+  // demo), name(id) (for the avoid check)} -> [{id, match (0-100), equip, same: same family}]
+  function similar(id, opts) {
+    opts = opts || {};
+    const me = row(id); if (!me) return [];
+    const limit = opts.limit || 4, min = opts.min == null ? 0.8 : opts.min, has = opts.has || (() => true), name = opts.name || (() => '');
+    // tie-break between equal matches: shares name words with this exercise (squat -> squat), then the plainer name
+    const words = k => k.split('-').filter(w => !EQ_WORDS.includes(w)), mine = words(id);
+    const near = k => { const w = words(k), shared = w.filter(x => mine.includes(x)).length; return 0.02 * shared - 0.005 * (w.length - shared); };
+    const cand = Object.keys(DATA()).filter(k => k !== id && has(k) && isCardio(k) === isCardio(id) && !avoided(k, name(k)))
+      .map(k => { const s = score(id, k), r = row(k), same = !!me[3] && r[3] === me[3]; return { id: k, s, equip: r[2], same, rank: s + (same ? 0.04 : 0) + near(k) }; })
+      .filter(c => c.s >= min)
+      .sort((a, b) => b.rank - a.rank || a.id.localeCompare(b.id));
+    const out = [], kinds = new Set();
+    for (const pass of [c => c.equip !== me[2], () => true]) {
+      for (const c of cand) { if (out.length >= limit) break; if (kinds.has(c.equip) || out.includes(c) || !pass(c)) continue; kinds.add(c.equip); out.push(c); }
+    }
+    return out.map(c => ({ id: c.id, match: Math.round(c.s * 100), equip: c.equip, same: c.same }));
+  }
+
+  // ---------- Warm-up ----------
+  const GROUP = {
+    legs: ['quads_vasti', 'rectus_femoris', 'hamstrings', 'adductors', 'glute_max', 'glute_med', 'calves_gastrocnemius', 'calves_soleus', 'tibialis_anterior'],
+    push: ['chest_upper', 'chest_mid', 'chest_lower', 'serratus_anterior', 'triceps_long', 'triceps_lateral'],
+    shoulders: ['delt_front', 'delt_side', 'delt_rear', 'rotator_cuff'],
+    pull: ['lats', 'teres_major', 'rhomboids', 'traps_mid', 'traps_lower', 'traps_upper', 'biceps_long', 'biceps_short', 'brachialis', 'brachioradialis'],
+    core: ['abs_rectus', 'obliques', 'hip_flexors', 'erector_spinae']
+  };
+  const GROUP_NAME = { legs: 'legs', push: 'chest and triceps', shoulders: 'shoulders', pull: 'back and biceps', core: 'core' };
+  // every id here has a reviewed 3D demo; no hip hinges (Aziz skips them), bodyweight or the lightest weight only
+  const WARM = {
+    cardio: { legs: 'stationary-bike', push: 'elliptical', shoulders: 'elliptical', pull: 'rowing-machine', core: 'elliptical' },
+    prep: {
+      legs: [['bodyweight-squat', '10 slow reps, a little deeper each time'], ['calf-raise-bodyweight', '12 reps']],
+      push: [['incline-push-up', '10 easy reps'], ['push-up', '6 reps, stop well short of hard']],
+      shoulders: [['rotator-cuff-external-rotation-cable', '12 light reps per arm'], ['lateral-raise-dumbbell', '12 reps with the lightest dumbbells']],
+      pull: [['dead-hang', '2 × 20 s'], ['face-pull-cable', '15 light reps']],
+      core: [['dead-bug', '6 per side'], ['bird-dog', '6 per side']]
+    }
+  };
+  // share of the day's muscle work per group (main muscle 2, helping 1), biggest first
+  function groups(ids) {
+    const sum = {}; let tot = 0;
+    (ids || []).forEach(id => { const v = vec(id); if (!v || isCardio(id)) return; for (const m in v) for (const g in GROUP) if (GROUP[g].includes(m)) { sum[g] = (sum[g] || 0) + v[m]; tot += v[m]; } });
+    return Object.keys(sum).map(g => ({ g, share: sum[g] / tot })).sort((a, b) => b.share - a.share);
+  }
+  // -> null (nothing to match) or {groups: [names], minutes, cardio: {id, dose}, moves: [{id, dose, for}], ramp: first main lift id | null}
+  // opts.has(id): only ids with a demo (missing ones are skipped); opts.weighted(id): the lift takes ramp-up sets
+  function warmup(ids, opts) {
+    opts = opts || {}; const has = opts.has || (() => true);
+    const gs = groups(ids).filter((x, i) => i === 0 || x.share >= 0.2).slice(0, 2);
+    if (!gs.length) return null;
+    const top = gs[0].g, moves = [], take = (g, n) => { for (const [id, dose] of WARM.prep[g]) { if (n <= 0) break; if (has(id) && !moves.some(m => m.id === id)) { moves.push({ id, dose, for: GROUP_NAME[g] }); n--; } } };
+    take(top, gs.length > 1 ? 2 : 3); if (gs[1]) take(gs[1].g, 1);
+    const cid = WARM.cardio[top], cardio = has(cid) ? { id: cid, dose: '3–5 min easy, breathing a little harder by the end' } : null;
+    const ramp = (ids || []).find(id => row(id) && !isCardio(id) && (opts.weighted ? opts.weighted(id) : true)) || null;
+    return { groups: gs.map(x => GROUP_NAME[x.g]), minutes: (cardio ? 4 : 0) + moves.length + (ramp ? 3 : 0), cardio, moves, ramp };
+  }
+
+  // The workout's warm-up card (workout-logger calls this; it shows until the first set is ticked). A <details> that
+  // starts closed; whether it is open survives the logger's re-renders. o: {anim (ExerciseAnim instance), name(id),
+  // weighted(id)}
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  let warmOpen = false, bound = false;
+  function warmupHtml(ids, o) {
+    o = o || {}; const an = o.anim, name = o.name || (id => id);
+    const has = id => !!(an && an.has && an.has(id)) && !!(root.Exercise3D && root.Exercise3D.has && root.Exercise3D.has(id));
+    const w = warmup(ids, { has, weighted: o.weighted }); if (!w) return '';
+    if (!bound && typeof document !== 'undefined') {
+      bound = true;
+      document.addEventListener('toggle', ev => { if (ev.target && ev.target.classList && ev.target.classList.contains('wu')) warmOpen = ev.target.open; }, true);
+      if (!document.getElementById('wu-style')) { const st = document.createElement('style'); st.id = 'wu-style'; st.textContent = css; document.head.appendChild(st); }
+    }
+    const steps = (w.cardio ? [w.cardio] : []).concat(w.moves), n = steps.length + (w.ramp ? 1 : 0);
+    return '<details class="wu"' + (warmOpen ? ' open' : '') + '><summary><span class="wu-h">Warm-up · about ' + w.minutes + ' min</span><span class="wu-sub">Matched to today’s ' + esc(w.groups.join(', ')) + '</span></summary><ol class="wu-list">' +
+      steps.map((x, i) => '<li><div class="wu-demo">' + (an.cardHtml(x.id, 'ea-mini', { tag: 'Warm-up ' + (i + 1) + ' of ' + n }) || '') + '</div><div class="wu-txt"><b>' + esc(name(x.id)) + '</b><span>' + esc(x.dose) + '</span>' + (x.for ? '<em>For your ' + esc(x.for) + '</em>' : '<em>Easy cardio to warm up</em>') + '</div></li>').join('') +
+      (w.ramp ? '<li class="wu-ramp"><div class="wu-txt"><b>Ramp-up sets · ' + esc(name(w.ramp)) + '</b><span>2–3 lighter sets before your first working set: about 50%, 70% and 85% of the working weight, 3–5 reps each.</span><em>Exercise menu (•••) → Add warm-up sets puts them in for you.</em></div></li>' : '') +
+      '</ol><p class="wu-note">Light and easy: this should leave you warm, not tired.</p></details>';
+  }
+  const css = [
+    '.wu{margin:.5rem 0 .8rem;border:1px solid var(--line,#dde1e6);border-radius:var(--r,12px);background:var(--surface,#fff)}',
+    '.wu summary{display:flex;flex-direction:column;gap:1px;padding:.6rem .75rem;cursor:pointer;list-style:none;min-height:44px;justify-content:center}',
+    '.wu summary::-webkit-details-marker{display:none}.wu summary::after{content:"Show";position:absolute;right:1.6rem;font-size:.78rem;font-weight:600;color:var(--accent,#e8672f)}.wu[open] summary::after{content:"Hide"}',
+    '.wu{position:relative}.wu-h{font-weight:700;font-size:.95rem}.wu-sub{font-size:.8rem;color:var(--muted,#6b7280);padding-right:3rem}',
+    '.wu-list{list-style:none;margin:0;padding:0 .6rem .2rem}.wu-list li{display:flex;gap:10px;align-items:center;padding:.35rem 0;border-top:1px solid var(--line,#eceef1)}',
+    '.wu-demo{flex:0 0 46%;min-width:0}.wu .ea-card.ea-mini{height:120px;margin:0}',
+    '.wu-txt{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:.85rem}.wu-txt b{font-size:.9rem;line-height:1.25}.wu-txt em{font-style:normal;font-size:.76rem;color:var(--muted,#6b7280)}',
+    '.wu-ramp .wu-txt{padding:.2rem 0}.wu-note{margin:0;padding:.2rem .75rem .65rem;font-size:.78rem;color:var(--muted,#6b7280)}'
+  ].join('\n');
+
+  const api = { score, similar, groups, warmup, warmupHtml, css, data: DATA, GROUP, WARM };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.ExerciseMatch = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>
