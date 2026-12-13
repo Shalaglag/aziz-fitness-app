@@ -77,7 +77,7 @@ test('raised straight views: only demos in the app, only Front / Side, small lif
   assert.ok(v['bench-press-barbell'] && v['bench-press-barbell'].side > 0, 'the pilot side view looks over the plate');
   for (const [id, e] of Object.entries(v)) {
     assert.ok(DATA.recipes[id], id + ' has a demo');
-    for (const [k, lift] of Object.entries(e)) { assert.ok(['front', 'side'].includes(k), id + ' view ' + k); assert.ok(lift > 0 && lift <= 0.6, id + ' lift ' + lift); }
+    for (const [k, lift] of Object.entries(e)) { assert.ok(['front', 'side', 'frontYaw', 'sideYaw'].includes(k), id + ' view ' + k); assert.ok(lift > 0 && lift <= (k.endsWith('Yaw') ? 0.8 : 0.6), id + ' ' + k + ' ' + lift); }
   }
 });
 
@@ -166,4 +166,11 @@ test('one dumbbell in both hands is held by its heads, with a cached hand pose f
       assert.ok(cache[`${s}|${g.radius.toFixed(4)}|${g.thumb}`], id + ' ' + s + ' hand pose is pre-solved (no first-frame stall)'); } }
   const gear = fs.readFileSync(R + 'app/3d/rx/gear.js', 'utf8');
   assert.match(gear, /function holdBoth\(/); assert.match(gear, /DB_HEAD = \{ r: 0\.0876, w: 0\.091, x: 0\.118 \}/, 'checker proxy = the drawn 20 kg head');
+});
+
+test('see-through equipment: only fixed pieces fade, never the lifted weight, and the check is throttled', () => {
+  const s = fs.readFileSync(R + 'modules/exercise-3d/exercise-3d.js', 'utf8');
+  assert.match(s, /p\.group && !p\.update/, 'moving gear (bar, plates, handles) is never faded');
+  assert.match(s, /now - en\.stAt < 250/, 'raycasts at most 4 times a second while turning');
+  assert.match(s, /seeThrough\(camera\);\s*gl\.U\.mus/, 'checked after framing, before drawing');
 });
