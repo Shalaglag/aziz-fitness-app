@@ -785,6 +785,27 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       await page.close();
     });
 
+    await t.test("rest timer: the last set of an exercise shows the next exercise's demo in the rest panel; a set with more to come does not", async () => {
+      const { page, errors } = await openApp(browser, PHONES[0], seed);
+      await openTrain(page);
+      const r = await page.evaluate(async () => {
+        const b = document.createElement("button"); b.dataset.a = "startTpl"; b.dataset.id = "push-a"; document.getElementById("lbHost").appendChild(b); b.click(); b.remove(); await new Promise(r => setTimeout(r, 300));
+        const rows = [...document.querySelectorAll('.lb-live-body .lb-chk[data-ei="0"]')];
+        document.querySelectorAll('.lb-live-body .lb-setrow:not(.head)').forEach(r => [["w", "60"], ["r", "10"]].forEach(([k, v]) => { const i = r.querySelector(`input[data-k="${k}"]`); if (i) { i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); } }));
+        const tick = async si => { const x = document.querySelector(`.lb-live-body .lb-chk[data-ei="0"][data-si="${si}"]`); if (x && x.getAttribute("aria-pressed") !== "true") x.click(); await new Promise(r => setTimeout(r, 150)); };
+        await tick(rows[0].dataset.si);
+        const mid = document.querySelectorAll(".lb-rest .ea-mini").length;
+        for (const c of rows.slice(1)) await tick(c.dataset.si);
+        const card = document.querySelector(".lb-rest .ea-mini");
+        return { n: rows.length, mid, next: card && card.dataset.ea, rest: !!document.querySelector(".lb-rest:not([hidden])") };
+      });
+      assert.ok(r.n >= 2 && r.rest, "rest runs after the last set: " + JSON.stringify(r));
+      assert.strictEqual(r.mid, 0, "no demo while more sets of the same exercise are left");
+      assert.ok(r.next, "the next exercise's demo plays during the rest: " + JSON.stringify(r));
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
+
     await t.test("workout logger: the green 'Beat last time' line shows for a lift done before, in List view and after ticking a set", async () => {
       // Regression guard (Aziz, Nov 3): this motivating line must never silently vanish from the live workout.
       const { page, errors } = await openApp(browser, PHONES[0], seed);
