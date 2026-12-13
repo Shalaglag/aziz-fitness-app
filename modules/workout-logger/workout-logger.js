@@ -1927,6 +1927,7 @@ Power Clean (Barbell)|Other|Barbell|`;
     let html = '<div class="lb-live-meta"><input class="lb-title-in" value="' + esc(d.name) + '" data-in="wName" aria-label="Name">' +
       (E.mode === 'template' ? '<label class="lb-field inline">Folder<input class="lb-input" value="' + esc(d.folder || '') + '" data-in="tFolder"></label>' : '<p class="lb-muted small">' + fmtDate(d.start, { weekday: 'long', month: 'short', day: 'numeric' }) + ' · started ' + fmtTime(d.start) + '</p>') +
       '<textarea class="lb-input lb-notes" rows="1" placeholder="' + (E.mode === 'template' ? 'Template notes' : 'Workout notes') + '" data-in="wNotes">' + esc(d.notes || '') + '</textarea></div>';
+    html += warmHtml();
     d.exercises.forEach((e, i) => {
       const ex = getEx(e.exId), f = fieldsFor(ex), prev = prevFor(e);
       if (e.ss && !ssColors[e.ss]) ssColors[e.ss] = Object.keys(ssColors).length;
@@ -2014,6 +2015,13 @@ Power Clean (Barbell)|Other|Barbell|`;
     }
     return out;
   }
+  // Warm-up matched to today's muscles (modules/exercise-match, owned by the animation project): easy cardio, two or
+  // three light moves with their 3D demos, then ramp-up sets of the first lift. Shown until the first set is ticked.
+  function warmHtml() {
+    const M = global.ExerciseMatch, an = S.opts && S.opts.anim;
+    if (!M || !M.warmupHtml || !an || !an.has || !E || E.mode !== 'live' || E.doc.exercises.some(e => (e.sets || []).some(x => x.done))) return '';
+    return M.warmupHtml(E.doc.exercises.map(e => e.exId), { anim: an, name: id => getEx(id).name, weighted: id => isWeighted(getEx(id)) });
+  }
   function gymHtml() {
     const d = E.doc;
     if (!fixCur()) return '<div class="lb-gym"><div class="lb-gym-card center"><p>No sets in this workout yet.</p><button class="lb-btn primary wide" data-a="addEx">Add exercises</button></div></div>';
@@ -2030,7 +2038,7 @@ Power Clean (Barbell)|Other|Barbell|`;
       (E.flash ? (typeof E.flash === 'object' && PRC ? PRC.bannerHtml(E.flash, esc) : '<div class="lb-gym-pr" role="status">New record · ' + esc(E.flash) + '</div>') : '') +
       '<div class="lb-gym-top"><span>Exercise ' + (ei + 1) + ' of ' + d.exercises.length + ' · ' + prog.done + '/' + prog.total + ' sets</span>' +
       (e.ss ? '<span class="lb-gym-ss ss' + (ssIds.indexOf(e.ss) % 4) + '">Superset ' + String.fromCharCode(65 + ssIds.indexOf(e.ss)) + ' · ' + (partners.findIndex(o => o.k === ei) + 1) + '/' + partners.length + '</span>' : '') + '</div>' +
-      '<div class="lb-gym-prog" role="progressbar" aria-label="Sets done" aria-valuemin="0" aria-valuemax="' + prog.total + '" aria-valuenow="' + prog.done + '"><i style="--p:' + (prog.total ? (prog.done / prog.total).toFixed(4) : 0) + '"></i></div>' +
+      '<div class="lb-gym-prog" role="progressbar" aria-label="Sets done" aria-valuemin="0" aria-valuemax="' + prog.total + '" aria-valuenow="' + prog.done + '"><i style="--p:' + (prog.total ? (prog.done / prog.total).toFixed(4) : 0) + '"></i></div>' + warmHtml() +
       '<div class="lb-gym-headrow"><button class="lb-gym-name" data-a="exOpen" data-id="' + e.exId + '">' + esc(ex.name) + '</button><span class="lb-gym-headend">' + demoSlot(e.exId, 'toggle') + '<button class="lb-icon" data-a="exMenu" data-ei="' + ei + '" aria-label="Exercise options">•••</button></span></div>' +
       demoSlot(e.exId, 'card') +
       (e.ss ? '<p class="lb-muted small">Alternate with ' + esc(partners.filter(o => o.k !== ei).map(o => getEx(o.x.exId).name).join(', ')) + ', rest after the round.</p>' : '') +

@@ -1994,6 +1994,7 @@
   const pitchOf = (view, d) => (view === '3d' ? ((d.cam && d.cam.pitch) || 0.15) : view === 'top' ? 1.15 : 0.08);
   // Speeds the card's speed button steps through (1 = the demo's own tempo)
   const SPEEDS = [1, 0.5, 0.25, 1.5];
+  const TEMPO_WORDS = { u: '▲ Work', d: '▼ Slow return', h: 'Pause', m: 'Move' };
   const speedLbl = v => (v === 0.5 ? '½×' : v === 0.25 ? '¼×' : v === 1.5 ? '1.5×' : '1×');
   // One-side demos (single arm / single leg / split stance): the full view offers Mirror to show the other side
   const ONE_SIDE = /single|one[- ]arm|one[- ]leg|1[- ]arm|unilateral|split squat|lunge|step[- ]?up|pistol|kickback|concentration|alternat/i;
@@ -2044,17 +2045,17 @@
     const modeOf = id => { const st = state(id); return clipFor(id) && !st.clipFailed ? st.mode : '3d'; };
     const has = id => !!DEFS[id];
     const mirrorable = id => !!DEFS[id] && ONE_SIDE.test(DEFS[id].name || id);
-    function cardHtml(id, cls) {
+    function cardHtml(id, cls, o) {
       if (!has(id)) return '';
       const st = state(id), d = DEFS[id], c = clipFor(id), live = c && !st.clipFailed, mode = modeOf(id);
       // ea-mini (the rest timer's next-exercise demo): picture only, one button to open it full screen
       if (cls === 'ea-mini') return '<div class="ea-card ea-mini" data-ea="' + esc(id) + '" data-mode="3d"' + (st.mirror ? ' data-mirror="1"' : '') + '><canvas role="img" aria-label="Animated demo: ' + esc(d.name) + '"></canvas>' +
-        '<span class="ea-tag">Next · ' + esc(d.name) + '</span><div class="ea-ctl"><span class="ea-sp"></span><button type="button" data-ea-full aria-label="Open the demo full screen">⤢</button></div></div>';
+        '<span class="ea-tag">' + esc(o && o.tag != null ? o.tag : 'Next · ' + d.name) + '</span><div class="ea-ctl"><span class="ea-sp"></span><button type="button" data-ea-full aria-label="Open the demo full screen">⤢</button></div></div>';
       const tag = mode === 'clip' ? 'Video demo' + (c.status === 'approved' ? '' : ' · preview') : (root.Exercise3D && root.Exercise3D.has(id) ? '3D body · preview · drag to turn' : '3D guide · drag to turn');
       return '<div class="ea-card' + (cls ? ' ' + cls : '') + '" data-ea="' + esc(id) + '" data-mode="' + mode + '"' + (live ? ' data-clip="1"' : '') + (st.mirror ? ' data-mirror="1"' : '') + (mxCur(id) ? ' data-mx="1"' : '') + '>' +
         (live ? '<video muted loop playsinline preload="metadata" src="' + esc((clipData().base || 'clips/') + c.file) + '" aria-label="Video demo: ' + esc(d.name) + '"></video>' : '') +
         '<canvas role="img" aria-label="Animated demo: ' + esc(d.name) + '"></canvas>' +
-        '<span class="ea-tag">' + tag + '</span>' + mxBtn(id) +
+        '<span class="ea-tag">' + tag + '</span>' + mxBtn(id) + '<div class="ea-tp" hidden></div>' +
         '<div class="ea-mx" aria-live="polite">' + mxLabels(id) + '</div>' +
         (live ? '<div class="ea-mode" role="group" aria-label="Demo type">' + [['clip', 'Video'], ['3d', 'Rotate']].map(m => '<button type="button" data-ea-mode="' + m[0] + '" aria-pressed="' + (mode === m[0]) + '">' + m[1] + '</button>').join('') + '</div>' : '') +
         '<div class="ea-ctl"><span class="ea-views">' + ['3d', 'front', 'side', 'top'].map(v => '<button type="button" data-ea-view="' + v + '" aria-pressed="' + (st.view === v) + '">' + VIEW_NAMES[v] + '</button>').join('') + '</span>' +
@@ -2073,6 +2074,34 @@
       out.shadow = lum < 0.45 ? 'rgba(0,0,0,0.45)' : 'rgba(20,30,50,0.18)';
       return out;
     }
+    // Rep tempo guide (Dec 13 2026): a strip under the 3D demo, one block per part of the rep (red = work, amber = slow
+    // return, grey = pause), a marker that moves with the demo and the current part's name and length at this speed.
+    function tempoOf(id) { const E3 = root.Exercise3D; return E3 && E3.tempo && E3.has(id) ? E3.tempo(id) : null; }
+    function tempoDraw(el, id, st) {
+      const box = el.querySelector('.ea-tp'); if (!box) return;
+      const g = tempoOf(id);
+      if (!g) { if (!box.hidden) { box.hidden = true; el.removeAttribute('data-tp'); } return; }
+      if (box._id !== id) {
+        box._id = id; box._i = -1; box.hidden = false; el.setAttribute('data-tp', '1');
+        box.innerHTML = g.static ? '<span class="ea-tp-w h">Hold steady · breathe</span>' : '<span class="ea-tp-w"></span><div class="ea-tp-bar">' + g.segs.map(sg => '<i class="' + sg.k + '" style="flex:' + sg.d.toFixed(2) + '"></i>').join('') + '<b class="ea-tp-cur"></b></div>';
+      }
+      if (g.static) return;
+      const t = ((st.t % 1) + 1) % 1; let x = t * g.total, i = 0;
+      while (i < g.segs.length - 1 && x >= g.segs[i].d) { x -= g.segs[i].d; i++; }
+      const cur = box.querySelector('.ea-tp-cur'); if (cur) cur.style.left = (t * 100).toFixed(2) + '%';
+      const key = i + '|' + st.speed;
+      if (box._i !== key) {
+        box._i = key; const sg = g.segs[i], w = box.querySelector('.ea-tp-w');
+        if (w) { w.className = 'ea-tp-w ' + sg.k; w.textContent = TEMPO_WORDS[sg.k] + ' · ' + (sg.d / (st.speed || 1)).toFixed(1) + ' s'; }
+        box.querySelectorAll('.ea-tp-bar i').forEach((n, j) => n.classList.toggle('on', j === i));
+      }
+    }
+    // full-view line: the whole rep in words, at the card's speed ("Work 1.0 s · Pause 0.3 s · Slow return 1.4 s")
+    function tempoLine(id) {
+      const g = tempoOf(id), sp = state(id).speed || 1; if (!g) return '';
+      if (g.static) return 'Hold the position steady and keep breathing.';
+      return g.segs.filter(sg => sg.d >= 0.05).map(sg => TEMPO_WORDS[sg.k] + ' ' + (sg.d / sp).toFixed(1) + ' s').join(' · ') + (sp !== 1 ? ' (at ' + speedLbl(sp) + ')' : '') + '. Red on the strip under the demo is the work, amber the slow return.';
+    }
     function paint(el) {
       const cv = el.querySelector('canvas'); if (!cv) return;
       const dpr = Math.min(2, root.devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight;
@@ -2084,7 +2113,7 @@
       if (el.classList.contains('ea-big')) syncTools(id);
       if (E3 && E3.has(id)) {
         if (E3.status() === 'idle') E3.load().then(() => cards.forEach(c => { if (c.isConnected && c.dataset.mode !== 'clip') paint(c); })).catch(() => { });
-        if (E3.paint(ctx, w, h, id, st)) { el.setAttribute('data-body', '1'); return; }
+        if (E3.paint(ctx, w, h, id, st)) { el.setAttribute('data-body', '1'); tempoDraw(el, id, st); return; }
       }
       if (st.mirror) { ctx.save(); ctx.translate(w, 0); ctx.scale(-1, 1); draw(ctx, w, h, id, st, colorsFor(el)); ctx.restore(); }
       else draw(ctx, w, h, id, st, colorsFor(el));
@@ -2192,6 +2221,7 @@
         if (r && !tl._scrubbing) { const v = String(Math.round(t * 1000)); if (r.value !== v) r.value = v; }
         if (ps) { const s = pct(t); if (ps.textContent !== s) ps.textContent = s; }
         const lg = tl.querySelector('.ea-legend'); if (lg && !lg.firstChild) { const h = legendHtml(id); if (h) lg.innerHTML = h; }
+        const tp = document.querySelector('.ea-full .ea-tpl'); if (tp) { const line = modeOf(id) === 'clip' ? '' : tempoLine(id), p = tp.querySelector('.ea-tpl-t'); if (p && p.textContent !== line) p.textContent = line; tp.hidden = !line; }
         if (lg) lg.hidden = st.muscles === false;
         if (buttons) {
           const mb = tl.querySelector('[data-ea-mirror]'); if (mb) mb.setAttribute('aria-pressed', String(!!st.mirror));
@@ -2316,12 +2346,23 @@
         cardHtml(id, 'ea-big') + toolsHtml(id) +
         '<div class="ea-full-body">' + (d.note ? '<p class="ea-note">' + esc(d.note) + '</p>' : '') +
         (cues.length ? '<p class="ea-lbl">Cues</p><ul>' + cues.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+        '<div class="ea-tpl"' + (tempoLine(id) ? '' : ' hidden') + '><p class="ea-lbl">Rep tempo</p><p class="ea-tpl-t">' + esc(tempoLine(id)) + '</p></div>' +
         (steps.length ? '<p class="ea-lbl">The rep</p><ol>' + steps.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>' : '') +
         (mxList(id).length ? '<p class="ea-lbl">Common mistakes · tap one to see it beside good form</p><div class="ea-mxl">' + mxList(id).map(m => '<button type="button" class="ea-mx-pick" data-ea-mxpick="' + esc(m.key) + '" aria-pressed="' + (state(id).mx === m.key) + '"><b>✗ ' + esc(m.label) + '</b><span>' + esc(m.why) + '</span><span class="ea-mx-fix">Fix: ' + esc(m.fix) + '</span></button>').join('') + '</div>' : '') +
+        swapHtml(id) +
         '<p class="ea-muted">Made for this app. Red is the main muscle worked; amber shows the muscles that help.</p></div>';
       document.body.appendChild(el);
       scan(el);
       const x = el.querySelector('.ea-x'); if (x) x.focus();
+    }
+    // Same-muscle swaps (Dec 13 2026, modules/exercise-match): up to 4 exercises with a 3D demo that work the same
+    // muscles on other equipment, with how closely they match. Tap one to watch it here.
+    function swapHtml(id) {
+      const M = root.ExerciseMatch; if (!M || !M.similar) return '';
+      const l = M.similar(id, { has: k => has(k) && !!(root.Exercise3D && root.Exercise3D.has(k)), name: k => (DEFS[k] || {}).name || '' });
+      if (!l.length) return '';
+      return '<p class="ea-lbl">Swaps for the same muscles · tap to watch</p><div class="ea-swl">' + l.map(x => '<button type="button" class="ea-sw" data-ea-open="' + esc(x.id) + '"><b>' + esc(DEFS[x.id].name) + '</b><span>' + esc(x.equip) + ' · ' + x.match + '% muscle match</span></button>').join('') + '</div>' +
+        '<p class="ea-muted">Weights don’t carry over to a swap: start lighter and find your working weight.</p>';
     }
     function close() { if (typeof document === 'undefined') return; document.querySelectorAll('.ea-full').forEach(n => n.remove()); }
 
@@ -2387,6 +2428,17 @@
     '.ea-mx-pick{font:inherit;text-align:left;display:flex;flex-direction:column;gap:2px;padding:.5rem .6rem;border-radius:10px;border:1px solid var(--line,#dde1e6);background:var(--surface,#fff);color:var(--ink,#111);cursor:pointer}',
     '.ea-mx-pick b{color:#d9392c;font-size:.88rem}.ea-mx-pick span{font-size:.82rem}.ea-mx-fix{color:#2f8a4d;font-weight:600}',
     '.ea-mx-pick[aria-pressed="true"]{border-color:#d9392c;box-shadow:0 0 0 1px #d9392c inset}',
+    '.ea-tp{position:absolute;left:10px;right:10px;bottom:42px;pointer-events:none}',
+    '.ea-tp-w{display:inline-block;margin:0 0 3px;padding:1px 7px;border-radius:999px;background:var(--surface,#fff);font-size:.7rem;font-weight:700;line-height:1.35;color:var(--muted,#6b7280)}',
+    '.ea-tp-w.u{color:#d9392c}.ea-tp-w.d{color:#b86e0e}',
+    '.ea-tp-bar{position:relative;display:flex;gap:2px;height:5px}',
+    '.ea-tp-bar i{display:block;min-width:2px;border-radius:3px;background:var(--line,#c9ced6);opacity:.55}.ea-tp-bar i.u{background:#d9392c}.ea-tp-bar i.d{background:#f0a030}.ea-tp-bar i.on{opacity:1}',
+    '.ea-tp-cur{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:1px;background:var(--ink,#111)}',
+    '.ea-card[data-mode="clip"] .ea-tp{display:none}.ea-card[data-mx] .ea-tp-w{display:none}.ea-card[data-tp][data-mx] .ea-mx{bottom:54px}.ea-card[data-tp][data-mx]::after{bottom:54px}',
+    '.ea-tpl-t{margin:.1rem 0 .5rem}',
+    '.ea-swl{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:.3rem 0 .3rem}',
+    '.ea-sw{font:inherit;text-align:left;display:flex;flex-direction:column;gap:2px;padding:.5rem .6rem;min-height:44px;border-radius:10px;border:1px solid var(--line,#dde1e6);background:var(--surface,#fff);color:var(--ink,#111);cursor:pointer}',
+    '.ea-sw b{font-size:.86rem;line-height:1.25}.ea-sw span{font-size:.76rem;color:var(--muted,#6b7280)}.ea-sw:focus-visible{outline:2px solid var(--accent,#e8672f);outline-offset:1px}',
     '@media (prefers-reduced-motion: reduce){.ea-ctl button{transition:none}}'
   ].join('\n');
 
