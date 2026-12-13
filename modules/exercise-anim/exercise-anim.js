@@ -2055,6 +2055,7 @@
         '<div class="ea-ctl"><span class="ea-views">' + ['3d', 'front', 'side', 'top'].map(v => '<button type="button" data-ea-view="' + v + '" aria-pressed="' + (st.view === v) + '">' + VIEW_NAMES[v] + '</button>').join('') + '</span>' +
         '<span class="ea-sp"></span><button type="button" data-ea-play aria-label="' + (st.playing ? 'Pause' : 'Play') + '">' + (st.playing ? '❚❚' : '▶') + '</button>' +
         '<button type="button" data-ea-speed aria-label="Speed ' + speedLbl(st.speed) + '">' + speedLbl(st.speed) + '</button>' +
+        (root.FormCheck && root.FormCheck.offer(id) ? '<button type="button" data-fc-open="' + esc(id) + '" aria-label="Check my form with the camera">📷</button>' : '') +   // camera form check (test, off unless switched on in Settings)
         (cls === 'ea-big' ? '' : '<button type="button" data-ea-full aria-label="Full screen">⤢</button>') + '</div></div>';
     }
 

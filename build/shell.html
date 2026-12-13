@@ -2479,13 +2479,14 @@ function vSettings(){
     ${row("Food look","The calorie card on Food. Ring is the default; Night, Board and Gauge are the other looks",seg("foodlook",FOOD_LOOKS,foodLook()))}
     ${row("App colour","Buttons, tabs and highlights across the whole app",`<span class="row swatches" role="group" aria-label="App colour">${ACCENTS.map(([k,l,c])=>`<button type="button" class="chip swatch" data-act="accent" data-k="${k}" aria-pressed="${currentAccent()===k}"><i style="background:${c}" aria-hidden="true"></i>${l}</button>`).join("")}</span>`)}
   </div></div>`},
-    {id:"workout", t:"Workout", sub:"Train screen, live view, screen on", kw:"logger gym list quick log", ic:'<path d="M6.5 6.5v11M17.5 6.5v11M3 9.5v5M21 9.5v5M6.5 12h11"></path>', html:()=>`
+    {id:"workout", t:"Workout", sub:"Train screen, live view, screen on", kw:"logger gym list quick log camera form check pose technique", ic:'<path d="M6.5 6.5v11M17.5 6.5v11M3 9.5v5M21 9.5v5M6.5 12h11"></path>', html:()=>`
   <div class="card"><h3>Workout</h3><div class="set-list">
     ${row("Train screen", full?"Templates, Start workout, history":"Today's plan with set rows", seg("tmode",[["full","Full logger"],["quick","Quick log"]],view.trainMode).replace(/data-k=/g,'data-m='))}
     ${lb?row("Live workout view","List is the Strong-style table; Gym is one set at a time with big buttons",seg("lbset",[["list","List"],["gym","Gym"]],lb.gym?"gym":"list",'data-s="gym"')):""}
     ${lb?row("Keep the screen on","During a workout",sw("lbtog",lb.wake,"Keep the screen on during a workout",'data-s="wake"')):""}
     ${(()=>{ const r=window.AutoFoods&&AutoFoods.workoutRule?AutoFoods.workoutRule(m):null; if(!r) return ""; const nm=esc(String(r.name).split(" (")[0]); return row(`Tick ${nm} when I finish a workout`,`Counts it in Food for that day, once. Untick it there if you didn't drink it`,sw("afworkout",afWorkoutOn(),`Tick ${nm} when I finish a workout`)); })()}
-  </div></div>`},
+  </div></div>
+  ${safeMod("FormCheck",()=>FormCheck.settingsHtml())}`},
     {id:"rest", t:"Rest timer and sounds", sub:"Times, look, sounds, vibration", kw:"bell ding beep buzz countdown", ic:'<circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2M9 2h6"></path>', html:()=>`
   <div class="card"><h3>Rest timer and sounds</h3><div class="set-list">
     ${lb?row("Rest after big lifts","Bench, rows, hack squat. Type any time: 1:45, 105 or 2m",restIn("restCompound",lb.restCompound,"Rest after big lifts")):row("Rest timer","Starts when you tick a set. Type any time: 1:45, 105 or 2m",restIn("restSec",restSec(),"Rest timer"))}
