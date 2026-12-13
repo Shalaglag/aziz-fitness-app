@@ -1,0 +1,27 @@
+{
+  "_comment": "Camera form check (test). templates: how a rep is measured. drive = the joint angle that makes the rep (flexion in degrees, 0 = straight); live = angles compared with the demo on every frame; tol = degrees of leeway before a joint shows as off. exercises: app ids that offer the check, each pointing at a template. The demo angles come from reference.json (tools/form-check/make-reference.mjs).",
+  "templates": {
+    "squat": {
+      "drive": "knee",
+      "live": ["knee", "hip", "lean"],
+      "tol": { "knee": 15, "hip": 18, "lean": 15, "shoulder": 25 },
+      "lowering": "toPeak",
+      "setup": "Stand the phone 2 to 3 m away at hip height, straight side-on to you (like the demo's Side view). Keep your whole body in view."
+    },
+    "curl": {
+      "drive": "elbow",
+      "live": ["elbow", "shoulder", "lean"],
+      "tol": { "elbow": 15, "shoulder": 20, "lean": 10, "hip": 20 },
+      "lowering": "fromPeak",
+      "setup": "Stand the phone 2 m away at chest height, straight side-on to you (like the demo's Side view). Keep your head to your hips and the weight in view."
+    }
+  },
+  "exercises": {
+    "bodyweight-squat": { "template": "squat" },
+    "squat-barbell": { "template": "squat" },
+    "goblet-squat-dumbbell": { "template": "squat" },
+    "bicep-curl-dumbbell": { "template": "curl" },
+    "bicep-curl-barbell": { "template": "curl" },
+    "hammer-curl-dumbbell": { "template": "curl" }
+  }
+}
