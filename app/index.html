@@ -4968,14 +4968,14 @@ Power Clean (Barbell)|Other|Barbell|`;
     const txt = ex.memo ? esc(ex.memo).replace(/\n+/g, ' · ') : '';
     if (!editable) return txt ? '<p class="lb-memo small">' + txt + '</p>' : '';
     if (!txt) return ''; // empty: "Machine settings" sits in the exercise's ••• menu instead of a line under every exercise
-    return '<button class="lb-memo-btn" data-a="exSetup" data-id="' + esc(ex.id) + '" aria-label="Machine settings">⚙ ' + txt + '</button>';
+    return '<button class="lb-memo-btn" data-a="exSetup" data-id="' + esc(ex.id) + '" aria-label="Pinned note">📌 ' + txt + '</button>';
   }
   on('exSetupM', t => { const e = menuEx(t); closeSheet(); actions.exSetup({ dataset: { id: e.exId } }); });
   on('exSetup', t => {
     const id = t.dataset.id;
     openSheet({
-      title: () => 'Machine settings · ' + getEx(id).name,
-      body: () => { const ex = getEx(id); return '<label class="lb-field">Seat, pins, grips, notes<textarea id="lb-exmemo" class="lb-input" rows="3" placeholder="Seat 4, chest pad 6, handles wide…">' + esc(ex.memo || '') + '</textarea></label>' + stepFieldHtml(ex) + '<div class="lb-row"><button class="lb-btn primary wide" data-a="saveSetup" data-id="' + esc(id) + '">Save</button></div>'; }
+      title: () => 'Pinned note · ' + getEx(id).name,
+      body: () => { const ex = getEx(id); return '<p class="lb-muted small">Shows under this exercise in every workout and template.</p><label class="lb-field">Seat, pins, grips, cues<textarea id="lb-exmemo" class="lb-input" rows="3" placeholder="Seat 4, chest pad 6, handles wide…">' + esc(ex.memo || '') + '</textarea></label>' + stepFieldHtml(ex) + '<div class="lb-row"><button class="lb-btn primary wide" data-a="saveSetup" data-id="' + esc(id) + '">Save</button></div>'; }
     });
   });
   on('saveSetup', t => {
@@ -6093,7 +6093,7 @@ Power Clean (Barbell)|Other|Barbell|`;
       title: ex.name, body: () =>
         opt('exNote', e.notes || e.showNote ? 'Edit note' : 'Add a note') +
         (weighted ? opt('exWarm', 'Add warm-up sets') + opt('exPlates', 'Plate calculator for this lift') + opt('exUnit', 'Switch to ' + (e.unit === 'kg' ? 'lb' : 'kg')) : '') +
-        (getEx(e.exId).memo ? '' : opt('exSetupM', 'Machine settings (seat, pin, weight step)')) +
+        opt('exSetupM', getEx(e.exId).memo ? 'Edit pinned note (seat, pins, cues)' : 'Pinned note (seat, pins, cues)') +
         opt('exSuper', e.ss ? 'Remove from superset' : 'Superset with the next exercise') +
         opt('exUp', 'Move up') + opt('exDown', 'Move down') + opt('exReplace', 'Replace exercise') + opt('exRemove', 'Remove exercise', ' danger')
     });
@@ -51394,6 +51394,123 @@ window.Recipes = (() => {
 if (typeof module !== "undefined" && module.exports) module.exports = Recipes;
 </script>
 <script>
+/* Grocery list (GroceryList): what to buy for the food you planned ahead.
+ *
+ *   GroceryList.build(docs, {from, to})   -> {items:[{key, name, g, ml, servings, meals, text}], days, from, to}
+ *   GroceryList.text(list, state)          -> plain text for sharing (unticked items first, own extras included)
+ *   GroceryList.html(list, state, {span})  -> the Food-tab card
+ *   GroceryList.apply(action, data, state) -> new state (tick / untick / add / remove extra / clear ticks / span)
+ *
+ * Source: planned (unticked) rows in days/{date}.food from `from` to `to`. A row logged from one of your
+ * recipes is split into the recipe's ingredients, scaled by the row's calories against the recipe's total.
+ * Same food on several days is summed by name (grams, ml, else servings). Nothing is guessed: a row with no
+ * weight counts as servings. state = prefs/main.grocery = {span:3|7, ticked:{key:true}, extra:[name]}.
+ * Plain JS, no imports or network. Never writes; the shell saves what apply returns.
+ */
+window.GroceryList = (() => {
+  const pad = n => String(n).padStart(2, "0");
+  const num = v => (v === "" || v == null || isNaN(+v) ? null : +v);
+  const addDays = (s, n) => { const [y, m, d] = s.split("-").map(Number); const x = new Date(y, m - 1, d + n); return x.getFullYear() + "-" + pad(x.getMonth() + 1) + "-" + pad(x.getDate()); };
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const baseName = n => String(n || "").split(" · ")[0].replace(/\s+/g, " ").trim();
+  const keyOf = n => baseName(n).toLowerCase();
+  const fmtQ = (n, u) => u === "g" && n >= 1000 ? (Math.round(n / 100) / 10) + " kg" : u === "ml" && n >= 1000 ? (Math.round(n / 100) / 10) + " L" : Math.round(n) + " " + u;
+
+  function recipeFor(docs, row) {
+    const id = row && row.src && row.src.kind === "recipe" && String(row.src.id || "").replace(/^recipe:/, "");
+    const rc = id && docs.recipes && docs.recipes[id];
+    return rc && Array.isArray(rc.ingredients) && rc.ingredients.length ? rc : null;
+  }
+
+  function build(docs, { from, to } = {}) {
+    docs = docs || {};
+    const map = new Map();
+    const add = (name, q, mealKey) => {
+      const key = keyOf(name); if (!key) return;
+      const it = map.get(key) || { key, name: baseName(name), g: 0, ml: 0, servings: 0, meals: new Set() };
+      if (q.g > 0) it.g += q.g; else if (q.ml > 0) it.ml += q.ml; else it.servings += q.servings > 0 ? q.servings : 1;
+      it.meals.add(mealKey);
+      map.set(key, it);
+    };
+    let days = 0;
+    for (let d = from, i = 0; d && d <= to && i < 31; d = addDays(d, 1), i++) {
+      const day = docs.days && docs.days[d]; if (!day || !Array.isArray(day.food)) continue;
+      let any = false;
+      day.food.forEach((row, ri) => {
+        if (!row || row.eaten) return;
+        any = true;
+        const mk = d + ":" + (row.slot || ri);
+        const rc = recipeFor(docs, row);
+        if (rc) {
+          const tot = rc.ingredients.reduce((s, x) => s + (num(x.nutrients && x.nutrients.kcal) || 0), 0);
+          const share = tot > 0 && num(row.kcal) > 0 ? num(row.kcal) / tot : 1 / (num(rc.servings) || 1);
+          rc.ingredients.forEach(x => { const q = x.qty || {}; add(x.name, { g: num(q.g) * share, ml: num(q.ml) * share, servings: num(q.servings) * share }, mk); });
+        } else add(row.name, { g: num(row.grams), ml: num(row.ml), servings: 1 }, mk);
+      });
+      if (any) days++;
+    }
+    const items = [...map.values()].map(it => {
+      const parts = [];
+      if (it.g > 0) parts.push(fmtQ(it.g, "g"));
+      if (it.ml > 0) parts.push(fmtQ(it.ml, "ml"));
+      if (it.servings > 0) { const s = Math.round(it.servings * 10) / 10; parts.push(s + (s === 1 ? " serving" : " servings")); }
+      return { key: it.key, name: it.name, g: Math.round(it.g), ml: Math.round(it.ml), servings: Math.round(it.servings * 10) / 10, meals: it.meals.size, text: parts.join(" + ") };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+    return { items, days, from, to };
+  }
+
+  function text(list, state) {
+    state = state || {}; const t = state.ticked || {};
+    const all = list.items.map(i => ({ k: i.key, line: i.name + (i.text ? " — " + i.text : "") }))
+      .concat((state.extra || []).map(n => ({ k: "x:" + keyOf(n), line: n })));
+    const open = all.filter(x => !t[x.k]);
+    return ["Shopping list" + (list.from ? " (" + list.from + " → " + list.to + ")" : "")].concat(open.map(x => "☐ " + x.line)).join("\n");
+  }
+
+  function html(list, state, { span = 7 } = {}) {
+    state = state || {}; const t = state.ticked || {};
+    const row = (k, label, sub, extra) => `<li class="gl-row${t[k] ? " done" : ""}"><label><input type="checkbox" data-gl="${t[k] ? "untick" : "tick"}" data-key="${esc(k)}" ${t[k] ? "checked" : ""}><span><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></label>${extra ? `<button class="chip" data-gl="rmextra" data-key="${esc(k)}" aria-label="Remove ${esc(label)}">✕</button>` : ""}</li>`;
+    const rows = list.items.map(i => row(i.key, i.name, i.text + (i.meals > 1 ? " · " + i.meals + " meals" : ""))).join("")
+      + (state.extra || []).map(n => row("x:" + keyOf(n), n, "", true)).join("");
+    const left = list.items.filter(i => !t[i.key]).length + (state.extra || []).filter(n => !t["x:" + keyOf(n)]).length;
+    return `<div class="gl">
+  <div class="gl-span" role="group" aria-label="How far ahead">${[3, 7].map(n => `<button class="chip${span === n ? " on" : ""}" data-gl="span" data-n="${n}" aria-pressed="${span === n}">Next ${n} days</button>`).join("")}</div>
+  ${list.items.length ? "" : `<p class="muted gl-empty">Nothing planned yet. Go to a coming day (› at the top), add food with "Eaten now" off, or use "Copy to next day". Planned food lands here.</p>`}
+  ${rows ? `<ul class="gl-list">${rows}</ul>` : ""}
+  <div class="gl-add"><input id="glNew" class="gl-in" placeholder="Add something else (eggs, foil…)" aria-label="Add an item"><button class="btn small" data-gl="add">Add</button></div>
+  <div class="row"><button class="btn small primary" data-gl="share" ${left ? "" : "disabled"}>Share list (${left})</button><button class="btn ghost small" data-gl="clear" ${Object.keys(t).length ? "" : "disabled"}>Untick all</button></div>
+</div>`;
+  }
+
+  function apply(action, data, state) {
+    data = data || {}; const s = Object.assign({ span: 7, ticked: {}, extra: [] }, state || {});
+    s.ticked = Object.assign({}, s.ticked); s.extra = (s.extra || []).slice();
+    switch (action) {
+      case "tick": s.ticked[data.key] = true; return s;
+      case "untick": delete s.ticked[data.key]; return s;
+      case "clear": s.ticked = {}; return s;
+      case "span": s.span = +data.n === 3 ? 3 : 7; return s;
+      case "add": { const n = String(data.name || "").trim().slice(0, 60); if (!n || s.extra.some(x => keyOf(x) === keyOf(n))) return s; s.extra.push(n); return s; }
+      case "rmextra": s.extra = s.extra.filter(x => "x:" + keyOf(x) !== data.key); delete s.ticked[data.key]; return s;
+      default: return s;
+    }
+  }
+
+  const css = `
+.gl-span{display:flex;gap:6px;margin-bottom:8px}.gl-span .chip.on{border-color:var(--accent);font-weight:600}
+.gl-list{list-style:none;margin:0 0 8px;padding:0}
+.gl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);min-height:44px}
+.gl-row:last-child{border-bottom:0}.gl-row label{display:flex;align-items:center;gap:10px;flex:1;min-width:0;padding:6px 0}
+.gl-row input{width:20px;height:20px;flex:none}.gl-row small{display:block;color:var(--muted);font-size:.8rem}
+.gl-row.done b{text-decoration:line-through;color:var(--muted)}
+.gl-add{display:flex;gap:6px;margin-bottom:8px}.gl-in{flex:1;min-width:0;border:1px solid var(--line);background:var(--sunk);color:var(--ink);border-radius:8px;padding:8px;font:inherit}
+.gl-empty{font-size:.9rem}
+`;
+  return { build, text, html, apply, css, baseName };
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = GroceryList;
+</script>
+<script>
 /**
  * MacroTarget: log food by the macro you want from it.
  *
@@ -57406,6 +57523,7 @@ window.SuppDrinks = (() => {
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const rid = () => Math.random().toString(36).slice(2, 10);
   const pad = n => String(n).padStart(2, "0");
+  const isDate = x => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ""));
   const localISO = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   const hm = d => pad(d.getHours()) + ":" + pad(d.getMinutes());
   const isTime = s => typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
@@ -57537,6 +57655,27 @@ window.SuppDrinks = (() => {
     return rows;
   }
 
+  // Stock: suppPlan[key].stock = {n, since, took}: n servings left when saved on `since` (took = today's dose
+  // was already ticked then). Every later tick (one per day) uses one serving. Untracked supplements return null.
+  const LOW_DAYS = 7;
+  function stock(getDay, today, prefs) {
+    const out = {};
+    plan(prefs).forEach(s => {
+      const st = s.stock;
+      if (!st || num(st.n) == null || !isDate(st.since)) return;
+      let used = 0;
+      for (let d = st.since, i = 0; d <= today && i < 800; d = addDays(d, 1), i++) { const day = getDay ? getDay(d) : null; if (day && day.supps && day.supps[s.key] === true) used++; }
+      const left = Math.max(0, num(st.n) - used + (st.took ? 1 : 0));
+      out[s.key] = { key: s.key, name: s.name, left, low: s.on !== false && left <= LOW_DAYS, since: st.since };
+    });
+    return out;
+  }
+  function lowStock(getDay, today, prefs) { return Object.values(stock(getDay, today, prefs)).filter(x => x.low); }
+  function lowText(list) {
+    if (!list.length) return "";
+    return list.map(x => x.left === 0 ? x.name + " has run out" : x.name + ": about " + x.left + " day" + (x.left === 1 ? "" : "s") + " left").join(" · ") + ". Time to reorder.";
+  }
+
   function saveDrinkLabel(prefs, key, values) {
     const base = drinks(prefs)[key] || { key, fluid: true };
     const v = {};
@@ -57563,6 +57702,15 @@ window.SuppDrinks = (() => {
     if (values.with !== undefined) v.with = String(values.with).trim().slice(0, 40);
     if (values.name !== undefined) { const s = String(values.name).trim(); if (s) v.name = s.slice(0, 40); }
     if (values.on !== undefined) v.on = values.on === true || values.on === "true" || values.on === "on";
+    if (values.left !== undefined) {
+      const cur = ((prefs && prefs.suppPlan) || {})[key] || {}, t = String(values.left).trim();
+      if (t === "") { if (cur.stock) v.stock = null; }
+      else {
+        const n = num(t);
+        if (n == null || n < 0 || n > 2000) return { error: "invalid", message: "Servings left should be a number like 60." };
+        v.stock = { n: Math.round(n), since: values.today || localISO(new Date()), took: !!values.tookToday };
+      }
+    }
     if (!SUPPS[key] && !v.name && !((prefs && prefs.suppPlan) || {})[key]) return { error: "invalid", message: "Give the supplement a name." };
     const out = clone(prefs); out.suppPlan = Object.assign({}, out.suppPlan, { [key]: Object.assign({}, (out.suppPlan || {})[key], v) });
     return out;
@@ -57571,8 +57719,9 @@ window.SuppDrinks = (() => {
   // ---------- UI ----------
   const STATE = { taken: ["good", "Taken"], skipped: ["muted", "Skipped"], due: ["warn", "Due"], later: ["muted", "Later"], unlogged: ["muted", "Not logged"], upcoming: ["muted", "Planned"] };
 
-  function html(day, prefs, { date, today, now, training } = {}) {
+  function html(day, prefs, { date, today, now, training, getDay } = {}) {
     now = now || new Date(); today = today || localISO(now); date = date || (day && day.date) || today;
+    const stk = getDay ? stock(getDay, today, prefs) : {}, low = Object.values(stk).filter(x => x.low);
     const lib = drinks(prefs), st = suppStatus(day, prefs, { date, today, now }), t = drinkTotals(day);
     const doneN = st.filter(s => s.state === "taken").length;
     const suppRows = st.map(s => {
@@ -57580,7 +57729,7 @@ window.SuppDrinks = (() => {
       const btns = s.state === "taken" || s.state === "skipped"
         ? `<button class="chip" data-sd="clear" data-key="${esc(s.key)}">Undo</button>`
         : `<button class="chip sd-go" data-sd="take" data-key="${esc(s.key)}">Took it</button><button class="chip" data-sd="skip" data-key="${esc(s.key)}">Skip</button>`;
-      return `<li class="sd-row"><span class="sd-t num">${esc(time12(s.time))}</span><span class="sd-n"><b>${esc(s.name)}</b> ${esc(s.dose)}<small>${esc(s.with || "")}</small></span><span class="sd-pill ${cls}">${label}</span><span class="sd-b">${btns}</span></li>`;
+      return `<li class="sd-row"><span class="sd-t num">${esc(time12(s.time))}</span><span class="sd-n"><b>${esc(s.name)}</b> ${esc(s.dose)}<small>${esc([s.with || "", stk[s.key] ? stk[s.key].left + " left" : ""].filter(Boolean).join(" · "))}</small></span><span class="sd-pill ${cls}">${label}</span><span class="sd-b">${btns}</span></li>`;
     }).join("");
     const drinkBtns = Object.values(lib).map(d => ready(d)
       ? `<button class="chip" data-sd="log" data-key="${esc(d.key)}">+ ${esc(d.name)} ${d.ml ? esc(d.ml >= 1000 ? d.ml / 1000 + " L" : d.ml + " ml") : ""}<small>${fint(d.kcal)} kcal${d.est ? " est." : ""}</small></button>`
@@ -57597,10 +57746,11 @@ window.SuppDrinks = (() => {
       <small class="muted">${esc(d.note || "")}</small></fieldset>`).join("");
     const editPlan = plan(prefs).map(s => `<fieldset class="sd-edit" data-sd-form="${esc(s.key)}"><legend>${esc(s.name)}</legend>
       <label>time<input name="time" type="time" value="${esc(s.time || "")}"></label><label>dose<input name="dose" value="${esc(s.dose || "")}"></label>
-      <label>with<input name="with" value="${esc(s.with || "")}"></label><label class="sd-on"><input name="on" type="checkbox" ${s.on !== false ? "checked" : ""}> on</label>
+      <label>with<input name="with" value="${esc(s.with || "")}"></label><label>servings left<input name="left" inputmode="numeric" placeholder="not tracked" value="${esc(stk[s.key] ? stk[s.key].left : "")}"></label><label class="sd-on"><input name="on" type="checkbox" ${s.on !== false ? "checked" : ""}> on</label>
       <button class="btn small" data-sd="plan-save" data-key="${esc(s.key)}">Save</button></fieldset>`).join("");
     return `<div class="card sd-card">
   <div class="spread"><h3>Drinks &amp; supplements</h3><span class="muted">${doneN} of ${st.length} taken</span></div>
+  ${low.length ? `<p class="sd-low" role="status">${esc(lowText(low))}</p>` : ""}
   <ul class="sd-list">${suppRows || `<li class="muted">No supplements switched on.</li>`}</ul>
   <div class="sd-sub">Drinks with calories</div>
   <div class="sd-chips">${drinkBtns}</div>
@@ -57634,7 +57784,7 @@ window.SuppDrinks = (() => {
       case "skip": return { day: skipSupp(day, k, now) };
       case "clear": return { day: clearSupp(day, k) };
       case "label-save": { const p = saveDrinkLabel(prefs, k, data); return p.error ? { toast: p.message } : { prefs: p, toast: "Saved. Logging uses your label from now on." }; }
-      case "plan-save": { const p = savePlan(prefs, k, data); return p.error ? { toast: p.message } : { prefs: p, toast: "Schedule saved." }; }
+      case "plan-save": { const p = savePlan(prefs, k, Object.assign({}, data, { today: localISO(now), tookToday: !!(day && day.supps && day.supps[k] === true) })); return p.error ? { toast: p.message } : { prefs: p, toast: "Schedule saved." }; }
       default: return {};
     }
   }
@@ -57655,6 +57805,7 @@ window.SuppDrinks = (() => {
     ".sd-pill.good{color:var(--good)}.sd-pill.warn{color:var(--warn)}.sd-pill.muted{color:var(--muted)}",
     ".sd-chips{display:flex;flex-wrap:wrap;gap:6px}.sd-chips .chip small{margin-left:6px;color:var(--muted);font-size:.75rem}",
     ".sd-go{border-color:var(--accent)}.sd-sub{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}",
+    ".sd-low{margin:0 0 8px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--ink);font-size:.9rem}",
     ".sd-tot{margin:0}.sd-small{font-size:.82rem;margin:0}",
     ".sd-edits{display:flex;flex-direction:column;gap:10px;margin-top:8px}",
     ".sd-edit{border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:0}",
@@ -57664,7 +57815,7 @@ window.SuppDrinks = (() => {
   ].join("\n");
 
   return { css, DRINKS, SUPPS, drinks, plan, migrateDay, planDrink, logDrink, confirmDrink, unconfirmDrink, removeDrink,
-    takeSupp, skipSupp, clearSupp, drinkTotals, totalFluid, suppStatus, adherence, saveDrinkLabel, savePlan, html, readForm, apply, summary };
+    takeSupp, skipSupp, clearSupp, drinkTotals, totalFluid, suppStatus, adherence, saveDrinkLabel, savePlan, stock, lowStock, lowText, html, readForm, apply, summary };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = SuppDrinks;
 </script>
@@ -62640,7 +62791,8 @@ window.MonthlyRecap = (() => {
   const daysIn = ym => { const [y, m] = ym.split("-").map(Number); return new Date(y, m, 0).getDate(); };
   const addMonths = (ym, n) => { const [y, m] = ym.split("-").map(Number); const x = new Date(y, m - 1 + n, 1); return x.getFullYear() + "-" + pad(x.getMonth() + 1); };
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  const label = ym => { const [y, m] = ym.split("-").map(Number); return MONTHS[m - 1] + " " + y; };
+  const isYear = k => /^\d{4}$/.test(String(k || ""));
+  const label = ym => { if (isYear(ym)) return "Your " + ym; const [y, m] = ym.split("-").map(Number); return MONTHS[m - 1] + " " + y; };
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
   const asList = c => Array.isArray(c) ? c : Object.values(c || {});
@@ -62708,8 +62860,9 @@ window.MonthlyRecap = (() => {
   function compute(docs, opts = {}) {
     docs = docs || {};
     const today = isDate(opts.today) ? opts.today : localToday();
-    const ym = /^\d{4}-\d{2}$/.test(opts.ym || "") ? opts.ym : ymOf(today);
-    const from = ym + "-01", monthEnd = ym + "-" + pad(daysIn(ym));
+    const year = isYear(opts.ym);                            // "2026" = the whole year (year recap)
+    const ym = year || /^\d{4}-\d{2}$/.test(opts.ym || "") ? opts.ym : ymOf(today);
+    const from = year ? ym + "-01-01" : ym + "-01", monthEnd = year ? ym + "-12-31" : ym + "-" + pad(daysIn(ym));
     const to = monthEnd < today ? monthEnd : today;        // never counts days that haven't happened
     const inMonth = d => isDate(d) && d >= from && d <= to;
     const complete = monthEnd < today;
@@ -62782,11 +62935,11 @@ window.MonthlyRecap = (() => {
     prs.sort((a, b) => (b.main - a.main) || (b.e1rm - a.e1rm));
 
     const empty = !weight.n && !workouts.count && !cardio.sessions && !protein.logged && !prs.length;
-    return { ym, label: label(ym), from, to, complete, daysSoFar, empty, weight, workouts, cardio, protein, score, prs, prCount: prs.length };
+    return { ym, year, label: label(ym), from, to, complete, daysSoFar, empty, weight, workouts, cardio, protein, score, prs, prCount: prs.length };
   }
 
   function summary(r) {
-    const L = [r.label + (r.complete ? "" : " (so far)") + " recap"];
+    const L = [r.year ? r.ym + (r.complete ? "" : " so far") + " in Mizan" : r.label + (r.complete ? "" : " (so far)") + " recap"];
     if (r.weight.delta != null) L.push("Weight: " + fmt1(r.weight.start) + " → " + fmt1(r.weight.end) + " kg (" + (r.weight.delta <= 0 ? "−" : "+") + fmt1(Math.abs(r.weight.delta)) + " kg)");
     else if (r.weight.end != null) L.push("Weight: " + fmt1(r.weight.end) + " kg (one weigh-in)");
     L.push("Workouts: " + r.workouts.count + (r.workouts.sets ? " (" + r.workouts.sets + " sets)" : ""));
@@ -62815,9 +62968,13 @@ window.MonthlyRecap = (() => {
 
   function html(docs, opts = {}) {
     const today = isDate(opts.today) ? opts.today : localToday();
-    const ms = months(docs, opts), ym = /^\d{4}-\d{2}$/.test(opts.ym || "") ? opts.ym : ymOf(today);
+    const ms = months(docs, opts), year = isYear(opts.ym), ym = year || /^\d{4}-\d{2}$/.test(opts.ym || "") ? opts.ym : ymOf(today);
     const r = compute(docs, Object.assign({}, opts, { ym, today }));
-    const i = ms.indexOf(ym), prev = i > 0 ? ms[i - 1] : (ms.length && ym > ms[0] ? addMonths(ym, -1) : null), next = ym < ymOf(today) ? addMonths(ym, 1) : null;
+    const years = [...new Set(ms.map(m => m.slice(0, 4)))];
+    const i = ms.indexOf(ym);
+    const prev = year ? (years.includes(String(+ym - 1)) ? String(+ym - 1) : null) : i > 0 ? ms[i - 1] : (ms.length && ym > ms[0] ? addMonths(ym, -1) : null);
+    const next = year ? (+ym < +today.slice(0, 4) ? String(+ym + 1) : null) : ym < ymOf(today) ? addMonths(ym, 1) : null;
+    const unit = year ? "year" : "month";
     const tile = (v, lab, cls) => `<div class="mr-tile"><div class="v num ${cls || ""}">${v}</div><span class="label">${lab}</span></div>`;
     const w = r.weight;
     const kg = w.delta != null ? (w.delta <= 0 ? "−" : "+") + fmt1(Math.abs(w.delta)) : "—";
@@ -62830,12 +62987,14 @@ window.MonthlyRecap = (() => {
       tile(r.cardio.sessions, "cardio" + (r.cardio.minutes ? " · " + r.cardio.minutes + " min" : "")),
     ].join("");
     const prs = r.prs.length ? `<ul class="mr-prs">${r.prs.slice(0, 4).map(p => `<li><span>${esc(p.name)}</span><span class="num">${p.from != null ? fmt1(p.from) + " → " : ""}${fmt1(p.e1rm)} ${esc(p.unit || "kg")} e1RM</span></li>`).join("")}${r.prs.length > 4 ? `<li class="muted">+${r.prs.length - 4} more</li>` : ""}</ul>` : "";
-    const note = r.empty ? `<p class="muted">Nothing logged in ${esc(r.label)} yet.</p>` : r.complete ? "" : `<p class="muted" style="font-size:.9rem">Through ${esc(r.to.slice(8))} ${esc(MONTHS[+r.ym.slice(5) - 1])}. The card fills in as the month goes.</p>`;
+    const thru = +r.to.slice(8) + " " + MONTHS[+r.to.slice(5, 7) - 1];
+    const note = r.empty ? `<p class="muted">Nothing logged in ${esc(year ? ym : r.label)} yet.</p>` : r.complete ? "" : `<p class="muted" style="font-size:.9rem">Through ${esc(thru)}. The card fills in as the ${unit} goes.</p>`;
+    const toggle = year ? `<button type="button" class="ghost" data-mr-month="${esc(ymOf(today))}">Back to months</button>` : `<button type="button" class="ghost" data-mr-month="${esc(ym.slice(0, 4))}">Your ${esc(ym.slice(0, 4))} in Mizan</button>`;
     return `<div class="card mr" data-mr="${esc(ym)}">
-  <div class="mr-head"><h3>Month recap</h3>
-    <div class="mr-nav"><button type="button" data-mr-month="${prev || ""}" ${prev ? "" : "disabled"} aria-label="Previous month">‹</button><span class="label">${esc(r.label)}</span><button type="button" data-mr-month="${next || ""}" ${next ? "" : "disabled"} aria-label="Next month">›</button></div></div>
+  <div class="mr-head"><h3>${year ? "Year recap" : "Month recap"}</h3>
+    <div class="mr-nav"><button type="button" data-mr-month="${prev || ""}" ${prev ? "" : "disabled"} aria-label="Previous ${unit}">‹</button><span class="label">${esc(year ? ym : r.label)}</span><button type="button" data-mr-month="${next || ""}" ${next ? "" : "disabled"} aria-label="Next ${unit}">›</button></div></div>
   <div class="mr-grid">${tiles}</div>${prs}${note}
-  <div class="mr-actions"><button type="button" class="primary" data-mr-save="${esc(ym)}" ${r.empty ? "disabled" : ""}>Save as image</button><button type="button" data-mr-copy="${esc(ym)}" ${r.empty ? "disabled" : ""}>Copy summary</button></div>
+  <div class="mr-actions"><button type="button" class="primary" data-mr-save="${esc(ym)}" ${r.empty ? "disabled" : ""}>Save as image</button><button type="button" data-mr-copy="${esc(ym)}" ${r.empty ? "disabled" : ""}>Copy summary</button>${toggle}</div>
   <div class="mr-preview" data-mr-preview hidden></div>
 </div>`;
   }
@@ -62867,10 +63026,10 @@ window.MonthlyRecap = (() => {
 <rect width="${W}" height="${W}" fill="${c.bg}"/>
 <rect x="72" y="96" width="72" height="12" rx="6" fill="${c.accent}"/>
 <text x="72" y="190" font-family="${font}" font-size="80" font-weight="800" fill="${c.ink}">${esc(r.label)}</text>
-<text x="72" y="246" font-family="${font}" font-size="30" fill="${c.muted}">${esc((opts.name ? opts.name + " · " : "") + (r.complete ? "Month recap" : "Month so far · through " + r.to.slice(8) + " " + MONTHS[+r.ym.slice(5) - 1]))}${wline ? esc(" · " + wline) : ""}</text>
+<text x="72" y="246" font-family="${font}" font-size="30" fill="${c.muted}">${esc((opts.name ? opts.name + " · " : "") + (r.year ? (r.complete ? "Year in Mizan" : "Year so far · through " + +r.to.slice(8) + " " + MONTHS[+r.to.slice(5, 7) - 1]) : r.complete ? "Month recap" : "Month so far · through " + r.to.slice(8) + " " + MONTHS[+r.ym.slice(5) - 1]))}${wline ? esc(" · " + wline) : ""}</text>
 ${tileSvg}
 ${r.prs.length ? `<text x="72" y="760" font-family="${font}" font-size="26" font-weight="700" fill="${c.accent}" letter-spacing="2">NEW RECORDS</text>\n${prLines}` : `<text x="72" y="800" font-family="${font}" font-size="30" fill="${c.muted}">${esc(r.score.available && r.score.avg != null ? "Average day score " + r.score.avg + " / 100 · " + r.score.goodDays + " good days" : r.protein.logged ? "Average protein " + r.protein.avg + " g a day" : "Keep logging and this card fills in.")}</text>`}
-<text x="72" y="${W - 72}" font-family="${font}" font-size="26" fill="${c.muted}">${esc(opts.footer || "Made with my cut tracker")}</text>
+<text x="72" y="${W - 72}" font-family="${font}" font-size="26" fill="${c.muted}">${esc(opts.footer || "Made with Mizan")}</text>
 </svg>`;
   }
 
@@ -68474,7 +68633,9 @@ function rtCtx(){ return {docs:S.docs, date:view.date, toast, weightKg:latestKg(
 function latestKg(){ const ws=weightsSorted(); return ws.length ? ws[ws.length-1].kg : undefined; }
 function strengthOpts(){ return {today:TODAY, targets:APPT, cutStart:START.date, units:StrengthAnalytics.unitsFrom(programEff()), mainLifts:MAIN_LIFTS, setTargets:S.docs.prefs.main?.setTargets, onTargets:t=>{ const m={...(S.docs.prefs.main||{}), setTargets:t}; put("prefs","main",m,{quiet:true}); }}; }
 function mfOpts(){ return {today:TODAY, musclesFor:window.StrengthAnalytics?StrengthAnalytics.musclesFor:undefined, setTargets:S.docs.prefs.main?.setTargets, analysis:()=>window.StrengthAnalytics?StrengthAnalytics.analyze(S.docs, strengthOpts()):null}; }
-function mrOpts(){ return {today:TODAY, ym:view.mrYm, targets:dayTargets, sessionFor:x=>sessionFor(x)?.session, units:window.StrengthAnalytics?StrengthAnalytics.unitsFrom(PROGRAM):undefined, mainLifts:MAIN_LIFTS, start:START.date}; }
+// Dec 20 to Jan 7 the recap opens on the year ("Your 2026 in Mizan"); ‹ › and Back to months still work.
+function mrDefault(){ const m=+TODAY.slice(5,7), dd=+TODAY.slice(8,10), y=+TODAY.slice(0,4); return m===12&&dd>=20 ? String(y) : m===1&&dd<=7 ? String(y-1) : undefined; }
+function mrOpts(){ return {today:TODAY, ym:view.mrYm||mrDefault(), targets:dayTargets, sessionFor:x=>sessionFor(x)?.session, units:window.StrengthAnalytics?StrengthAnalytics.unitsFrom(PROGRAM):undefined, mainLifts:MAIN_LIFTS, start:START.date}; }
 function rfOpts(){ const pr=S.docs.prefs.main?.profile||{}; return {sleepMin:+pr.sleepMin||undefined, sleepTarget:+pr.sleepTarget||undefined}; }
 function rfSafe(fn){ return safeMod("RecoveryFatigue", fn); }
 function rfVisible(res){ if(!res||!Array.isArray(res.warnings)||!window.SuggestWhy) return res; const warnings=res.warnings.filter(w=>{ const x=SuggestWhy.recovery(w); return !(x&&swIgnored(x.key)); }); return warnings.length===res.warnings.length ? res : {...res, warnings, level: warnings.length ? res.level : "low"}; }
@@ -68653,7 +68814,7 @@ function vToday(){
   ${safe("Budget recovery",()=>recoveryCard(d))}
   <div class="card"><div class="spread"><h3>Check-in</h3><span class="muted" style="font-size:.85rem">${training?"Treadmill, sleep":"Sleep"}</span></div>${checklist}
   ${fold("feel","How do you feel","Soreness, energy", rfSafe(()=>RecoveryFatigue.checkinHtml(S.docs, {date:d, ...rfOpts()})))}</div>
-  ${fold("drinks","Drinks and supplements","", safeMod("SuppDrinks",()=>SuppDrinks.html(day, S.docs.prefs.main||{}, {date:d, today:TODAY, training})))}
+  ${fold("drinks","Drinks and supplements", safeMod("SuppDrinks",()=>{ const low=SuppDrinks.lowStock(d=>S.docs.days[d], TODAY, S.docs.prefs.main||{}); return low.length?esc("⚠ "+low.map(x=>x.name).join(", ")+" running low"):""; }), safeMod("SuppDrinks",()=>SuppDrinks.html(day, S.docs.prefs.main||{}, {date:d, today:TODAY, training, getDay:x=>S.docs.days[x]})))}
   ${fold("steps","Steps", safeMod("Steps",()=>Steps.stepCount(day)?Steps.stepCount(day).toLocaleString("en-US"):""), safeMod("Steps",()=>{ const g=Steps.stepGoal(S.docs.prefs.main||{}); return Steps.stepsCardHTML(day,{goal:g, week:Steps.weekSteps(getDay,d,g), syncHTML: hcSteps?safeMod("HealthConnectSteps",()=>hcSteps.html(day)):""}); }))}
   ${fold("score","Daily score","", safeMod("DailyScore",()=>DailyScore.html(S.docs, d, {today:TODAY, sessionFor:x=>sessionFor(x)?.session, targets:dayTargets})))}
   ${fold("sched","Schedule", DAYTYPE_LABEL[type], `<ul class="tl" style="padding-top:8px">${SCHEDULE[type].filter(([t,x])=>afOn("adonis")||!/^Adonis cookie dough/.test(x)).map(([t,x])=>[t,afOn("adonis")?x:x.replace("Adonis, then 2","2")]).map(([t,x])=>`<li><span class="t">${t}</span><span>${x}</span></li>`).join("")}</ul>`)}
@@ -68916,6 +69077,7 @@ function vFood(){
     ${look==="score" ? scoreHero(day,d) : look==="gauge" ? gaugeHero(day,d) : kcalSummary(day,d)+macroBars(day.food)}
     <div class="fverdict">${verdict(day.food)}</div>
   </div>
+  ${d>TODAY?`<p class="note fplan-note">Planning ${d===addDays(TODAY,1)?"tomorrow":fmt(d)}. Add food with <b>Eaten now</b> off; nothing counts until you tick it on the day. Planned food fills the Grocery list.</p>`:""}
   ${window.MenuImport ? safeMod("MenuImport",()=>MenuImport.html(d)) : ""}
   ${day.food.length?fold("fcheck","Food check","Grades, protein gap, tips", `${safe("Protein gap",()=>proteinGapHtml(day))}
     ${meals.length&&mealP<135?`<p class="note" style="font-size:.9rem">The 2 meals carry <b class="num">${r0(mealP)} g</b> protein. They need ~135–145 g combined, because snacks add 6 g or less.</p>`:""}
@@ -68923,6 +69085,8 @@ function vFood(){
     ${window.MealGrade?`<div class="items" style="padding-top:6px">${day.food.map(i=>`<div class="item" style="grid-template-columns:auto 1fr auto"><span>${mgBadge(i)}</span><span>${esc(i.name)}</span><small class="muted">${i.eaten?"eaten":"planned"}</small></div>`).join("")}</div>`:""}`):""}
   ${slots.map(group).join("")}
   ${day.food.length?`<div class="row"><button class="btn ghost small" data-act="copyday">Copy to next day</button><button class="btn ghost small" data-act="clearday">New day (clear)</button></div>`:""}
+  ${d===TODAY?`<div class="row"><button class="btn ghost small" data-act="plannext">Plan tomorrow's food</button></div>`:""}
+  ${fold("grocery","Grocery list", safeMod("GroceryList",()=>{ const n=glList().items.length; return n?n+" item"+(n===1?"":"s")+" for the next "+glState().span+" days":"From the food you plan ahead"; }), safeMod("GroceryList",()=>GroceryList.html(glList(), glState(), {span:glState().span})))}
   ${fold("fauto","Fixed daily foods",afNames()||"Nothing repeats", safeMod("AutoFoods",()=>afCardHtml(day,training,type)))}
   ${fold("fprefs","Likes and never-pick","", foodPrefsHtml())}
   ${fold("fcycle","Calorie cycling","", safeMod("CalorieCycling",()=>CalorieCycling.html(ccTargets(), ccState(), ccOpts())))}
@@ -69154,7 +69318,7 @@ function vProgress(){
     + coachSafe(()=>Coach.insightsHtml(S.docs, {...co, seen:S.docs.prefs.main?.coachSeen||{}}))
     + coachSafe(()=>Coach.reviewHtml(S.docs, co))
     + fold("wr","Weekly report","Weight, food, lifts", safeMod("WeeklyReport", ()=>WeeklyReport.html(S.docs, Object.assign({planLine:planWeekLine()}, view.wrWeek==null?{}:{week:view.wrWeek}))))
-    + fold("mr","Monthly recap","", safeMod("MonthlyRecap",()=>MonthlyRecap.html(S.docs, mrOpts())))
+    + fold("mr","Month and year recap","", safeMod("MonthlyRecap",()=>MonthlyRecap.html(S.docs, mrOpts())))
     + coachSafe(()=>Coach.chatHtml(S.docs, co));
   return tabHead("Progress") + nav + body;
 }
@@ -69470,6 +69634,13 @@ main.addEventListener("click",e=>{
   if(mfw){ put(mfw.collection, mfw.id, mfw.doc, {quiet:true}); render(); return; }
   const cr=e.target.closest("[data-cr]");
   if(cr && window.CalendarReminders){ const r=CalendarReminders.apply(cr.dataset.cr, CalendarReminders.readForm(document), S.docs.prefs.main||{}, crCtx()); if(r.prefs) put("prefs","main",r.prefs); if(r.download) dioDownload(r.download.filename, r.download.text); if(r.toast) toast(r.toast); return; }
+  const gl=window.GroceryList && e.target.closest("[data-gl]");
+  if(gl){ const a=gl.dataset.gl;
+    if(a==="share"){ const t=GroceryList.text(glList(), glState()); const copy=()=>navigator.clipboard.writeText(t).then(()=>toast("List copied. Paste it in WhatsApp or Notes."),()=>toast("Copy blocked on this phone."));
+      if(navigator.share && !(window.AndroidShell&&AndroidShell.isNative&&AndroidShell.isNative())) navigator.share({title:"Shopping list", text:t}).catch(copy); else copy(); return; }
+    const data=Object.assign({}, gl.dataset, a==="add"?{name:(document.getElementById("glNew")||{}).value||""}:{});
+    if(a==="add" && !data.name.trim()){ toast("Type an item first"); return; }
+    glSave(GroceryList.apply(a, data, glState())); render(); return; }
   const sd=e.target.closest("[data-sd]");
   if(sd && window.SuppDrinks){ const a=sd.dataset.sd, data=Object.assign({}, sd.dataset, /save$/.test(a)?SuppDrinks.readForm(document, sd.dataset.key):{}); const r=SuppDrinks.apply(a, data, getDay(view.date), S.docs.prefs.main||{}, {uid}); if(r.prefs) put("prefs","main",r.prefs); if(r.day) saveDay(r.day); if(r.toast) toast(r.toast); if(r.open){ requestAnimationFrame(()=>{ const det=document.querySelector(".sd-card details"); if(det) det.open=true; }); } return; }
   const cca=e.target.closest("[data-cc-action]");
@@ -69499,10 +69670,10 @@ main.addEventListener("click",e=>{
   if(mr && window.MonthlyRecap){
     if(mr.hasAttribute("data-mr-month")){ view.mrYm=mr.dataset.mrMonth||undefined; render(); }
     else if(mr.hasAttribute("data-mr-copy")){ const t=MonthlyRecap.summary(MonthlyRecap.compute(S.docs, mrOpts())); navigator.clipboard.writeText(t).then(()=>toast("Recap copied"),()=>toast("Copy blocked. Use Save as image instead.")); }
-    else { mr.disabled=true; MonthlyRecap.save(MonthlyRecap.compute(S.docs, mrOpts()), {name:"Cut tracker"}).then(res=>{
+    else { mr.disabled=true; MonthlyRecap.save(MonthlyRecap.compute(S.docs, mrOpts()), {name:"Mizan"}).then(res=>{
         if(res.saved){ toast("Saved "+res.filename); return; }
         if(res.cancelled) return;
-        const host=mr.closest(".card").querySelector("[data-mr-preview]"); if(host&&res.url){ host.hidden=false; host.innerHTML=`<img src="${res.url}" alt="Month recap image"><p class="muted" style="font-size:.85rem">Long-press (or right-click) the image to save it.</p>`; }
+        const host=mr.closest(".card").querySelector("[data-mr-preview]"); if(host&&res.url){ host.hidden=false; host.innerHTML=`<img src="${res.url}" alt="Recap image"><p class="muted" style="font-size:.85rem">Long-press (or right-click) the image to save it.</p>`; }
         else toast("Couldn't make the image here.");
       }).catch(()=>toast("Couldn't make the image here.")).finally(()=>{ mr.disabled=false; }); }
     return;
@@ -69605,6 +69776,7 @@ main.addEventListener("click",e=>{
   else if(a==="cm-pull"){ const src=el.dataset.date||CopyMeals.readForm(document).from; if(!src){ toast("Pick a date to copy from"); return; } if(src===d){ toast("That is the same day. Pick another date."); return; } const r=CopyMeals.copyDay(getDay(src), getDay(d), {uid}); if(!r.added.length){ toast(r.skipped.length?"Everything from "+CopyMeals.fmt(src,TODAY)+" is already here":"Nothing logged on "+CopyMeals.fmt(src,TODAY)); return; } const ids=r.added.map(i=>i.id); saveDay(r.day); undoToast(CopyMeals.summary(r,CopyMeals.fmt(d,TODAY))+" from "+CopyMeals.fmt(src,TODAY), ()=>saveDay(CopyMeals.removeIds(getDay(d),ids))); }
   else if(a==="cm-date"){ CopyMeals.setDate(document, el.dataset.date); }
   else if(a==="cm-all"){ CopyMeals.selectAll(document, el.dataset.on==="1"); }
+  else if(a==="plannext"){ view.date=addDays(TODAY,1); render(); window.scrollTo(0,0); toast("Planning tomorrow. Add food with Eaten now off; tick it tomorrow as you eat."); }
   else if(a==="copyday"){ const day=getDay(d), nd=addDays(d,1), next=getDay(nd); next.food=next.food.concat(day.food.map(i=>({...i,id:uid(),eaten:false}))); put("days",nd,next); view.date=nd; toast("Copied to "+fmt(nd)); }
   else if(a==="clearday"){ if(el.dataset.confirm){ const day=getDay(d); day.food=[]; saveDay(day); } else { el.dataset.confirm="1"; el.textContent="Tap again to clear"; } }
   else if(a==="swap"){ openSwap(el.dataset.n); }
@@ -69827,6 +69999,10 @@ function saveCustomFood(c){
     prod.per100=c.perServing.nutrients; prod.serving={g:100,label:c.perServing.label}; }
   put("barcodes",code,prod,{quiet:true}); render();
 }
+/* Grocery list (modules/grocery-list): planned (unticked) food from today on, summed by name. */
+function glState(){ return Object.assign({span:7, ticked:{}, extra:[]}, (S.docs.prefs.main||{}).grocery||{}); }
+function glList(){ return GroceryList.build({days:S.docs.days, recipes:S.docs.recipes}, {from:TODAY, to:addDays(TODAY, glState().span-1)}); }
+function glSave(st){ const m=clone(S.docs.prefs.main||{}); m.grocery=st; put("prefs","main",m,{quiet:true}); }
 function foodSearchOpts(){
   if(!flCache){ try{ flCache=FoodLib.cache(localStorage); }catch(e){ flCache=FoodLib.cache(null); } }
   const token=()=>window.CloudStore && CloudStore.idToken ? CloudStore.idToken().catch(()=>null) : Promise.resolve(null);
@@ -69996,7 +70172,7 @@ window.addEventListener("lb:rest-adjust",e=>{ if(tInt) quickRestAdjust(+((e.deta
 
 try{ const st=document.createElement("style"); st.textContent=WeeklyReport.css; document.head.appendChild(st); }catch(e){}
 try{ const st2=document.createElement("style"); st2.textContent=EffortDeload.css+(window.BarcodeFood&&BarcodeFood.CSS?BarcodeFood.CSS:"")+(window.LabelScan&&LabelScan.CSS?LabelScan.CSS:"")+(window.FoodSearch&&FoodSearch.CSS?FoodSearch.CSS:"")+(window.Recipes&&Recipes.CSS?Recipes.CSS:""); document.head.appendChild(st2); }catch(e){}
-["MealGrade","BudgetRecovery","DailyScore","GoalDate","Ramadan","TrendTDEE","DietBreak","ReverseDiet","DailyDashboard","SuppDrinks","RecoveryFatigue","Coach","Cardio","RunTracker","StrengthAnalytics","MonthlyRecap","LiftGoals","HealthMarkers","MuscleMap","StrengthScore","MuscleFeedback","CalorieCycling","TrendCompare","TravelWorkout","ShortSession","CalendarReminders","BreakRamp","GoalSetup","PlanCheck","Milestones","ProgramChooser","SuggestWhy"].forEach(k=>{ try{ if(window[k]&&window[k].css){ const el=document.createElement("style"); el.textContent=window[k].css; document.head.appendChild(el); } }catch(e){} });
+["MealGrade","BudgetRecovery","DailyScore","GoalDate","Ramadan","TrendTDEE","DietBreak","ReverseDiet","DailyDashboard","SuppDrinks","RecoveryFatigue","Coach","Cardio","RunTracker","StrengthAnalytics","MonthlyRecap","LiftGoals","HealthMarkers","MuscleMap","StrengthScore","MuscleFeedback","CalorieCycling","TrendCompare","TravelWorkout","ShortSession","CalendarReminders","GroceryList","BreakRamp","GoalSetup","PlanCheck","Milestones","ProgramChooser","SuggestWhy"].forEach(k=>{ try{ if(window[k]&&window[k].css){ const el=document.createElement("style"); el.textContent=window[k].css; document.head.appendChild(el); } }catch(e){} });
 try{
   const st=document.createElement("style"); st.textContent=PhotoFood.css; document.head.appendChild(st);
   if(window.Coach) Coach.bind(document, { getDocs:()=>S.docs, render, today:()=>TODAY, targets:()=>APPT, rules:()=>({floor:KCAL_FLOOR}), kcalTarget, plan:()=>S.docs.prefs.main?.goalSetup||null,

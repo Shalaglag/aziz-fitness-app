@@ -43,3 +43,6 @@ if (sd) {
 ```
 7. Food tab: rows with `slot:"Drink"` can render in their own group (or with Fixed). They tick like any food row.
 8. Coach / 14-day review: `SuppDrinks.adherence(getDay, date, prefs, 14)` and `SuppDrinks.summary(getDay, date, prefs)`.
+
+## Stock and reorder warning (Dec 2026)
+Edit drinks and schedule › **servings left** per supplement (empty = not tracked). Saved as `suppPlan[key].stock = {n, since, took}`; every later day with `supps[key] === true` uses one serving. `stock(getDay, today, prefs)` → `{key: {left, low}}`, `lowStock()` lists those at 7 days or fewer, `lowText(list)` the warning line. The card shows "N left" per row and a warning line; the shell's fold subtitle says "⚠ Creatine running low". Pass `getDay` in `html` opts to enable it.

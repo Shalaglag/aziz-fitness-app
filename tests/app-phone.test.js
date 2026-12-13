@@ -1664,6 +1664,33 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.equal(await page.evaluate(() => view.tab), "progress");
       await ctx.close();
     });
+
+    await t.test("Dec 13 features: grocery list from planned food, supplement stock warning, year recap", async () => {
+      const { page, errors } = await openApp(browser, PHONES[0], today => {
+        const d = seed(today), tm = addDays(today, 1);
+        d.days[tm] = { date: tm, food: [{ id: "g1", name: "Chicken breast · 250 g", grams: 250, slot: "Meal 1", kcal: 410, p: 77, c: 0, f: 9, eaten: false }], water: 0, supps: {} };
+        d.days[today].supps = { creatine: true };
+        d.prefs = { main: { suppPlan: { creatine: { stock: { n: 4, since: today, took: true } } } } };
+        return d;
+      });
+      await go(page, "food");
+      const food = await page.evaluate(() => { const f = document.querySelector('details[data-keep="f:grocery"]'); f.open = true; return { sub: f.querySelector("summary small").textContent, body: f.textContent, plan: !!document.querySelector('[data-act="plannext"]') }; });
+      assert.match(food.sub, /items? for the next 7 days/);
+      assert.match(food.body, /Chicken breast/);
+      assert.match(food.body, /250 g/);
+      assert.ok(food.plan);
+      await page.evaluate(() => document.querySelector('[data-act="plannext"]').click());
+      assert.ok(await page.evaluate(() => !!document.querySelector(".fplan-note")));
+      await go(page, "today");
+      assert.match(await page.evaluate(() => document.querySelector('details[data-keep="f:drinks"] summary').textContent), /Creatine running low/);
+      await go(page, "progress");
+      await page.evaluate(() => { document.querySelector('[data-act="ptab"][data-k="reviews"]').click(); });
+      await page.waitForTimeout(100);
+      await page.evaluate(() => { const b = [...document.querySelectorAll("[data-mr-month]")].find(x => /in Mizan/.test(x.textContent)); b.click(); });
+      assert.match(await page.evaluate(() => document.querySelector(".mr").textContent), /Year recap/);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
   } finally {
     await browser.close();
   }
