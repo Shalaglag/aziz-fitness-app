@@ -25,7 +25,7 @@ import org.junit.runner.RunWith
 /**
  * Draws every Mizan home screen widget (modules/home-widget) the way a launcher does (RemoteViews.apply) at Samsung
  * One UI cell sizes, in light and dark, onto a wallpaper, and saves PNGs to files/widgets/ for the
- * "Widget preview" workflow. Fails when a text line is cut off (ellipsized) at a size the widget allows.
+ * "Widget preview" workflow. Fails when a text line is cut off (ellipsized) or any view sticks out of the widget at a size the widget allows.
  * Run: ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.azizfitness.app.WidgetRenderTest
  */
 @RunWith(AndroidJUnit4::class)
@@ -55,6 +55,17 @@ class WidgetRenderTest {
         return emptyList()
     }
 
+    /** Visible views that stick out of the widget (cut off by the launcher), e.g. a bar row below the bottom edge. */
+    private fun outside(v: View, x: Int, y: Int, w: Int, h: Int, slack: Int): List<String> {
+        if (v.visibility != View.VISIBLE || v.width == 0 || v.height == 0) return emptyList()
+        val l = x + v.left; val t = y + v.top
+        val squeezed = v is TextView && v.layout != null && v.height + slack < v.layout.height + v.totalPaddingTop + v.totalPaddingBottom
+        val me = if (squeezed || l < -slack || t < -slack || l + v.width > w + slack || t + v.height > h + slack)
+            listOf((if (v is TextView) "\"" + v.text + "\"" else v.javaClass.simpleName + (if (v.id > 0) "#" + v.resources.getResourceEntryName(v.id) else "")) + " out of bounds") else emptyList()
+        if (v is ViewGroup) return me + (0 until v.childCount).flatMap { outside(v.getChildAt(it), l, t, w, h, slack) }
+        return me
+    }
+
     private fun shoot(name: String, wDp: Int, hDp: Int, night: Boolean, make: (Context) -> RemoteViews): List<String> {
         val ctx = mode(night); val dp = ctx.resources.displayMetrics.density
         val w = (wDp * dp).toInt(); val h = (hDp * dp).toInt(); val pad = (16 * dp).toInt()
@@ -70,7 +81,9 @@ class WidgetRenderTest {
         c.translate(pad.toFloat(), pad.toFloat()); view.draw(c)
         val dir = File(app.getExternalFilesDir(null), "widgets").apply { mkdirs() }
         File(dir, "$name-${wDp}x$hDp-${if (night) "dark" else "light"}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        return clipped(view).map { "$name ${wDp}x$hDp: \"$it\"" }
+        val slack = (2 * dp).toInt()
+        val off = (0 until (view as? ViewGroup)?.childCount.let { it ?: 0 }).flatMap { outside((view as ViewGroup).getChildAt(it), 0, 0, w, h, slack) }
+        return clipped(view).map { "$name ${wDp}x$hDp: \"$it\" cut" } + off.map { "$name ${wDp}x$hDp: $it" }
     }
 
     @Test

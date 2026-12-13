@@ -13,13 +13,16 @@
             <TextView android:id="@+id/w_wk_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:text="Workout" android:textColor="@color/widget_ink" android:textSize="26sp" android:fontFamily="sans-serif-condensed" android:textStyle="bold" android:layout_marginTop="3dp" android:ellipsize="end" />
             <TextView android:id="@+id/w_wk_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:text="" android:textColor="@color/widget_sub" android:textSize="11sp" android:layout_marginTop="3dp" android:ellipsize="end" />
         </LinearLayout>
-        <LinearLayout android:id="@+id/widget_btn_workout" android:layout_width="wrap_content" android:layout_height="40dp" android:layout_marginLeft="10dp" android:background="@drawable/widget_pill_accent" android:contentDescription="Start workout" android:gravity="center_vertical" android:orientation="horizontal" android:paddingLeft="14dp" android:paddingRight="16dp">
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="10dp" android:gravity="center_horizontal" android:orientation="vertical">
+            <LinearLayout android:id="@+id/widget_btn_workout" android:layout_width="wrap_content" android:layout_height="40dp" android:background="@drawable/widget_pill_accent" android:contentDescription="Start workout" android:gravity="center_vertical" android:orientation="horizontal" android:paddingLeft="14dp" android:paddingRight="16dp">
             <ImageView android:layout_width="12dp" android:layout_height="12dp" android:src="@drawable/widget_ic_play" android:importantForAccessibility="no" />
             <TextView android:ellipsize="end" android:id="@+id/w_wk_btn" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="6dp" android:includeFontPadding="false" android:text="Start" android:textColor="@color/widget_on_accent" android:textSize="13sp" android:textStyle="bold" />
         </LinearLayout>
+            <TextView android:ellipsize="end" android:id="@+id/w_wk_count" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:includeFontPadding="false" android:maxLines="1" android:text="" android:textColor="@color/widget_ink" android:textSize="11sp" android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
-    <TextView android:id="@+id/w_wk_last" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:text="" android:textColor="@color/widget_sub" android:textSize="11.5sp" android:layout_marginTop="10dp" android:ellipsize="end" />
-    <LinearLayout android:id="@+id/w_week" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="bottom" android:orientation="horizontal">
+    <TextView android:id="@+id/w_wk_last" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:text="" android:textColor="@color/widget_sub" android:textSize="11.5sp" android:layout_marginTop="8dp" android:ellipsize="end" />
+    <LinearLayout android:id="@+id/w_week" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="bottom" android:orientation="horizontal">
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center_horizontal" android:orientation="vertical">
                 <ImageView android:id="@+id/w_d0" android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/widget_dot_none" android:importantForAccessibility="no" />
                 <TextView android:ellipsize="end" android:id="@+id/w_l0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:includeFontPadding="false" android:text="M" android:textColor="@color/widget_sub" android:textSize="10sp" />
@@ -48,6 +51,5 @@
                 <ImageView android:id="@+id/w_d6" android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/widget_dot_none" android:importantForAccessibility="no" />
                 <TextView android:ellipsize="end" android:id="@+id/w_l6" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:includeFontPadding="false" android:text="M" android:textColor="@color/widget_sub" android:textSize="10sp" />
             </LinearLayout>
-        <TextView android:ellipsize="end" android:id="@+id/w_wk_count" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="6dp" android:layout_marginBottom="13dp" android:includeFontPadding="false" android:maxLines="1" android:text="" android:textColor="@color/widget_ink" android:textSize="11sp" android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

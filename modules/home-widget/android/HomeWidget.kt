@@ -24,7 +24,7 @@ import org.json.JSONObject
 /**
  * Home screen widgets (modules/home-widget), design A "Glass ring" (Aziz's pick, Dec 13 2026):
  *   HomeWidget     nutrition 4x2: calorie ring, protein / carbs / fat / water bars, round Water / Food / Workout buttons
- *                  (one cell high: ring + four bars; two cells wide: the compact layout)
+ *                  (under ~130 dp high: ring + four bars; two cells wide: the compact layout)
  *   CompactWidget  2x2: calories left ring and protein
  *   WaterWidget    2x2: water ring and +250 ml
  *   WorkoutWidget  4x2: today's session, last workout, last 7 days, Start
@@ -157,7 +157,7 @@ open class HomeWidget : AppWidgetProvider() {
         /** Nutrition widget for a size in dp (0 = unknown): two cells wide gets the compact ring, one cell high the short row. */
         fun nutritionFor(ctx: Context, w: Int, h: Int): RemoteViews = when {
             w in 1..219 -> compact(ctx)
-            h in 1..99 -> nutrition(ctx, R.layout.widget_today_short, false)
+            h in 1..129 -> nutrition(ctx, R.layout.widget_today_short, false)
             else -> nutrition(ctx, R.layout.widget_today, h == 0 || h >= 150, w == 0 || w >= 300)
         }
 
