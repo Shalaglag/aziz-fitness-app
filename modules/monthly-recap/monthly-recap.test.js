@@ -109,3 +109,20 @@ test("summary and svg are plain strings with the key numbers", () => {
   assert.ok(svg.includes("October 2026"));
   assert.ok(svg.includes("NEW RECORDS"));
 });
+
+test("year recap: ym \"2026\" covers the whole year so far and offers months again", () => {
+  const docs = sample();
+  docs.weights["2026-03-01"] = { date: "2026-03-01", kg: 110 };
+  const r = MR.compute(docs, { ...opts, ym: "2026" });
+  assert.strictEqual(r.year, true);
+  assert.strictEqual(r.from, "2026-01-01");
+  assert.strictEqual(r.label, "Your 2026");
+  assert.strictEqual(r.weight.start, 110);
+  assert.strictEqual(r.workouts.count, 3);
+  assert.ok(MR.summary(r).startsWith("2026 so far in Mizan"));
+  const h = MR.html(docs, { ...opts, ym: "2026" });
+  assert.ok(h.includes("Year recap"));
+  assert.ok(h.includes("Back to months"));
+  assert.ok(MR.html(docs, opts).includes('data-mr-month="2026"'));
+  assert.ok(MR.svg(r).includes("Year so far"));
+});
