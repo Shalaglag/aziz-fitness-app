@@ -156,3 +156,14 @@ test('every equipment piece the app demos draw has at least 10,000 triangles (Az
   assert.ok(Object.keys(seen).length >= 70, 'kits built: ' + Object.keys(seen).length);
   assert.deepEqual(low, [], 'pieces under 10k triangles');
 });
+
+test('one dumbbell in both hands is held by its heads, with a cached hand pose for the head size (Dec 13)', () => {
+  const recipes = JSON.parse(fs.readFileSync(R + 'app/3d/rx/recipes.json', 'utf8')), cache = JSON.parse(fs.readFileSync(R + 'app/3d/rx/gripcache.json', 'utf8')).models;
+  const want = { 'goblet-squat-dumbbell': 'head', 'sumo-squat-dumbbell': 'ends', 'overhead-triceps-extension-dumbbell': 'ends', 'hip-thrust-dumbbell': 'ends' };
+  for (const [id, hold] of Object.entries(want)) { const r = recipes[id]; if (!r) continue;
+    assert.equal(r.equipment.find(e => e.kit === 'dumbbell').hold, hold, id + ' hold');
+    for (const s of ['L', 'R']) { const g = r.grips[s]; assert.ok(g.radius > 0.08 && g.axis, id + ' ' + s + ' grips the ~8.8 cm head');
+      assert.ok(cache[`${s}|${g.radius.toFixed(4)}|${g.thumb}`], id + ' ' + s + ' hand pose is pre-solved (no first-frame stall)'); } }
+  const gear = fs.readFileSync(R + 'app/3d/rx/gear.js', 'utf8');
+  assert.match(gear, /function holdBoth\(/); assert.match(gear, /DB_HEAD = \{ r: 0\.0876, w: 0\.091, x: 0\.118 \}/, 'checker proxy = the drawn 20 kg head');
+});
