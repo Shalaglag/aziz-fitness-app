@@ -1337,6 +1337,25 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       await page.close();
     });
 
+    await t.test("camera form check: off by default, switched on in Settings > Workout, opens and closes its screen", async () => {
+      // Dec 13 2026 prototype (modules/form-check). Nothing changes until the switch is on.
+      const { page, errors } = await openApp(browser, PHONES[0], seed);
+      assert.strictEqual(await page.evaluate(() => FormCheck.offer("squat-barbell")), false);
+      await page.evaluate(() => { const m = document.getElementById("menuBtn"); (getComputedStyle(m).display === "none" ? document.querySelector("#bottomNav button[data-more]") : m).click(); });
+      await page.click("#openSettings"); await page.waitForTimeout(150);
+      await page.click('#main .setnav [data-p="workout"]'); await page.waitForTimeout(80);
+      await page.click("#main [data-fc-toggle]"); await page.waitForTimeout(80);
+      const on = await page.evaluate(() => ({ on: FormCheck.offer("squat-barbell"), sw: document.querySelector("#main [data-fc-toggle]").getAttribute("aria-checked"), bench: FormCheck.offer("bench-press-barbell") }));
+      assert.deepStrictEqual(on, { on: true, sw: "true", bench: false });
+      await page.evaluate(() => FormCheck.open("squat-barbell")); await page.waitForTimeout(80);
+      const sheet = await page.evaluate(() => { const d = document.querySelector('.fc-sheet[role="dialog"]'); return d && { close: !!d.querySelector('[data-close][aria-label="Close"]'), note: /nothing is recorded, saved or sent/.test(d.textContent), sideways: d.scrollWidth > d.clientWidth }; });
+      assert.deepStrictEqual(sheet, { close: true, note: true, sideways: false });
+      await page.click('.fc-sheet [data-close]'); await page.waitForTimeout(50);
+      assert.strictEqual(await page.evaluate(() => !!document.querySelector(".fc-sheet")), false);
+      assert.deepStrictEqual(errors, []);
+      await page.close();
+    });
+
     for (const phone of PHONES) {
       await t.test(phone.name + ": every tab renders with no errors and no sideways scroll", async () => {
         for (const data of [null, seed]) {
