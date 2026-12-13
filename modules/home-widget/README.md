@@ -16,3 +16,5 @@ Tests: `node --test modules/home-widget/home-widget.test.js`. The drawing itself
 
 ## Buttons (Dec 13 2026)
 At two cells high the widget shows **+ Water**, **Log food** and **Workout** (row hidden at one cell, `HomeWidget.tall`). Each opens Mizan with the extra `mizan_widget_action`; `HomeWidgetPlugin.takeAction()` / event `action` hand it to `HomeWidgetBridge.runAction`, and the shell's `hwAction` adds 250 ml to today (with Undo) or opens Food / Train like the icon shortcuts. New widgets are placed 4×2; an existing 4×1 widget needs a resize to show the buttons.
+
+**Quick Settings tiles** (Dec 13 2026 round 2, `android/QuickTiles.kt`, copy in the app's java folder): **+250 ml water** and **Start workout** in the pull-down shade (add them with the shade's pencil). Each opens Mizan with the same `mizan_widget_action` extra (`add-water`, `start-workout`), so `hwAction` does the work with Undo. Services `.WaterTile` / `.WorkoutTile` need `BIND_QUICK_SETTINGS_TILE`; no permission prompt.
