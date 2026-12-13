@@ -83,6 +83,7 @@
   "elliptical": [["quads_vasti","glute_max"],["hamstrings","calves_gastrocnemius","delt_front","lats"],"Cardio","elliptical"],
   "face-pull-cable": [["delt_rear","rotator_cuff"],["traps_mid","rhomboids","traps_lower"],"Cable","face"],
   "farmer-s-walk": [["forearm_flexors","traps_upper"],["obliques","abs_rectus","erector_spinae","glute_med","calves_gastrocnemius","quads_vasti"],"Dumbbell","T45"],
+  "flat-chest-press-plate-loaded": [["chest_mid","chest_lower"],["chest_upper","delt_front","triceps_long","triceps_lateral"],"Plate-loaded","T01"],
   "floor-press-barbell": [["chest_mid","triceps_long","triceps_lateral"],["delt_front","chest_lower","chest_upper"],"Barbell","floor"],
   "flutter-kick": [["hip_flexors","abs_rectus"],["rectus_femoris","obliques"],"Bodyweight","flutter"],
   "frog-pump": [["glute_max"],["glute_med","adductors"],"Bodyweight","frog"],
