@@ -4,13 +4,18 @@ One skinned body (MakeHuman CC0, Extreme build reshaped to Aziz's Baki mesh, 200
 
 ## In the app
 - The Rotate view of an exercise card shows this body when the exercise is listed in `exercises.json`, otherwise the line mannequin. The Video view (clips) is unchanged.
-- Loaded on first use: `vendor/three-r160/` (three.js r160, MIT) and `3d/body.glb` + `3d/body_meta.json` + `3d/normal_A.png` from `app/`. One WebGL renderer draws all cards, with soft shadows (PCFSoft, 1024 map).
+- Phase 1 loaded `3d/body.glb` + `normal_A.png`; those now live in `modules/exercise-3d/phase1-body/` for `core()` and its tests (the app plays the recipe demos in `app/3d/rx/`). One WebGL renderer draws all cards, with soft shadows (PCFSoft, 1024 map).
 - Look A (Studio): MeshStandardMaterial #c9ccd0, roughness 0.62 (0.48 on highlighted muscles), normal map `normal_A.png` (muscle grooves, scale 1, flipY false), RoomEnvironment light at envMapIntensity 0.35. Settings come from the model thread's `body-model/page` STYLES.A.
 - It draws only while the card is on screen and playing (the card loop's IntersectionObserver), capped at 60 fps. There are no lower-detail versions: the app targets the S24 Ultra and newer (Aziz, Nov 1). Measured on the S24 Ultra: 120 fps steady with 200k, ~35%/h battery nonstop at 120 fps.
 - While loading, or if WebGL fails, the card keeps drawing the line mannequin.
 
 ## Reviewed recipe demos (Nov 3, what the app shows)
 The Rotate view plays the recipe demos Aziz reviewed (the project's recipe viewer: `engine.js`, `gear.js`, `gear_all.js`, `gymkit.js`, `recipes.json`, `gripcache.json`, its body). `python3 tools/exercise-3d/import_recipes.py [viewer dir] [--hold=id,id]` copies them into `app/3d/rx/` (three.js import pointed at `app/vendor/three-r160`, body decoded to `body.glb`, only the app's exercises: recipe key `mz-<app id>`, keyed by app id) and writes `recipes` ({app id: loop seconds}) and `recipesSource` (recipes md5, held ids) into `exercises.json`. Held back: chest-supported row machine (Aziz flagged a chest-supported row machine on Nov 3; the redo covered the T-bar one, so this one waits for his look). It keeps the line mannequin; ship it by re-running the import with `--hold=`. The other flagged machines (elliptical, chest-supported T-bar row machine, reverse hyper machine) were redone, passed review and are included. MoveKit-list recipes (`mk-…`) are not in the app's library, so they are not copied. `paint()` drives the recipe `Poser` with the card's loop phase and turns the recipe's own camera by the card drag; `dur(id)` gives the loop length the card plays at. The anim-based `core()` engine below is kept for its tests and tools but no longer drawn in the app.
+
+## Speed (Dec 13 2026)
+- Muscle areas: `app/3d/rx/masks.bin` holds the engine's `muscleMasks` (one byte per vertex per group, header `MZMK`), made by `node tools/exercise-3d/bake_masks.mjs` (`import_recipes.py` runs it). `decodeMasks(buf, verts)` refuses a file made for another body, and the engine then computes them as before.
+- Built demos are kept in `gl.built` (8 most recent): equipment (hidden, not removed), `Poser`, framing points and the muscle colour array. Switching back costs about 1 ms; an evicted demo frees its geometry.
+- `import_recipes.py` drops the body's unused `TANGENT` attribute (no normal map in the app). The phase-1 body for `core()` and its tests lives in `modules/exercise-3d/phase1-body/`, not in `app/`.
 
 ## Framing and straight views (polish, Nov 28 2026)
 - Fit: `setRecipe` samples every bone at 8 phases of the rep plus the held bar (and its plate height). When any of those points would fall outside the card (7% margin), `paint` re-centres the camera on them and backs it out until they fit. It never zooms in, so a framing that already fits stays as reviewed. This applies to every view, including drags.

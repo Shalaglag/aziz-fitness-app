@@ -479,7 +479,7 @@
       const { GLTFLoader } = await import(base + 'vendor/three-r160/GLTFLoader.js');
       const E = await import(base + '3d/rx/engine.js'), G = await import(base + '3d/rx/gear.js'); await import(base + '3d/rx/gear_all.js');
       const get = (f, kind) => fetch(base + '3d/rx/' + f).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return r[kind](); });
-      const [buf, meta, recipes, cache] = await Promise.all([get('body.glb', 'arrayBuffer'), get('body_meta.json', 'json'), get('recipes.json', 'json'), get('gripcache.json', 'json').catch(() => null)]);
+      const [buf, meta, recipes, cache, mbin] = await Promise.all([get('body.glb', 'arrayBuffer'), get('body_meta.json', 'json'), get('recipes.json', 'json'), get('gripcache.json', 'json').catch(() => null), get('masks.bin', 'arrayBuffer').catch(() => null)]);
       const gltf = await new GLTFLoader().parseAsync(buf, base + '3d/rx/');
       const rig = new E.Rig(gltf, meta);
       if (cache && cache.verts === rig.mesh.geometry.attributes.position.count) rig.loadGripCache(cache.models);
@@ -504,7 +504,11 @@
       const rim = new THREE.DirectionalLight('#dfe8ff', 0.9); rim.position.set(-2.5, 2.2, -2.5); scene.add(rim);
       const floor = new THREE.Mesh(new THREE.CircleGeometry(7, 64), new THREE.ShadowMaterial({ opacity: 0.2 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
       const camera = new THREE.PerspectiveCamera(32, 1, 0.03, 40);
-      gl = { THREE, E, G, rig, masks: E.muscleMasks(rig), recipes, renderer, scene, camera, canvas, cur: null, poser: null, gear: [] };
+      // muscle masks come pre-computed (masks.bin, tools/exercise-3d/bake_masks.mjs); working them out here took ~0.5 s
+      const masks = decodeMasks(mbin, rig.mesh.geometry.attributes.position.count) || E.muscleMasks(rig);
+      gl = { THREE, E, G, rig, masks, recipes, renderer, scene, camera, canvas, cur: null, poser: null, gear: [], built: new Map() };
+      // compile the body's shaders now, while the card still shows the line figure, instead of stalling the first 3D frame
+      try { renderer.setSize(8, 8, false); renderer.compile(scene, camera); } catch (e) { }
       return gl;
     })().catch(e => { failed = true; if (root.console) console.warn('Exercise3D: 3D demos unavailable', e); throw e; });
     return loading;
@@ -526,18 +530,45 @@
     for (const ps of posers) for (let i = 0; i < 8; i++) { const o = ps.solve(i / 8 * ps.period); gl.rig.mesh.skeleton.bones.forEach(bn => pts.push(bn.getWorldPosition(bw).clone())); if (o.bar) [-0.2, 0, 0.2].forEach(dy => pts.push(o.bar.clone().setY(o.bar.y + dy))); }
     return pts;
   }
+  // masks.bin -> {name: Float32Array(verts)}; null when missing or made for another body (then the engine computes them)
+  function decodeMasks(buf, verts) {
+    if (!buf || buf.byteLength < 12) return null;
+    const dv = new DataView(buf); if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'MZMK' || dv.getUint32(4, true) !== verts) return null;
+    const hl = dv.getUint32(8, true), names = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, hl))).names, out = {};
+    if (buf.byteLength !== 12 + hl + names.length * verts) return null;
+    names.forEach((k, j) => { const b = new Uint8Array(buf, 12 + hl + j * verts, verts), m = new Float32Array(verts); for (let i = 0; i < verts; i++) m[i] = b[i] / 255; out[k] = m; });
+    return out;
+  }
+  // Built demos are kept (KEEP most recent): equipment, rep timing, framing points and muscle colours. Opening a demo
+  // again, or two demo cards on screen at once (workout log), switches in a few ms instead of rebuilding the equipment
+  // (~0.3 s each time on the phone). Older ones are dropped and their GPU buffers freed.
+  const KEEP = 8;
+  function buildRecipe(id, r) {
+    const poser = new gl.E.Poser(gl.rig, r), gear = gl.G.buildGear(r, gl.scene);
+    const gearBox = new gl.THREE.Box3(); for (const p of gear) if (p.group) gearBox.expandByObject(p.group);   // static frame; moving parts stay inside it
+    // cable machines: sample the rep once so each weight stack knows the cable's shortest length (stack at rest)
+    for (const p of gear) if (p.calib) { let mn = Infinity; for (let i = 0; i < 36; i++) { p.update(poser.solve(i / 36 * poser.period)); mn = Math.min(mn, p.calib.last); } p.calib.Lmin = mn; }
+    // framing points (polish, Nov 28): every bone at 8 phases of the rep plus the held bar, so the card can keep the whole
+    // person in frame from any view (the camera used to cut off feet, legs or the bar when the recipe target sat off-centre)
+    const fitPts = [], bw = new gl.THREE.Vector3();
+    for (let i = 0; i < 8; i++) { const o = poser.solve(i / 8 * poser.period); gl.rig.mesh.skeleton.bones.forEach(bn => fitPts.push(bn.getWorldPosition(bw).clone())); if (o.bar) [-0.2, 0, 0.2].forEach(dy => fitPts.push(o.bar.clone().setY(o.bar.y + dy))); }   // bar + plate height
+    const toM = l => [...new Set((l || []).map(m => gl.masks[m] ? m : (VOCAB_TO_MASK[m] || m)))], pm = toM(r.muscles.primary);
+    gl.E.paintMuscles(gl.rig, gl.masks, pm, toM(r.muscles.secondary).filter(m => !pm.includes(m)));
+    const C = gl.rig.mesh.geometry.attributes.color;
+    return { r, poser, gear, gearBox, fitPts, colors: C ? C.array.slice() : null };
+  }
+  function dropRecipe(b) {
+    for (const p of b.gear) if (p.group) { gl.scene.remove(p.group); p.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+  }
   function setRecipe(id) {
     if (gl.cur && gl.cur.id === id) return gl.cur;
     const r = gl.recipes[id]; if (!r) return null;
-    for (const p of gl.gear) gl.scene.remove(p.group);
-    gl.cur = r; gl.poser = new gl.E.Poser(gl.rig, r); gl.gear = gl.G.buildGear(r, gl.scene); gl.mx = null;
-    gl.gearBox = new gl.THREE.Box3(); for (const p of gl.gear) if (p.group) gl.gearBox.expandByObject(p.group);   // static frame; moving parts stay inside it
-    // cable machines: sample the rep once so each weight stack knows the cable's shortest length (stack at rest)
-    for (const p of gl.gear) if (p.calib) { let mn = Infinity; for (let i = 0; i < 36; i++) { p.update(gl.poser.solve(i / 36 * gl.poser.period)); mn = Math.min(mn, p.calib.last); } p.calib.Lmin = mn; }
-    // framing points (polish, Nov 28): so the card can keep the whole person in frame from any view
-    gl.fitGood = gl.fitPts = framePts([gl.poser]);
-    const toM = l => [...new Set((l || []).map(m => gl.masks[m] ? m : (VOCAB_TO_MASK[m] || m)))], pm = toM(r.muscles.primary);
-    gl.E.paintMuscles(gl.rig, gl.masks, pm, toM(r.muscles.secondary).filter(m => !pm.includes(m)));
+    for (const p of gl.gear) if (p.group) p.group.visible = false;
+    let b = gl.built.get(id);
+    if (b) { gl.built.delete(id); for (const p of b.gear) if (p.group) p.group.visible = true; const C = gl.rig.mesh.geometry.attributes.color; if (b.colors && C) { C.array.set(b.colors); C.needsUpdate = true; } }
+    else { b = buildRecipe(id, r); while (gl.built.size >= KEEP) { const k = gl.built.keys().next().value; dropRecipe(gl.built.get(k)); gl.built.delete(k); } }
+    gl.built.set(id, b);   // Map order = most recently used last
+    gl.cur = r; gl.poser = b.poser; gl.gear = b.gear; gl.gearBox = b.gearBox; gl.fitPts = gl.fitGood = b.fitPts; gl.mx = null;
     return r;
   }
   // the mistake poser for the current recipe (null = off); both halves are framed on the same points so they match in size
@@ -610,7 +641,7 @@
     renderer.render(scene, camera);
     ctx.drawImage(canvas, x0, 0, w, h);
   }
-  const api = { core, has, load, paint, mistakes, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
+  const api = { core, has, load, paint, decodeMasks, mistakes, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Exercise3D = api;
 })(typeof window !== 'undefined' ? window : globalThis);
