@@ -58,7 +58,7 @@ dependencies {
     // Activity for ChatGPT (modules/health-activity): the optional every-6-hours background sync.
     implementation "androidx.work:work-runtime-ktx:2.10.0"
     // Google Health (Fitbit) water: Google sign-in for one read-only scope, no secret (modules/google-health).
-    implementation "com.google.android.gms:play-services-auth:21.3.0"
+    implementation "com.google.android.gms:play-services-auth:21.6.0"
     // Continue with Google on the sign-in sheet (GoogleSignInPlugin, modules/cloud-store): Android's account
     // chooser via Credential Manager; the ID token signs the same Firebase account in. Needs no secret.
     implementation "androidx.credentials:credentials:1.5.0"
