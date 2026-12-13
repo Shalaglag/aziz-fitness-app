@@ -1,0 +1,71 @@
+# Widget preview: draws every Mizan home screen widget on an Android emulator the way a launcher does
+# (RemoteViews.apply), at Samsung One UI cell sizes, light and dark, and keeps the PNGs as an artifact.
+# The test (android/app/src/androidTest/.../WidgetRenderTest.kt) fails if any text is cut off.
+# About 10 minutes of free Actions time, so it runs only on PRs that touch the widgets, or by hand.
+name: Widget preview
+
+on:
+  pull_request:
+    paths:
+      - modules/home-widget/**
+      - android/app/src/main/res/layout/widget_*
+      - android/app/src/main/res/drawable/widget_*
+      - android/app/src/main/res/values*/widget_*
+      - android/app/src/main/res/xml/widget_*
+      - android/app/src/androidTest/**
+      - .github/workflows/widget-preview.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: widget-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build the app and the widget test (throwaway signing key, emulator only)
+        run: |
+          npm ci
+          npx cap sync android
+          mkdir -p android/keystore
+          keytool -genkeypair -keystore android/keystore/aziz-personal.jks -alias aziz -storepass azizfitness -keypass azizfitness \
+            -dname CN=widget-preview -keyalg RSA -keysize 2048 -validity 2
+          cd android && chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Draw the widgets
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash tools/widget-preview/run.sh
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: widget-preview
+          retention-days: 14
+          path: widgets/

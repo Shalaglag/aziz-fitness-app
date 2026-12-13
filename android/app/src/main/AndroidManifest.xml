@@ -49,13 +49,31 @@
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
         <!-- Rest-over ring at the rest's end, also with the phone locked (modules/android-shell RestRing.kt) -->
         <receiver android:name=".RestRingReceiver" android:exported="false" />
-        <!-- Home screen widget (modules/home-widget): today's calories left, protein and water. Exported because the
-             launcher sends it APPWIDGET_UPDATE; it only draws numbers Mizan stored for it. -->
-        <receiver android:name=".HomeWidget" android:exported="true" android:label="Mizan today">
+        <!-- Home screen widgets (modules/home-widget): nutrition, compact, water and workout. Exported because the
+             launcher sends them APPWIDGET_UPDATE; they only draw numbers Mizan stored for them. -->
+        <receiver android:name=".HomeWidget" android:exported="true" android:label="Mizan nutrition">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today_info" />
+        </receiver>
+        <receiver android:name=".CompactWidget" android:exported="true" android:label="Mizan compact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_compact_info" />
+        </receiver>
+        <receiver android:name=".WaterWidget" android:exported="true" android:label="Mizan water">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_water_info" />
+        </receiver>
+        <receiver android:name=".WorkoutWidget" android:exported="true" android:label="Mizan workout">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_workout_info" />
         </receiver>
         <!-- Quick Settings tiles (modules/home-widget QuickTiles.kt): open Mizan with the widget's add-water / start-workout
              action. Exported only to the system (BIND_QUICK_SETTINGS_TILE). -->
