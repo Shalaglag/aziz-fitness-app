@@ -45,3 +45,22 @@ test("sync schedules through LocalNotifications and Same as yesterday calls back
   assert.ok(DN.html().includes("Same as yesterday"));
   delete global.localStorage; DN._setPlugin(undefined);
 });
+
+test("round 2: water pace, supplement times with Took it, bedtime", () => {
+  const s2 = { ...DN.settings(), on: true, meals: {}, workout: false, stock: false, water: true, waterAt: "15:00", supps: true, bed: true, wake: "07:00", sleepH: 8 };
+  const c = { waterGoal: () => 3000, waterNow: d => d === "2026-12-13" ? 1000 : 2000,
+    suppPlan: d => [{ key: "creatine", name: "Creatine", dose: "5 g", time: "14:00", with: "with Meal 1", done: d === "2026-12-14" }, { key: "mag", name: "Magnesium", time: "22:30" }] };
+  const l = DN.plan({}, s2, now, c);
+  const w = l.filter(n => n.kind === "water");
+  assert.deepEqual(w.map(n => n.date), ["2026-12-13"]);      // later days already have 2.0 of 3.0 L in this fake
+  assert.match(w[0].body, /1\.0 of 3\.0 L/);
+  const sp = l.filter(n => n.kind === "supp");
+  assert.ok(sp.some(n => n.key === "creatine" && n.date === "2026-12-13" && n.actionTypeId === "mizan_supp"));
+  assert.ok(!sp.some(n => n.key === "creatine" && n.date === "2026-12-14"), "already ticked");
+  const bed = l.find(n => n.kind === "bed" && n.date === "2026-12-13");
+  assert.equal(bed.title, "Bed by 23:00"); assert.equal(bed.at.getHours(), 22); assert.equal(bed.at.getMinutes(), 30);
+  let got = null;
+  DN._setCtx({ suppAction: (d, k, a) => { got = [d, k, a]; return "ok"; }, toast: () => {} });
+  DN.onAction({ actionId: "took", notification: { extra: { mizan: "nudge", kind: "supp", date: "2026-12-13", key: "creatine" } } });
+  assert.deepEqual(got, ["2026-12-13", "creatine", "took"]);
+});
