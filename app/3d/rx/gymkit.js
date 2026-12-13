@@ -20,7 +20,7 @@
 
 import * as THREE from '../../vendor/three-r160/three.module.min.js';
 
-export const KIT_VERSION = '2.3.0';
+export const KIT_VERSION = '2.3.1';
 
 // ---------------------------------------------------------------- textures (procedural, generated once in the browser)
 const HAS_DOM = typeof document !== 'undefined';
@@ -121,9 +121,12 @@ function rrShape(w, h, r, holes = []) {
   for (const h of holes) s.holes.push(h); return s;
 }
 // rounded box: w (x) h (y) d (z) with radius r on every edge
+// extruded shapes are slow to triangulate and the kit asks for the same sizes many times: keep each one and hand out copies
+const EXTRUDE_MEMO = new Map();
+function memoGeo(key, make) { let g = EXTRUDE_MEMO.get(key); if (!g) { if (EXTRUDE_MEMO.size > 600) EXTRUDE_MEMO.clear(); g = make(); EXTRUDE_MEMO.set(key, g); } return g.clone(); }
 function rboxGeo(w, h, d, r = 0.006, seg = 3) {
   r = Math.min(r, w / 2.2, h / 2.2, d / 2.2); const b = Math.min(r, d / 2.2);
-  const g = new THREE.ExtrudeGeometry(rrShape(w - 2 * b, h - 2 * b, Math.max(r - b, 0.0005)), { depth: d - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: seg, curveSegments: 4 });
+  const g = memoGeo('rb' + [w, h, d, r, seg].join(','), () => new THREE.ExtrudeGeometry(rrShape(w - 2 * b, h - 2 * b, Math.max(r - b, 0.0005)), { depth: d - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: seg, curveSegments: 4 }));
   g.translate(0, 0, -(d - 2 * b) / 2); return g;
 }
 const box = (p, w, h, d, m, x, y, z, r) => mesh(rboxGeo(w, h, d, r ?? Math.min(0.008, Math.min(w, h, d) * 0.22)), m, p, x, y, z);
@@ -167,7 +170,7 @@ function tube(p, a, b, s = 0.06, m = MAT.frame, round = false, opts = {}) {
   const d = B.clone().sub(A), len = d.length(); if (len < 1e-4) return null;
   let g;
   if (round) g = new THREE.CylinderGeometry(s / 2, s / 2, len, s > 0.03 ? 32 : 20, 1);
-  else { g = new THREE.ExtrudeGeometry(rrShape(s, s, s * 0.2), { depth: len, bevelEnabled: false, curveSegments: 5 }); g.translate(0, 0, -len / 2); g.rotateX(-Math.PI / 2); }
+  else { g = memoGeo('tb' + s + ',' + len, () => new THREE.ExtrudeGeometry(rrShape(s, s, s * 0.2), { depth: len, bevelEnabled: false, curveSegments: 5 })); g.translate(0, 0, -len / 2); g.rotateX(-Math.PI / 2); }
   const o = mesh(g, m, p);
   o.position.copy(A).addScaledVector(d, 0.5);
   const dir = d.clone().normalize(); o.quaternion.setFromUnitVectors(UP, dir);
@@ -2738,7 +2741,10 @@ export function triCount(obj) { let n = 0; obj.traverse(o => { if (o.isMesh && o
 // ---------------------------------------------------------------- static merge (draw calls)
 // Finds the nodes the dofs move (by trying each dof across its range), then merges every other mesh into one mesh per
 // material under its nearest moving ancestor (or the root). Moving parts, cables and anchors stay separate objects.
-function snapshotNodes(root) { const m = new Map(); root.traverse(o => m.set(o, o.matrix.elements.join(',') + '|' + o.visible + '|' + o.children.length + '|' + (o.geometry ? o.geometry.uuid : ''))); return m; }
+// node state as plain values (matrix, visible, child count, geometry) compared field by field: building strings here was slow
+const nodeState = o => ({ m: o.matrix.elements.slice(), v: o.visible, n: o.children.length, g: o.geometry ? o.geometry.uuid : '' });
+const sameMatrix = (a, b) => { for (let i = 0; i < 16; i++) if (a[i] !== b[i] && !(a[i] !== a[i] && b[i] !== b[i])) return false; return true; };
+function snapshotNodes(root) { const m = new Map(); root.traverse(o => m.set(o, nodeState(o))); return m; }
 function findDynamic(root, P) {
   const dyn = new Set(), vol = new Set();
   root.traverse(o => o.updateMatrix());
@@ -2747,7 +2753,7 @@ function findDynamic(root, P) {
   for (const d of P.dofs) for (const k of [0, 0.25, 0.5, 0.75, 1]) tries.push([d, d.min + (d.max - d.min) * k]);
   for (const [d, v] of tries) {
     P.setters[d.name](v); root.traverse(o => o.updateMatrix());
-    root.traverse(o => { const b = base.get(o); if (b === undefined) { vol.add(o.parent); return; } const c = o.matrix.elements.join(',') + '|' + o.visible + '|' + o.children.length + '|' + (o.geometry ? o.geometry.uuid : ''); if (c !== b) { dyn.add(o); if (c.split('|')[2] !== b.split('|')[2]) vol.add(o); } });
+    root.traverse(o => { const b = base.get(o); if (b === undefined) { vol.add(o.parent); return; } if (!sameMatrix(o.matrix.elements, b.m) || o.visible !== b.v || o.children.length !== b.n || (o.geometry ? o.geometry.uuid : '') !== b.g) { dyn.add(o); if (o.children.length !== b.n) vol.add(o); } });
   }
   for (const d of P.dofs) P.setters[d.name](d.value);
   root.traverse(o => o.updateMatrix());
@@ -2774,17 +2780,24 @@ function mergeStatic(root, P) {
     if (list.length < 2) continue;
     let nv = 0, ni = 0; for (const [m] of list) { const g = m.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
     const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2); const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
-    let vo = 0, io = 0; const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+    let vo = 0, io = 0; const nm = new THREE.Matrix3();
     let cast = false;
     for (const [m, M] of list) {
+      // same arithmetic as Vector3.applyMatrix4 / applyMatrix3 + normalize, written out flat (no per-vertex allocations):
+      // the kit used to spend most of its build time here (Dec 13 2026 speed pass; output is unchanged)
       const g = m.geometry, P0 = g.attributes.position, N0 = g.attributes.normal, U0 = g.attributes.uv; nm.getNormalMatrix(M); const flip = M.determinant() < 0;
-      for (let i = 0; i < P0.count; i++) {
-        v.fromBufferAttribute(P0, i).applyMatrix4(M); pos.set([v.x, v.y, v.z], (vo + i) * 3);
-        if (N0) { v.fromBufferAttribute(N0, i).applyMatrix3(nm).normalize(); nor.set([v.x, v.y, v.z], (vo + i) * 3); }
-        if (U0) uv.set([U0.getX(i), U0.getY(i)], (vo + i) * 2);
+      const e = M.elements, q = nm.elements, cnt = P0.count;
+      // plain (non-interleaved, non-normalized) attributes are read straight from their arrays
+      const flat = A => A && !A.isInterleavedBufferAttribute && !A.normalized && A.array, pa = flat(P0), na = flat(N0), ua = flat(U0);
+      const ps = P0.itemSize, ns = N0 ? N0.itemSize : 0, us = U0 ? U0.itemSize : 0;
+      for (let i = 0; i < cnt; i++) {
+        const x = pa ? pa[i * ps] : P0.getX(i), y = pa ? pa[i * ps + 1] : P0.getY(i), z = pa ? pa[i * ps + 2] : P0.getZ(i), w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]), o3 = (vo + i) * 3;
+        pos[o3] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w; pos[o3 + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w; pos[o3 + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+        if (N0) { const a = na ? na[i * ns] : N0.getX(i), b = na ? na[i * ns + 1] : N0.getY(i), c = na ? na[i * ns + 2] : N0.getZ(i); const nx = q[0] * a + q[3] * b + q[6] * c, ny = q[1] * a + q[4] * b + q[7] * c, nz = q[2] * a + q[5] * b + q[8] * c; const s = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1); nor[o3] = nx * s; nor[o3 + 1] = ny * s; nor[o3 + 2] = nz * s; }
+        if (U0) { uv[(vo + i) * 2] = ua ? ua[i * us] : U0.getX(i); uv[(vo + i) * 2 + 1] = ua ? ua[i * us + 1] : U0.getY(i); }
       }
-      const n = g.index ? g.index.count : P0.count;
-      for (let k = 0; k < n; k += 3) { const a = g.index ? g.index.getX(k) : k, b = g.index ? g.index.getX(k + 1) : k + 1, c = g.index ? g.index.getX(k + 2) : k + 2; idx[io++] = vo + a; idx[io++] = vo + (flip ? c : b); idx[io++] = vo + (flip ? b : c); }
+      const IX = g.index && g.index.array, n = IX ? IX.length : cnt;
+      for (let k = 0; k < n; k += 3) { const a = IX ? IX[k] : k, b = IX ? IX[k + 1] : k + 1, c = IX ? IX[k + 2] : k + 2; idx[io++] = vo + a; idx[io++] = vo + (flip ? c : b); idx[io++] = vo + (flip ? b : c); }
       vo += P0.count; cast = cast || m.castShadow; removed.add(m);
     }
     const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(pos, 3)); G.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); G.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); G.setIndex(new THREE.BufferAttribute(idx, 1));

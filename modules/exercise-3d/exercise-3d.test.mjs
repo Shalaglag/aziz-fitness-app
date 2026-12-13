@@ -5,7 +5,7 @@ globalThis.window = globalThis;
 require(R + 'modules/workout-logger/workout-logger.js'); require(R + 'modules/exercise-anim/exercise-anim.js');
 const X = require(R + 'modules/exercise-3d/exercise-3d.js');
 const DATA = JSON.parse(fs.readFileSync(R + 'modules/exercise-3d/exercises.json', 'utf8'));
-const META = JSON.parse(fs.readFileSync(R + 'app/3d/body_meta.json', 'utf8'));
+const META = JSON.parse(fs.readFileSync(R + 'modules/exercise-3d/phase1-body/body_meta.json', 'utf8'));
 const ids = Object.keys(DATA.exercises);
 
 test('every 3D exercise exists in the motions, stays preview, and names only known muscles', () => {
@@ -22,13 +22,13 @@ test('every 3D exercise exists in the motions, stays preview, and names only kno
 test('body meta matches the 200k body and its skeleton', () => {
   assert.ok(META.tris_body >= 190000, 'about 200k triangles');
   for (const b of ['root', 'spine02', 'wrist.L', 'finger3-3.R', 'foot.L']) assert.ok(META.bones.includes(b), b);
-  assert.ok(fs.statSync(R + 'app/3d/body.glb').size < 6.5e6, 'body.glb stays compact');
+  assert.ok(fs.statSync(R + 'modules/exercise-3d/phase1-body/body.glb').size < 6.5e6, 'body.glb stays compact');
 });
 
 test('engine poses each exercise with the hands on the handle and the fingers closed', async () => {
   const THREE = await import(R + 'app/vendor/three-r160/three.module.min.js');
   const { GLTFLoader } = await import(R + 'app/vendor/three-r160/GLTFLoader.js');
-  const buf = fs.readFileSync(R + 'app/3d/body.glb');
+  const buf = fs.readFileSync(R + 'modules/exercise-3d/phase1-body/body.glb');
   const gltf = await new GLTFLoader().parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), '');
   const e = X.core(THREE, gltf, META, { data: DATA });
   for (const id of ids) {
@@ -50,7 +50,7 @@ test('engine poses each exercise with the hands on the handle and the fingers cl
 test('both hands on one spot (goblet squat, landmine) keep the equipment in place', async () => {
   const THREE = await import(R + 'app/vendor/three-r160/three.module.min.js');
   const { GLTFLoader } = await import(R + 'app/vendor/three-r160/GLTFLoader.js');
-  const buf = fs.readFileSync(R + 'app/3d/body.glb');
+  const buf = fs.readFileSync(R + 'modules/exercise-3d/phase1-body/body.glb');
   const gltf = await new GLTFLoader().parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), '');
   const e = X.core(THREE, gltf, META, { data: { exercises: {} } });
   for (const id of ['goblet-squat-dumbbell', 'landmine-press']) {
@@ -79,4 +79,21 @@ test('raised straight views: only demos in the app, only Front / Side, small lif
     assert.ok(DATA.recipes[id], id + ' has a demo');
     for (const [k, lift] of Object.entries(e)) { assert.ok(['front', 'side'].includes(k), id + ' view ' + k); assert.ok(lift > 0 && lift <= 0.6, id + ' lift ' + lift); }
   }
+});
+
+test('speed pass (Dec 13): pre-baked muscle masks match the engine, body has no unused tangents', async () => {
+  const { computeMasks } = await import(R + 'tools/exercise-3d/bake_masks.mjs');
+  const { masks, verts } = await computeMasks();
+  const bin = fs.readFileSync(R + 'app/3d/rx/masks.bin');
+  const dec = X.decodeMasks(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length), verts);
+  assert.ok(dec, 'masks.bin is for this body (' + verts + ' vertices)');
+  assert.deepEqual(Object.keys(dec).sort(), Object.keys(masks).sort(), 'same muscle groups');
+  let worst = 0; for (const k of Object.keys(masks)) for (let i = 0; i < verts; i++) worst = Math.max(worst, Math.abs(dec[k][i] - masks[k][i]));
+  assert.ok(worst <= 0.5 / 255 + 1e-6, 'within one byte step: ' + worst);
+  assert.equal(X.decodeMasks(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length), verts + 1), null, 'another body is refused');
+  const cache = JSON.parse(fs.readFileSync(R + 'app/3d/rx/gripcache.json', 'utf8'));
+  assert.equal(cache.verts, verts, 'grip cache still matches the body');
+  const glb = fs.readFileSync(R + 'app/3d/rx/body.glb'), jl = glb.readUInt32LE(12), doc = JSON.parse(glb.subarray(20, 20 + jl).toString());
+  for (const m of doc.meshes) for (const p of m.primitives) assert.ok(!p.attributes.TANGENT, 'no tangents (no normal map in the app)');
+  assert.ok(!fs.existsSync(R + 'app/3d/body.glb'), 'the unused phase-1 body is no longer shipped in the app');
 });
