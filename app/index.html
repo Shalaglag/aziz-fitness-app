@@ -53904,7 +53904,8 @@ window.FORM_CHECK_REF={
         const turned = c.low && c.peak.v - c.low.v >= 0.45 * D.range && v > c.low.v + 0.08 * D.range;
         if (nv < 0.15 || turned) {
           const end = nv < 0.15 ? f : c.low; c.frames = c.frames.slice(0, c.frames.indexOf(end) + 1); c.t1 = end.t;
-          S.reps.push(score(c)); S.state = 'rest'; S.restLow = end.v; S.lastLowT = end.t; S.cur = null;
+          if (end.t - c.t0 >= Math.max(0.4, 0.15 * D.period)) S.reps.push(score(c));   // shorter is a detection blip, not a rep
+          S.state = 'rest'; S.restLow = end.v; S.lastLowT = end.t; S.cur = null;
           if (turned && nv > 0.3) { S.state = 'rep'; S.cur = { t0: end.t, frames: [f], restLow: end.v, peak: f }; }
         }
       }

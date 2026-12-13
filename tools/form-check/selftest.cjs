@@ -21,7 +21,7 @@ const args = process.argv.slice(2), SEEN = args.includes('--seen'), only = args.
     const u = decodeURIComponent(q.url.split('?')[0]);
     if (u === '/p.html') { r.writeHead(200, { 'content-type': 'text/html' }); return r.end(PAGE); }
     if (u === '/e3d.js') {   // the app module with its renderer state exposed to this tool only (to hide the equipment)
-      const s = fs.readFileSync(path.join(ROOT, 'modules/exercise-3d/exercise-3d.js'), 'utf8').replace('const api = { core,', 'const api = { _gl: () => gl, core,');
+      const s = fs.readFileSync(path.join(ROOT, 'modules/exercise-3d/exercise-3d.js'), 'utf8').replace('const api = {', 'const api = { _gl: () => gl,');
       r.writeHead(200, { 'content-type': 'text/javascript' }); return r.end(s);
     }
     const f = path.join(ROOT, path.normalize(u));

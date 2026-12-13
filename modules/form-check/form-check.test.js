@@ -79,6 +79,12 @@ test('curl: half reps, elbows drifting forward and swinging are caught', () => {
   assert.ok(failed(short).includes('bottom'));
 });
 
+test('a one-frame detection blip is not a rep', () => {
+  const D = FC.demo('squat-barbell'), ses = FC.session('squat-barbell', { frame: 'yup' }), top = D.tr[0];
+  for (let i = 0; i < 60; i++) ses.push(body(i === 30 || i === 31 ? Object.assign({}, top, { knee: D.hi, hip: D.peak.hip, lean: D.peak.lean }) : top), i / 30);
+  assert.equal(ses.reps.length, 0);
+});
+
 test('the demo follows you: matched phase is on the right half of the rep', () => {
   const D = FC.demo('squat-barbell'), ses = FC.session('squat-barbell', { frame: 'yup' });
   let info; for (let i = 0; i <= D.ip; i++) info = ses.push(body(D.tr[i]), i / 30);
