@@ -127,3 +127,21 @@ test("html renders without crashing and never claims a supplement was taken", ()
   assert.match(h, /add label/);
   assert.ok(S.summary(d => (d === "2026-10-25" ? day0() : {}), "2026-10-25", {}).includes("Creatine 0/7"));
 });
+
+test("stock: servings left count down one per ticked day and warn at 7 or fewer", () => {
+  const SD = require("./supps-drinks.js");
+  let prefs = SD.savePlan({}, "creatine", { left: "10", today: "2026-12-01", tookToday: true });
+  assert.deepStrictEqual(prefs.suppPlan.creatine.stock, { n: 10, since: "2026-12-01", took: true });
+  const days = {};
+  ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-05"].forEach(d => { days[d] = { supps: { creatine: true } }; });
+  const st = SD.stock(d => days[d], "2026-12-05", prefs);
+  assert.strictEqual(st.creatine.left, 7);   // 10 at save (Dec 1 already ticked) minus Dec 2, 3, 5
+  assert.strictEqual(st.creatine.low, true);
+  assert.ok(SD.lowText(SD.lowStock(d => days[d], "2026-12-05", prefs)).includes("Creatine"));
+  assert.strictEqual(SD.stock(d => days[d], "2026-12-05", {}).creatine, undefined);
+  const h = SD.html(days["2026-12-05"], prefs, { date: "2026-12-05", today: "2026-12-05", getDay: d => days[d] });
+  assert.ok(h.includes("7 left") && h.includes("sd-low"));
+  prefs = SD.savePlan(prefs, "creatine", { left: "" });
+  assert.strictEqual(prefs.suppPlan.creatine.stock, null);
+  assert.ok(SD.savePlan({}, "creatine", { left: "abc" }).error);
+});

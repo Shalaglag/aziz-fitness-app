@@ -26,7 +26,8 @@ const MonthlyRecap = (() => {
   const daysIn = ym => { const [y, m] = ym.split("-").map(Number); return new Date(y, m, 0).getDate(); };
   const addMonths = (ym, n) => { const [y, m] = ym.split("-").map(Number); const x = new Date(y, m - 1 + n, 1); return x.getFullYear() + "-" + pad(x.getMonth() + 1); };
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  const label = ym => { const [y, m] = ym.split("-").map(Number); return MONTHS[m - 1] + " " + y; };
+  const isYear = k => /^\d{4}$/.test(String(k || ""));
+  const label = ym => { if (isYear(ym)) return "Your " + ym; const [y, m] = ym.split("-").map(Number); return MONTHS[m - 1] + " " + y; };
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
   const asList = c => Array.isArray(c) ? c : Object.values(c || {});
@@ -94,8 +95,9 @@ const MonthlyRecap = (() => {
   function compute(docs, opts = {}) {
     docs = docs || {};
     const today = isDate(opts.today) ? opts.today : localToday();
-    const ym = /^\d{4}-\d{2}$/.test(opts.ym || "") ? opts.ym : ymOf(today);
-    const from = ym + "-01", monthEnd = ym + "-" + pad(daysIn(ym));
+    const year = isYear(opts.ym);                            // "2026" = the whole year (year recap)
+    const ym = year || /^\d{4}-\d{2}$/.test(opts.ym || "") ? opts.ym : ymOf(today);
+    const from = year ? ym + "-01-01" : ym + "-01", monthEnd = year ? ym + "-12-31" : ym + "-" + pad(daysIn(ym));
     const to = monthEnd < today ? monthEnd : today;        // never counts days that haven't happened
     const inMonth = d => isDate(d) && d >= from && d <= to;
     const complete = monthEnd < today;
@@ -168,11 +170,11 @@ const MonthlyRecap = (() => {
     prs.sort((a, b) => (b.main - a.main) || (b.e1rm - a.e1rm));
 
     const empty = !weight.n && !workouts.count && !cardio.sessions && !protein.logged && !prs.length;
-    return { ym, label: label(ym), from, to, complete, daysSoFar, empty, weight, workouts, cardio, protein, score, prs, prCount: prs.length };
+    return { ym, year, label: label(ym), from, to, complete, daysSoFar, empty, weight, workouts, cardio, protein, score, prs, prCount: prs.length };
   }
 
   function summary(r) {
-    const L = [r.label + (r.complete ? "" : " (so far)") + " recap"];
+    const L = [r.year ? r.ym + (r.complete ? "" : " so far") + " in Mizan" : r.label + (r.complete ? "" : " (so far)") + " recap"];
     if (r.weight.delta != null) L.push("Weight: " + fmt1(r.weight.start) + " → " + fmt1(r.weight.end) + " kg (" + (r.weight.delta <= 0 ? "−" : "+") + fmt1(Math.abs(r.weight.delta)) + " kg)");
     else if (r.weight.end != null) L.push("Weight: " + fmt1(r.weight.end) + " kg (one weigh-in)");
     L.push("Workouts: " + r.workouts.count + (r.workouts.sets ? " (" + r.workouts.sets + " sets)" : ""));
@@ -201,9 +203,13 @@ const MonthlyRecap = (() => {
 
   function html(docs, opts = {}) {
     const today = isDate(opts.today) ? opts.today : localToday();
-    const ms = months(docs, opts), ym = /^\d{4}-\d{2}$/.test(opts.ym || "") ? opts.ym : ymOf(today);
+    const ms = months(docs, opts), year = isYear(opts.ym), ym = year || /^\d{4}-\d{2}$/.test(opts.ym || "") ? opts.ym : ymOf(today);
     const r = compute(docs, Object.assign({}, opts, { ym, today }));
-    const i = ms.indexOf(ym), prev = i > 0 ? ms[i - 1] : (ms.length && ym > ms[0] ? addMonths(ym, -1) : null), next = ym < ymOf(today) ? addMonths(ym, 1) : null;
+    const years = [...new Set(ms.map(m => m.slice(0, 4)))];
+    const i = ms.indexOf(ym);
+    const prev = year ? (years.includes(String(+ym - 1)) ? String(+ym - 1) : null) : i > 0 ? ms[i - 1] : (ms.length && ym > ms[0] ? addMonths(ym, -1) : null);
+    const next = year ? (+ym < +today.slice(0, 4) ? String(+ym + 1) : null) : ym < ymOf(today) ? addMonths(ym, 1) : null;
+    const unit = year ? "year" : "month";
     const tile = (v, lab, cls) => `<div class="mr-tile"><div class="v num ${cls || ""}">${v}</div><span class="label">${lab}</span></div>`;
     const w = r.weight;
     const kg = w.delta != null ? (w.delta <= 0 ? "−" : "+") + fmt1(Math.abs(w.delta)) : "—";
@@ -216,12 +222,14 @@ const MonthlyRecap = (() => {
       tile(r.cardio.sessions, "cardio" + (r.cardio.minutes ? " · " + r.cardio.minutes + " min" : "")),
     ].join("");
     const prs = r.prs.length ? `<ul class="mr-prs">${r.prs.slice(0, 4).map(p => `<li><span>${esc(p.name)}</span><span class="num">${p.from != null ? fmt1(p.from) + " → " : ""}${fmt1(p.e1rm)} ${esc(p.unit || "kg")} e1RM</span></li>`).join("")}${r.prs.length > 4 ? `<li class="muted">+${r.prs.length - 4} more</li>` : ""}</ul>` : "";
-    const note = r.empty ? `<p class="muted">Nothing logged in ${esc(r.label)} yet.</p>` : r.complete ? "" : `<p class="muted" style="font-size:.9rem">Through ${esc(r.to.slice(8))} ${esc(MONTHS[+r.ym.slice(5) - 1])}. The card fills in as the month goes.</p>`;
+    const thru = +r.to.slice(8) + " " + MONTHS[+r.to.slice(5, 7) - 1];
+    const note = r.empty ? `<p class="muted">Nothing logged in ${esc(year ? ym : r.label)} yet.</p>` : r.complete ? "" : `<p class="muted" style="font-size:.9rem">Through ${esc(thru)}. The card fills in as the ${unit} goes.</p>`;
+    const toggle = year ? `<button type="button" class="ghost" data-mr-month="${esc(ymOf(today))}">Back to months</button>` : `<button type="button" class="ghost" data-mr-month="${esc(ym.slice(0, 4))}">Your ${esc(ym.slice(0, 4))} in Mizan</button>`;
     return `<div class="card mr" data-mr="${esc(ym)}">
-  <div class="mr-head"><h3>Month recap</h3>
-    <div class="mr-nav"><button type="button" data-mr-month="${prev || ""}" ${prev ? "" : "disabled"} aria-label="Previous month">‹</button><span class="label">${esc(r.label)}</span><button type="button" data-mr-month="${next || ""}" ${next ? "" : "disabled"} aria-label="Next month">›</button></div></div>
+  <div class="mr-head"><h3>${year ? "Year recap" : "Month recap"}</h3>
+    <div class="mr-nav"><button type="button" data-mr-month="${prev || ""}" ${prev ? "" : "disabled"} aria-label="Previous ${unit}">‹</button><span class="label">${esc(year ? ym : r.label)}</span><button type="button" data-mr-month="${next || ""}" ${next ? "" : "disabled"} aria-label="Next ${unit}">›</button></div></div>
   <div class="mr-grid">${tiles}</div>${prs}${note}
-  <div class="mr-actions"><button type="button" class="primary" data-mr-save="${esc(ym)}" ${r.empty ? "disabled" : ""}>Save as image</button><button type="button" data-mr-copy="${esc(ym)}" ${r.empty ? "disabled" : ""}>Copy summary</button></div>
+  <div class="mr-actions"><button type="button" class="primary" data-mr-save="${esc(ym)}" ${r.empty ? "disabled" : ""}>Save as image</button><button type="button" data-mr-copy="${esc(ym)}" ${r.empty ? "disabled" : ""}>Copy summary</button>${toggle}</div>
   <div class="mr-preview" data-mr-preview hidden></div>
 </div>`;
   }
@@ -253,10 +261,10 @@ const MonthlyRecap = (() => {
 <rect width="${W}" height="${W}" fill="${c.bg}"/>
 <rect x="72" y="96" width="72" height="12" rx="6" fill="${c.accent}"/>
 <text x="72" y="190" font-family="${font}" font-size="80" font-weight="800" fill="${c.ink}">${esc(r.label)}</text>
-<text x="72" y="246" font-family="${font}" font-size="30" fill="${c.muted}">${esc((opts.name ? opts.name + " · " : "") + (r.complete ? "Month recap" : "Month so far · through " + r.to.slice(8) + " " + MONTHS[+r.ym.slice(5) - 1]))}${wline ? esc(" · " + wline) : ""}</text>
+<text x="72" y="246" font-family="${font}" font-size="30" fill="${c.muted}">${esc((opts.name ? opts.name + " · " : "") + (r.year ? (r.complete ? "Year in Mizan" : "Year so far · through " + +r.to.slice(8) + " " + MONTHS[+r.to.slice(5, 7) - 1]) : r.complete ? "Month recap" : "Month so far · through " + r.to.slice(8) + " " + MONTHS[+r.ym.slice(5) - 1]))}${wline ? esc(" · " + wline) : ""}</text>
 ${tileSvg}
 ${r.prs.length ? `<text x="72" y="760" font-family="${font}" font-size="26" font-weight="700" fill="${c.accent}" letter-spacing="2">NEW RECORDS</text>\n${prLines}` : `<text x="72" y="800" font-family="${font}" font-size="30" fill="${c.muted}">${esc(r.score.available && r.score.avg != null ? "Average day score " + r.score.avg + " / 100 · " + r.score.goodDays + " good days" : r.protein.logged ? "Average protein " + r.protein.avg + " g a day" : "Keep logging and this card fills in.")}</text>`}
-<text x="72" y="${W - 72}" font-family="${font}" font-size="26" fill="${c.muted}">${esc(opts.footer || "Made with my cut tracker")}</text>
+<text x="72" y="${W - 72}" font-family="${font}" font-size="26" fill="${c.muted}">${esc(opts.footer || "Made with Mizan")}</text>
 </svg>`;
   }
 

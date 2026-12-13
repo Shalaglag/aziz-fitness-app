@@ -1654,7 +1654,9 @@ function rtCtx(){ return {docs:S.docs, date:view.date, toast, weightKg:latestKg(
 function latestKg(){ const ws=weightsSorted(); return ws.length ? ws[ws.length-1].kg : undefined; }
 function strengthOpts(){ return {today:TODAY, targets:APPT, cutStart:START.date, units:StrengthAnalytics.unitsFrom(programEff()), mainLifts:MAIN_LIFTS, setTargets:S.docs.prefs.main?.setTargets, onTargets:t=>{ const m={...(S.docs.prefs.main||{}), setTargets:t}; put("prefs","main",m,{quiet:true}); }}; }
 function mfOpts(){ return {today:TODAY, musclesFor:window.StrengthAnalytics?StrengthAnalytics.musclesFor:undefined, setTargets:S.docs.prefs.main?.setTargets, analysis:()=>window.StrengthAnalytics?StrengthAnalytics.analyze(S.docs, strengthOpts()):null}; }
-function mrOpts(){ return {today:TODAY, ym:view.mrYm, targets:dayTargets, sessionFor:x=>sessionFor(x)?.session, units:window.StrengthAnalytics?StrengthAnalytics.unitsFrom(PROGRAM):undefined, mainLifts:MAIN_LIFTS, start:START.date}; }
+// Dec 20 to Jan 7 the recap opens on the year ("Your 2026 in Mizan"); ‹ › and Back to months still work.
+function mrDefault(){ const m=+TODAY.slice(5,7), dd=+TODAY.slice(8,10), y=+TODAY.slice(0,4); return m===12&&dd>=20 ? String(y) : m===1&&dd<=7 ? String(y-1) : undefined; }
+function mrOpts(){ return {today:TODAY, ym:view.mrYm||mrDefault(), targets:dayTargets, sessionFor:x=>sessionFor(x)?.session, units:window.StrengthAnalytics?StrengthAnalytics.unitsFrom(PROGRAM):undefined, mainLifts:MAIN_LIFTS, start:START.date}; }
 function rfOpts(){ const pr=S.docs.prefs.main?.profile||{}; return {sleepMin:+pr.sleepMin||undefined, sleepTarget:+pr.sleepTarget||undefined}; }
 function rfSafe(fn){ return safeMod("RecoveryFatigue", fn); }
 function rfVisible(res){ if(!res||!Array.isArray(res.warnings)||!window.SuggestWhy) return res; const warnings=res.warnings.filter(w=>{ const x=SuggestWhy.recovery(w); return !(x&&swIgnored(x.key)); }); return warnings.length===res.warnings.length ? res : {...res, warnings, level: warnings.length ? res.level : "low"}; }
@@ -1833,7 +1835,7 @@ function vToday(){
   ${safe("Budget recovery",()=>recoveryCard(d))}
   <div class="card"><div class="spread"><h3>Check-in</h3><span class="muted" style="font-size:.85rem">${training?"Treadmill, sleep":"Sleep"}</span></div>${checklist}
   ${fold("feel","How do you feel","Soreness, energy", rfSafe(()=>RecoveryFatigue.checkinHtml(S.docs, {date:d, ...rfOpts()})))}</div>
-  ${fold("drinks","Drinks and supplements","", safeMod("SuppDrinks",()=>SuppDrinks.html(day, S.docs.prefs.main||{}, {date:d, today:TODAY, training})))}
+  ${fold("drinks","Drinks and supplements", safeMod("SuppDrinks",()=>{ const low=SuppDrinks.lowStock(d=>S.docs.days[d], TODAY, S.docs.prefs.main||{}); return low.length?esc("⚠ "+low.map(x=>x.name).join(", ")+" running low"):""; }), safeMod("SuppDrinks",()=>SuppDrinks.html(day, S.docs.prefs.main||{}, {date:d, today:TODAY, training, getDay:x=>S.docs.days[x]})))}
   ${fold("steps","Steps", safeMod("Steps",()=>Steps.stepCount(day)?Steps.stepCount(day).toLocaleString("en-US"):""), safeMod("Steps",()=>{ const g=Steps.stepGoal(S.docs.prefs.main||{}); return Steps.stepsCardHTML(day,{goal:g, week:Steps.weekSteps(getDay,d,g), syncHTML: hcSteps?safeMod("HealthConnectSteps",()=>hcSteps.html(day)):""}); }))}
   ${fold("score","Daily score","", safeMod("DailyScore",()=>DailyScore.html(S.docs, d, {today:TODAY, sessionFor:x=>sessionFor(x)?.session, targets:dayTargets})))}
   ${fold("sched","Schedule", DAYTYPE_LABEL[type], `<ul class="tl" style="padding-top:8px">${SCHEDULE[type].filter(([t,x])=>afOn("adonis")||!/^Adonis cookie dough/.test(x)).map(([t,x])=>[t,afOn("adonis")?x:x.replace("Adonis, then 2","2")]).map(([t,x])=>`<li><span class="t">${t}</span><span>${x}</span></li>`).join("")}</ul>`)}
@@ -2096,6 +2098,7 @@ function vFood(){
     ${look==="score" ? scoreHero(day,d) : look==="gauge" ? gaugeHero(day,d) : kcalSummary(day,d)+macroBars(day.food)}
     <div class="fverdict">${verdict(day.food)}</div>
   </div>
+  ${d>TODAY?`<p class="note fplan-note">Planning ${d===addDays(TODAY,1)?"tomorrow":fmt(d)}. Add food with <b>Eaten now</b> off; nothing counts until you tick it on the day. Planned food fills the Grocery list.</p>`:""}
   ${window.MenuImport ? safeMod("MenuImport",()=>MenuImport.html(d)) : ""}
   ${day.food.length?fold("fcheck","Food check","Grades, protein gap, tips", `${safe("Protein gap",()=>proteinGapHtml(day))}
     ${meals.length&&mealP<135?`<p class="note" style="font-size:.9rem">The 2 meals carry <b class="num">${r0(mealP)} g</b> protein. They need ~135–145 g combined, because snacks add 6 g or less.</p>`:""}
@@ -2103,6 +2106,8 @@ function vFood(){
     ${window.MealGrade?`<div class="items" style="padding-top:6px">${day.food.map(i=>`<div class="item" style="grid-template-columns:auto 1fr auto"><span>${mgBadge(i)}</span><span>${esc(i.name)}</span><small class="muted">${i.eaten?"eaten":"planned"}</small></div>`).join("")}</div>`:""}`):""}
   ${slots.map(group).join("")}
   ${day.food.length?`<div class="row"><button class="btn ghost small" data-act="copyday">Copy to next day</button><button class="btn ghost small" data-act="clearday">New day (clear)</button></div>`:""}
+  ${d===TODAY?`<div class="row"><button class="btn ghost small" data-act="plannext">Plan tomorrow's food</button></div>`:""}
+  ${fold("grocery","Grocery list", safeMod("GroceryList",()=>{ const n=glList().items.length; return n?n+" item"+(n===1?"":"s")+" for the next "+glState().span+" days":"From the food you plan ahead"; }), safeMod("GroceryList",()=>GroceryList.html(glList(), glState(), {span:glState().span})))}
   ${fold("fauto","Fixed daily foods",afNames()||"Nothing repeats", safeMod("AutoFoods",()=>afCardHtml(day,training,type)))}
   ${fold("fprefs","Likes and never-pick","", foodPrefsHtml())}
   ${fold("fcycle","Calorie cycling","", safeMod("CalorieCycling",()=>CalorieCycling.html(ccTargets(), ccState(), ccOpts())))}
@@ -2334,7 +2339,7 @@ function vProgress(){
     + coachSafe(()=>Coach.insightsHtml(S.docs, {...co, seen:S.docs.prefs.main?.coachSeen||{}}))
     + coachSafe(()=>Coach.reviewHtml(S.docs, co))
     + fold("wr","Weekly report","Weight, food, lifts", safeMod("WeeklyReport", ()=>WeeklyReport.html(S.docs, Object.assign({planLine:planWeekLine()}, view.wrWeek==null?{}:{week:view.wrWeek}))))
-    + fold("mr","Monthly recap","", safeMod("MonthlyRecap",()=>MonthlyRecap.html(S.docs, mrOpts())))
+    + fold("mr","Month and year recap","", safeMod("MonthlyRecap",()=>MonthlyRecap.html(S.docs, mrOpts())))
     + coachSafe(()=>Coach.chatHtml(S.docs, co));
   return tabHead("Progress") + nav + body;
 }
@@ -2650,6 +2655,13 @@ main.addEventListener("click",e=>{
   if(mfw){ put(mfw.collection, mfw.id, mfw.doc, {quiet:true}); render(); return; }
   const cr=e.target.closest("[data-cr]");
   if(cr && window.CalendarReminders){ const r=CalendarReminders.apply(cr.dataset.cr, CalendarReminders.readForm(document), S.docs.prefs.main||{}, crCtx()); if(r.prefs) put("prefs","main",r.prefs); if(r.download) dioDownload(r.download.filename, r.download.text); if(r.toast) toast(r.toast); return; }
+  const gl=window.GroceryList && e.target.closest("[data-gl]");
+  if(gl){ const a=gl.dataset.gl;
+    if(a==="share"){ const t=GroceryList.text(glList(), glState()); const copy=()=>navigator.clipboard.writeText(t).then(()=>toast("List copied. Paste it in WhatsApp or Notes."),()=>toast("Copy blocked on this phone."));
+      if(navigator.share && !(window.AndroidShell&&AndroidShell.isNative&&AndroidShell.isNative())) navigator.share({title:"Shopping list", text:t}).catch(copy); else copy(); return; }
+    const data=Object.assign({}, gl.dataset, a==="add"?{name:(document.getElementById("glNew")||{}).value||""}:{});
+    if(a==="add" && !data.name.trim()){ toast("Type an item first"); return; }
+    glSave(GroceryList.apply(a, data, glState())); render(); return; }
   const sd=e.target.closest("[data-sd]");
   if(sd && window.SuppDrinks){ const a=sd.dataset.sd, data=Object.assign({}, sd.dataset, /save$/.test(a)?SuppDrinks.readForm(document, sd.dataset.key):{}); const r=SuppDrinks.apply(a, data, getDay(view.date), S.docs.prefs.main||{}, {uid}); if(r.prefs) put("prefs","main",r.prefs); if(r.day) saveDay(r.day); if(r.toast) toast(r.toast); if(r.open){ requestAnimationFrame(()=>{ const det=document.querySelector(".sd-card details"); if(det) det.open=true; }); } return; }
   const cca=e.target.closest("[data-cc-action]");
@@ -2679,10 +2691,10 @@ main.addEventListener("click",e=>{
   if(mr && window.MonthlyRecap){
     if(mr.hasAttribute("data-mr-month")){ view.mrYm=mr.dataset.mrMonth||undefined; render(); }
     else if(mr.hasAttribute("data-mr-copy")){ const t=MonthlyRecap.summary(MonthlyRecap.compute(S.docs, mrOpts())); navigator.clipboard.writeText(t).then(()=>toast("Recap copied"),()=>toast("Copy blocked. Use Save as image instead.")); }
-    else { mr.disabled=true; MonthlyRecap.save(MonthlyRecap.compute(S.docs, mrOpts()), {name:"Cut tracker"}).then(res=>{
+    else { mr.disabled=true; MonthlyRecap.save(MonthlyRecap.compute(S.docs, mrOpts()), {name:"Mizan"}).then(res=>{
         if(res.saved){ toast("Saved "+res.filename); return; }
         if(res.cancelled) return;
-        const host=mr.closest(".card").querySelector("[data-mr-preview]"); if(host&&res.url){ host.hidden=false; host.innerHTML=`<img src="${res.url}" alt="Month recap image"><p class="muted" style="font-size:.85rem">Long-press (or right-click) the image to save it.</p>`; }
+        const host=mr.closest(".card").querySelector("[data-mr-preview]"); if(host&&res.url){ host.hidden=false; host.innerHTML=`<img src="${res.url}" alt="Recap image"><p class="muted" style="font-size:.85rem">Long-press (or right-click) the image to save it.</p>`; }
         else toast("Couldn't make the image here.");
       }).catch(()=>toast("Couldn't make the image here.")).finally(()=>{ mr.disabled=false; }); }
     return;
@@ -2785,6 +2797,7 @@ main.addEventListener("click",e=>{
   else if(a==="cm-pull"){ const src=el.dataset.date||CopyMeals.readForm(document).from; if(!src){ toast("Pick a date to copy from"); return; } if(src===d){ toast("That is the same day. Pick another date."); return; } const r=CopyMeals.copyDay(getDay(src), getDay(d), {uid}); if(!r.added.length){ toast(r.skipped.length?"Everything from "+CopyMeals.fmt(src,TODAY)+" is already here":"Nothing logged on "+CopyMeals.fmt(src,TODAY)); return; } const ids=r.added.map(i=>i.id); saveDay(r.day); undoToast(CopyMeals.summary(r,CopyMeals.fmt(d,TODAY))+" from "+CopyMeals.fmt(src,TODAY), ()=>saveDay(CopyMeals.removeIds(getDay(d),ids))); }
   else if(a==="cm-date"){ CopyMeals.setDate(document, el.dataset.date); }
   else if(a==="cm-all"){ CopyMeals.selectAll(document, el.dataset.on==="1"); }
+  else if(a==="plannext"){ view.date=addDays(TODAY,1); render(); window.scrollTo(0,0); toast("Planning tomorrow. Add food with Eaten now off; tick it tomorrow as you eat."); }
   else if(a==="copyday"){ const day=getDay(d), nd=addDays(d,1), next=getDay(nd); next.food=next.food.concat(day.food.map(i=>({...i,id:uid(),eaten:false}))); put("days",nd,next); view.date=nd; toast("Copied to "+fmt(nd)); }
   else if(a==="clearday"){ if(el.dataset.confirm){ const day=getDay(d); day.food=[]; saveDay(day); } else { el.dataset.confirm="1"; el.textContent="Tap again to clear"; } }
   else if(a==="swap"){ openSwap(el.dataset.n); }
@@ -3007,6 +3020,10 @@ function saveCustomFood(c){
     prod.per100=c.perServing.nutrients; prod.serving={g:100,label:c.perServing.label}; }
   put("barcodes",code,prod,{quiet:true}); render();
 }
+/* Grocery list (modules/grocery-list): planned (unticked) food from today on, summed by name. */
+function glState(){ return Object.assign({span:7, ticked:{}, extra:[]}, (S.docs.prefs.main||{}).grocery||{}); }
+function glList(){ return GroceryList.build({days:S.docs.days, recipes:S.docs.recipes}, {from:TODAY, to:addDays(TODAY, glState().span-1)}); }
+function glSave(st){ const m=clone(S.docs.prefs.main||{}); m.grocery=st; put("prefs","main",m,{quiet:true}); }
 function foodSearchOpts(){
   if(!flCache){ try{ flCache=FoodLib.cache(localStorage); }catch(e){ flCache=FoodLib.cache(null); } }
   const token=()=>window.CloudStore && CloudStore.idToken ? CloudStore.idToken().catch(()=>null) : Promise.resolve(null);
@@ -3176,7 +3193,7 @@ window.addEventListener("lb:rest-adjust",e=>{ if(tInt) quickRestAdjust(+((e.deta
 
 try{ const st=document.createElement("style"); st.textContent=WeeklyReport.css; document.head.appendChild(st); }catch(e){}
 try{ const st2=document.createElement("style"); st2.textContent=EffortDeload.css+(window.BarcodeFood&&BarcodeFood.CSS?BarcodeFood.CSS:"")+(window.LabelScan&&LabelScan.CSS?LabelScan.CSS:"")+(window.FoodSearch&&FoodSearch.CSS?FoodSearch.CSS:"")+(window.Recipes&&Recipes.CSS?Recipes.CSS:""); document.head.appendChild(st2); }catch(e){}
-["MealGrade","BudgetRecovery","DailyScore","GoalDate","Ramadan","TrendTDEE","DietBreak","ReverseDiet","DailyDashboard","SuppDrinks","RecoveryFatigue","Coach","Cardio","RunTracker","StrengthAnalytics","MonthlyRecap","LiftGoals","HealthMarkers","MuscleMap","StrengthScore","MuscleFeedback","CalorieCycling","TrendCompare","TravelWorkout","ShortSession","CalendarReminders","BreakRamp","GoalSetup","PlanCheck","Milestones","ProgramChooser","SuggestWhy"].forEach(k=>{ try{ if(window[k]&&window[k].css){ const el=document.createElement("style"); el.textContent=window[k].css; document.head.appendChild(el); } }catch(e){} });
+["MealGrade","BudgetRecovery","DailyScore","GoalDate","Ramadan","TrendTDEE","DietBreak","ReverseDiet","DailyDashboard","SuppDrinks","RecoveryFatigue","Coach","Cardio","RunTracker","StrengthAnalytics","MonthlyRecap","LiftGoals","HealthMarkers","MuscleMap","StrengthScore","MuscleFeedback","CalorieCycling","TrendCompare","TravelWorkout","ShortSession","CalendarReminders","GroceryList","BreakRamp","GoalSetup","PlanCheck","Milestones","ProgramChooser","SuggestWhy"].forEach(k=>{ try{ if(window[k]&&window[k].css){ const el=document.createElement("style"); el.textContent=window[k].css; document.head.appendChild(el); } }catch(e){} });
 try{
   const st=document.createElement("style"); st.textContent=PhotoFood.css; document.head.appendChild(st);
   if(window.Coach) Coach.bind(document, { getDocs:()=>S.docs, render, today:()=>TODAY, targets:()=>APPT, rules:()=>({floor:KCAL_FLOOR}), kcalTarget, plan:()=>S.docs.prefs.main?.goalSetup||null,

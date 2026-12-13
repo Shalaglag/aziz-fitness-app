@@ -33,3 +33,6 @@ MonthlyRecap.months(docs, {today, start})        // months offered by the nav
 ## In the app
 
 Progress tab, after the Strength card. The shell keeps the chosen month in `view.mrYm`; `data-mr-save` calls `MonthlyRecap.save(MonthlyRecap.compute(S.docs, mrOpts()), {name})` and shows the PNG inline when the downloads capability is unavailable or declined.
+
+## Year recap ("Your 2026 in Mizan", Dec 2026)
+Pass `ym: "2026"` (four digits) to `compute`/`html`/`svg`/`summary`: the same tiles over Jan 1 → Dec 31 (never past today), `r.year === true`, label "Your 2026". The card has a **Your YYYY in Mizan** button (`data-mr-month="YYYY"`) and, in year view, **Back to months**; ‹ › step by year. PNG file name `recap-2026.png`.

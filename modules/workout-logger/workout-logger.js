@@ -1245,14 +1245,14 @@ Power Clean (Barbell)|Other|Barbell|`;
     const txt = ex.memo ? esc(ex.memo).replace(/\n+/g, ' · ') : '';
     if (!editable) return txt ? '<p class="lb-memo small">' + txt + '</p>' : '';
     if (!txt) return ''; // empty: "Machine settings" sits in the exercise's ••• menu instead of a line under every exercise
-    return '<button class="lb-memo-btn" data-a="exSetup" data-id="' + esc(ex.id) + '" aria-label="Machine settings">⚙ ' + txt + '</button>';
+    return '<button class="lb-memo-btn" data-a="exSetup" data-id="' + esc(ex.id) + '" aria-label="Pinned note">📌 ' + txt + '</button>';
   }
   on('exSetupM', t => { const e = menuEx(t); closeSheet(); actions.exSetup({ dataset: { id: e.exId } }); });
   on('exSetup', t => {
     const id = t.dataset.id;
     openSheet({
-      title: () => 'Machine settings · ' + getEx(id).name,
-      body: () => { const ex = getEx(id); return '<label class="lb-field">Seat, pins, grips, notes<textarea id="lb-exmemo" class="lb-input" rows="3" placeholder="Seat 4, chest pad 6, handles wide…">' + esc(ex.memo || '') + '</textarea></label>' + stepFieldHtml(ex) + '<div class="lb-row"><button class="lb-btn primary wide" data-a="saveSetup" data-id="' + esc(id) + '">Save</button></div>'; }
+      title: () => 'Pinned note · ' + getEx(id).name,
+      body: () => { const ex = getEx(id); return '<p class="lb-muted small">Shows under this exercise in every workout and template.</p><label class="lb-field">Seat, pins, grips, cues<textarea id="lb-exmemo" class="lb-input" rows="3" placeholder="Seat 4, chest pad 6, handles wide…">' + esc(ex.memo || '') + '</textarea></label>' + stepFieldHtml(ex) + '<div class="lb-row"><button class="lb-btn primary wide" data-a="saveSetup" data-id="' + esc(id) + '">Save</button></div>'; }
     });
   });
   on('saveSetup', t => {
@@ -2370,7 +2370,7 @@ Power Clean (Barbell)|Other|Barbell|`;
       title: ex.name, body: () =>
         opt('exNote', e.notes || e.showNote ? 'Edit note' : 'Add a note') +
         (weighted ? opt('exWarm', 'Add warm-up sets') + opt('exPlates', 'Plate calculator for this lift') + opt('exUnit', 'Switch to ' + (e.unit === 'kg' ? 'lb' : 'kg')) : '') +
-        (getEx(e.exId).memo ? '' : opt('exSetupM', 'Machine settings (seat, pin, weight step)')) +
+        opt('exSetupM', getEx(e.exId).memo ? 'Edit pinned note (seat, pins, cues)' : 'Pinned note (seat, pins, cues)') +
         opt('exSuper', e.ss ? 'Remove from superset' : 'Superset with the next exercise') +
         opt('exUp', 'Move up') + opt('exDown', 'Move down') + opt('exReplace', 'Replace exercise') + opt('exRemove', 'Remove exercise', ' danger')
     });

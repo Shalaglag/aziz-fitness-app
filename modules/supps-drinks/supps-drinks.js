@@ -58,6 +58,7 @@ const SuppDrinks = (() => {
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const rid = () => Math.random().toString(36).slice(2, 10);
   const pad = n => String(n).padStart(2, "0");
+  const isDate = x => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ""));
   const localISO = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   const hm = d => pad(d.getHours()) + ":" + pad(d.getMinutes());
   const isTime = s => typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
@@ -189,6 +190,27 @@ const SuppDrinks = (() => {
     return rows;
   }
 
+  // Stock: suppPlan[key].stock = {n, since, took}: n servings left when saved on `since` (took = today's dose
+  // was already ticked then). Every later tick (one per day) uses one serving. Untracked supplements return null.
+  const LOW_DAYS = 7;
+  function stock(getDay, today, prefs) {
+    const out = {};
+    plan(prefs).forEach(s => {
+      const st = s.stock;
+      if (!st || num(st.n) == null || !isDate(st.since)) return;
+      let used = 0;
+      for (let d = st.since, i = 0; d <= today && i < 800; d = addDays(d, 1), i++) { const day = getDay ? getDay(d) : null; if (day && day.supps && day.supps[s.key] === true) used++; }
+      const left = Math.max(0, num(st.n) - used + (st.took ? 1 : 0));
+      out[s.key] = { key: s.key, name: s.name, left, low: s.on !== false && left <= LOW_DAYS, since: st.since };
+    });
+    return out;
+  }
+  function lowStock(getDay, today, prefs) { return Object.values(stock(getDay, today, prefs)).filter(x => x.low); }
+  function lowText(list) {
+    if (!list.length) return "";
+    return list.map(x => x.left === 0 ? x.name + " has run out" : x.name + ": about " + x.left + " day" + (x.left === 1 ? "" : "s") + " left").join(" · ") + ". Time to reorder.";
+  }
+
   function saveDrinkLabel(prefs, key, values) {
     const base = drinks(prefs)[key] || { key, fluid: true };
     const v = {};
@@ -215,6 +237,15 @@ const SuppDrinks = (() => {
     if (values.with !== undefined) v.with = String(values.with).trim().slice(0, 40);
     if (values.name !== undefined) { const s = String(values.name).trim(); if (s) v.name = s.slice(0, 40); }
     if (values.on !== undefined) v.on = values.on === true || values.on === "true" || values.on === "on";
+    if (values.left !== undefined) {
+      const cur = ((prefs && prefs.suppPlan) || {})[key] || {}, t = String(values.left).trim();
+      if (t === "") { if (cur.stock) v.stock = null; }
+      else {
+        const n = num(t);
+        if (n == null || n < 0 || n > 2000) return { error: "invalid", message: "Servings left should be a number like 60." };
+        v.stock = { n: Math.round(n), since: values.today || localISO(new Date()), took: !!values.tookToday };
+      }
+    }
     if (!SUPPS[key] && !v.name && !((prefs && prefs.suppPlan) || {})[key]) return { error: "invalid", message: "Give the supplement a name." };
     const out = clone(prefs); out.suppPlan = Object.assign({}, out.suppPlan, { [key]: Object.assign({}, (out.suppPlan || {})[key], v) });
     return out;
@@ -223,8 +254,9 @@ const SuppDrinks = (() => {
   // ---------- UI ----------
   const STATE = { taken: ["good", "Taken"], skipped: ["muted", "Skipped"], due: ["warn", "Due"], later: ["muted", "Later"], unlogged: ["muted", "Not logged"], upcoming: ["muted", "Planned"] };
 
-  function html(day, prefs, { date, today, now, training } = {}) {
+  function html(day, prefs, { date, today, now, training, getDay } = {}) {
     now = now || new Date(); today = today || localISO(now); date = date || (day && day.date) || today;
+    const stk = getDay ? stock(getDay, today, prefs) : {}, low = Object.values(stk).filter(x => x.low);
     const lib = drinks(prefs), st = suppStatus(day, prefs, { date, today, now }), t = drinkTotals(day);
     const doneN = st.filter(s => s.state === "taken").length;
     const suppRows = st.map(s => {
@@ -232,7 +264,7 @@ const SuppDrinks = (() => {
       const btns = s.state === "taken" || s.state === "skipped"
         ? `<button class="chip" data-sd="clear" data-key="${esc(s.key)}">Undo</button>`
         : `<button class="chip sd-go" data-sd="take" data-key="${esc(s.key)}">Took it</button><button class="chip" data-sd="skip" data-key="${esc(s.key)}">Skip</button>`;
-      return `<li class="sd-row"><span class="sd-t num">${esc(time12(s.time))}</span><span class="sd-n"><b>${esc(s.name)}</b> ${esc(s.dose)}<small>${esc(s.with || "")}</small></span><span class="sd-pill ${cls}">${label}</span><span class="sd-b">${btns}</span></li>`;
+      return `<li class="sd-row"><span class="sd-t num">${esc(time12(s.time))}</span><span class="sd-n"><b>${esc(s.name)}</b> ${esc(s.dose)}<small>${esc([s.with || "", stk[s.key] ? stk[s.key].left + " left" : ""].filter(Boolean).join(" · "))}</small></span><span class="sd-pill ${cls}">${label}</span><span class="sd-b">${btns}</span></li>`;
     }).join("");
     const drinkBtns = Object.values(lib).map(d => ready(d)
       ? `<button class="chip" data-sd="log" data-key="${esc(d.key)}">+ ${esc(d.name)} ${d.ml ? esc(d.ml >= 1000 ? d.ml / 1000 + " L" : d.ml + " ml") : ""}<small>${fint(d.kcal)} kcal${d.est ? " est." : ""}</small></button>`
@@ -249,10 +281,11 @@ const SuppDrinks = (() => {
       <small class="muted">${esc(d.note || "")}</small></fieldset>`).join("");
     const editPlan = plan(prefs).map(s => `<fieldset class="sd-edit" data-sd-form="${esc(s.key)}"><legend>${esc(s.name)}</legend>
       <label>time<input name="time" type="time" value="${esc(s.time || "")}"></label><label>dose<input name="dose" value="${esc(s.dose || "")}"></label>
-      <label>with<input name="with" value="${esc(s.with || "")}"></label><label class="sd-on"><input name="on" type="checkbox" ${s.on !== false ? "checked" : ""}> on</label>
+      <label>with<input name="with" value="${esc(s.with || "")}"></label><label>servings left<input name="left" inputmode="numeric" placeholder="not tracked" value="${esc(stk[s.key] ? stk[s.key].left : "")}"></label><label class="sd-on"><input name="on" type="checkbox" ${s.on !== false ? "checked" : ""}> on</label>
       <button class="btn small" data-sd="plan-save" data-key="${esc(s.key)}">Save</button></fieldset>`).join("");
     return `<div class="card sd-card">
   <div class="spread"><h3>Drinks &amp; supplements</h3><span class="muted">${doneN} of ${st.length} taken</span></div>
+  ${low.length ? `<p class="sd-low" role="status">${esc(lowText(low))}</p>` : ""}
   <ul class="sd-list">${suppRows || `<li class="muted">No supplements switched on.</li>`}</ul>
   <div class="sd-sub">Drinks with calories</div>
   <div class="sd-chips">${drinkBtns}</div>
@@ -286,7 +319,7 @@ const SuppDrinks = (() => {
       case "skip": return { day: skipSupp(day, k, now) };
       case "clear": return { day: clearSupp(day, k) };
       case "label-save": { const p = saveDrinkLabel(prefs, k, data); return p.error ? { toast: p.message } : { prefs: p, toast: "Saved. Logging uses your label from now on." }; }
-      case "plan-save": { const p = savePlan(prefs, k, data); return p.error ? { toast: p.message } : { prefs: p, toast: "Schedule saved." }; }
+      case "plan-save": { const p = savePlan(prefs, k, Object.assign({}, data, { today: localISO(now), tookToday: !!(day && day.supps && day.supps[k] === true) })); return p.error ? { toast: p.message } : { prefs: p, toast: "Schedule saved." }; }
       default: return {};
     }
   }
@@ -307,6 +340,7 @@ const SuppDrinks = (() => {
     ".sd-pill.good{color:var(--good)}.sd-pill.warn{color:var(--warn)}.sd-pill.muted{color:var(--muted)}",
     ".sd-chips{display:flex;flex-wrap:wrap;gap:6px}.sd-chips .chip small{margin-left:6px;color:var(--muted);font-size:.75rem}",
     ".sd-go{border-color:var(--accent)}.sd-sub{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}",
+    ".sd-low{margin:0 0 8px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--ink);font-size:.9rem}",
     ".sd-tot{margin:0}.sd-small{font-size:.82rem;margin:0}",
     ".sd-edits{display:flex;flex-direction:column;gap:10px;margin-top:8px}",
     ".sd-edit{border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:0}",
@@ -316,6 +350,6 @@ const SuppDrinks = (() => {
   ].join("\n");
 
   return { css, DRINKS, SUPPS, drinks, plan, migrateDay, planDrink, logDrink, confirmDrink, unconfirmDrink, removeDrink,
-    takeSupp, skipSupp, clearSupp, drinkTotals, totalFluid, suppStatus, adherence, saveDrinkLabel, savePlan, html, readForm, apply, summary };
+    takeSupp, skipSupp, clearSupp, drinkTotals, totalFluid, suppStatus, adherence, saveDrinkLabel, savePlan, stock, lowStock, lowText, html, readForm, apply, summary };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = SuppDrinks;
