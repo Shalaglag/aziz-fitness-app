@@ -29,9 +29,12 @@ The Rotate view plays the recipe demos Aziz reviewed (the project's recipe viewe
 - `st.mirror` draws the frame flipped left-right. `st.view` 'top' looks down from the reviewed camera's side.
 - `exercises.json` `best` {id: front|side|top}: starting view, measured by `node tools/exercise-3d/best_view.js` (renders 4 views x 4 moments with muscles on and off, counts changed pixels, red double; another view must beat 3D by 25%, Top by 80%). Shards: `BEST_SHARD=i/4 BEST_PART=p_i.json`, then `--merge p_*.json`. Re-run after an import.
 
+## Rep tempo guide (Dec 13 2026)
+`exercises.json` `tempo` {id: one letter per recipe tempo segment | 'static'}: `u` work (the lift / pull / press), `d` slow return, `h` pause, `m` move (alternating sides, swings, combined moves). `tempo(id)` joins neighbours of one kind and returns `{segs: [{k, d}], total}` (null before load or for continuous cardio, `{static: true}` for planks and hangs). The card (modules/exercise-anim) draws it as a strip under the demo. Made by `node tools/exercise-3d/tempo_guide.cjs [--print]` (Playwright Chromium, ~15 s): the recipe's own timing first (every reviewed demo lifts faster than it lowers), then measured cable length, load, body and feet height when the strokes take the same time; per-id lists at the top of the tool for alternating moves, holds and cardio. Run it again after an import.
+
 ## API (`window.Exercise3D`)
 - `mistakes(id)` (list, [] when none), `has(id)`, `ids()`, `info(id)`, `status()` ('idle' | 'loading' | 'ready' | 'failed'), `load()` (Promise).
-- `muscles(id)` ({primary, secondary} plain names, after load), `best(id)` (starting view), `labels`, `pulseAt(tempo, t)`.
+- `tempo(id)` (rep tempo guide, see above), `muscles(id)` ({primary, secondary} plain names, after load), `best(id)` (starting view), `labels`, `pulseAt(tempo, t)`.
 - `paint(ctx, w, h, id, st)`: renders exercise `id` at `st.t` (0..1), `st.yaw`, `st.pitch`, `st.zoom` into a 2D canvas context. Returns false while not ready.
 - `core(THREE, gltf, meta, opts)`: the engine without the app (used by the preview page and the tests). It returns `setExercise(id)`, `pose(t01)`, `contacts()`, `solveGrip(side, r)`, `setMuscles(primary, secondary)`, `scene`, `skinned`. opts: `data`, `gripAt` (0.7), `gripDiag` (0.3 rad), `primary`, `secondary`, `bodyColor`.
 
