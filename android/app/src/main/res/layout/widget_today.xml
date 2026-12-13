@@ -81,4 +81,57 @@
             android:textColor="#9CCBFF"
             android:textSize="13sp" />
     </LinearLayout>
+    <LinearLayout
+        android:id="@+id/widget_buttons"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/widget_btn_water"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginLeft="3dp"
+            android:layout_marginRight="3dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="+ Water"
+            android:textColor="#F5EFE7"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_btn_food"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginLeft="3dp"
+            android:layout_marginRight="3dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="Log food"
+            android:textColor="#F5EFE7"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_btn_workout"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginLeft="3dp"
+            android:layout_marginRight="3dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="Workout"
+            android:textColor="#F5EFE7"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 </LinearLayout>

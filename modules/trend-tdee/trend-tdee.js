@@ -23,8 +23,10 @@ const TrendTDEE = (() => {
   const PACE_LO = 0.5, PACE_HI = 0.8; // kg per week, the plan band
   const DAY = 864e5, MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-  const ms = s => { const [y, m, d] = s.split("-").map(Number); return Date.UTC(y, m - 1, d); };
-  const iso = t => new Date(t).toISOString().slice(0, 10);
+  // Date helpers run thousands of times per screen (day-by-day series), so both directions are cached (pure, bounded).
+  const msC = new Map(), isoC = new Map();
+  const ms = s => { let v = msC.get(s); if (v === undefined) { const [y, m, d] = s.split("-").map(Number); v = Date.UTC(y, m - 1, d); if (msC.size > 4000) msC.clear(); msC.set(s, v); } return v; };
+  const iso = t => { let v = isoC.get(t); if (v === undefined) { v = new Date(t).toISOString().slice(0, 10); if (isoC.size > 4000) isoC.clear(); isoC.set(t, v); } return v; };
   const add = (s, n) => iso(ms(s) + n * DAY);
   const diff = (a, b) => Math.round((ms(b) - ms(a)) / DAY);
   const short = s => { const d = new Date(ms(s)); return MON[d.getUTCMonth()] + " " + d.getUTCDate(); };

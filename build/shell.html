@@ -469,6 +469,8 @@ input[type=number]{width:5.2em}
 .sleep-in{display:inline-flex;align-items:center;gap:5px}.sleep-in input{width:3.4em;text-align:center}.sleep-in i{font-style:normal;color:var(--muted);font-size:.85rem;margin-right:4px}
 /* Small text buttons keep their look but take a thumb-sized tap area. */
 .x,.unitbtn{position:relative}.x::after,.unitbtn::after{content:"";position:absolute;inset:-9px -7px}
+/* Dec 13 polish: small inline buttons get a finger-sized tap area without changing the layout. */
+.co-x,.wr-link{position:relative}.co-x::after{content:"";position:absolute;inset:-12px -10px}.wr-link::after{content:"";position:absolute;inset:-12px -4px}
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--good)}
 
 /* exercises */
@@ -877,7 +879,10 @@ const PLAN_START_KG = 91.9;
 let APPT = null;
 function syncModuleTargets(){ if(!APPT) return; const t={...APPT, startKg:START.kg, kcalFloor:KCAL_FLOOR};
   [window.BudgetRecovery, window.WeeklyReport, window.NutreezePicker].forEach(m=>{ try{ if(m && m.setTargets) m.setTargets(t); }catch(e){} }); }
-function dayTargets(date){ try{ return APPT ? AppTargets.forKcal(APPT, kcalTarget(date)) : undefined; }catch(e){ return APPT||undefined; } }
+// Per-date targets are asked for once per day in long loops (streaks, recaps); keep them for the current task only.
+let dtMemo=null;
+function dayTargets(date){ if(!dtMemo){ dtMemo=new Map(); queueMicrotask(()=>{ dtMemo=null; }); } if(dtMemo.has(date)) return dtMemo.get(date); const v=dayTargetsRaw(date); dtMemo.set(date,v); return v; }
+function dayTargetsRaw(date){ try{ return APPT ? AppTargets.forKcal(APPT, kcalTarget(date)) : undefined; }catch(e){ return APPT||undefined; } }
 function applyTargets(){
   const prof = S.docs.prefs.main?.profile || {};
   try{ APPT = window.AppTargets ? AppTargets.resolve(prof, PLAN) : null; }catch(e){ APPT=null; }
@@ -1238,7 +1243,10 @@ function avgWindow(endDate){ const ws=weightsSorted().filter(w=>w.date<=endDate 
    didn't pick: with no templates there is no planned session. */
 // Signed in: the synced lb_templates. Device-only ("use without an account"): the logger's own localStorage copy.
 function lbTemplates(){ if(S.mode==="sync") return S.docs.lb_templates||{}; try{ return JSON.parse(localStorage.getItem("lb:lb_templates")||"{}")||{}; }catch(e){ return {}; } }
-function lbPlan(){ try{ return window.WorkoutLogger && WorkoutLogger.planNext ? WorkoutLogger.planNext(lbTemplates(), S.docs.lb_workouts, (lbSettings()||{}).rotOverride) : null; }catch(e){ return null; } }
+// The plan is the same for every date in one render, so it is worked out once per task (sessionFor runs it per day).
+let lbPlanMemo=null;
+function lbPlan(){ if(lbPlanMemo) return lbPlanMemo.v; const v=lbPlanRaw(); lbPlanMemo={v}; queueMicrotask(()=>{ lbPlanMemo=null; }); return v; }
+function lbPlanRaw(){ try{ return window.WorkoutLogger && WorkoutLogger.planNext ? WorkoutLogger.planNext(lbTemplates(), S.docs.lb_workouts, (lbSettings()||{}).rotOverride) : null; }catch(e){ return null; } }
 function lbTemplateByName(name){ return Object.values(lbTemplates()).find(t=>t && t.name===name) || null; }
 // Session names the person can pick from: their own plan's list; Aziz's rotation only while no template exists and
 // the device-only app still runs the built-in plan (sync mode with no templates offers nothing of ours).
@@ -1431,7 +1439,7 @@ function hwPush(){ const day=getDay(TODAY), e=sum((day.food||[]).filter(i=>i.eat
 // Sleep is stored as hours (6.33) and shown as hours and minutes (6 h 20 m).
 function sleepParts(h){ if(h==null||h===""||!isFinite(+h)) return {h:"",m:""}; const t=Math.round(+h*60); return {h:Math.floor(t/60), m:t%60}; }
 function fmtSleep(h){ const p=sleepParts(h); return p.h===""?"":p.m?`${p.h} h ${p.m} m`:`${p.h} h`; }
-function render(){
+function render(){ dtMemo=null; lbPlanMemo=null;
   renderPending=false;
   applyTargets();
   try{ autoFoodsTick(); }catch(e){ console.error("[auto foods]", e); }
@@ -1440,6 +1448,7 @@ function render(){
   if(window.AndroidShell && AndroidShell.visit) AndroidShell.visit(view.tab, window.scrollY);
   if(window.WeighInRemind) safeMod("WeighInRemind",()=>WeighInRemind.onRender());
   if(window.HomeWidgetBridge && S.mode!=="loading") safeMod("HomeWidgetBridge",()=>{ hwPush(); return ""; });
+  if(window.DailyNudges && S.mode!=="loading"){ try{ DailyNudges.sync(); }catch(e){} }
   document.querySelectorAll("#tabs button, #bottomNav button").forEach(b=>b.setAttribute("aria-current", b.dataset.tab===view.tab?"page":"false"));
   document.getElementById("dateLabel").textContent = fmt(view.date) + (view.date===TODAY?" · today":"");
   document.getElementById("goToday").hidden = view.date===TODAY;
@@ -2512,6 +2521,7 @@ function vSettings(){
   ${fold("fprefs2","Food preferences","Likes, never-pick", foodPrefsHtml())}`},
     {id:"reminders", t:"Reminders", sub:"Weigh-in, weekly summary, widget", kw:"notification notifications home screen widget", ic:'<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2 2 0 0 0 4 0"></path>', html:()=>`
   ${window.WeighInRemind?safeMod("WeighInRemind",()=>WeighInRemind.html()):""}
+  ${window.DailyNudges?safeMod("DailyNudges",()=>DailyNudges.html()):""}
   ${window.WeeklySummary?safeMod("WeeklySummary",()=>WeeklySummary.html()):""}
   ${window.HomeWidgetBridge?safeMod("HomeWidgetBridge",()=>HomeWidgetBridge.html()):""}
   ${fold("rem","Phone calendar reminders","Workouts, meals, weigh-in", safeMod("CalendarReminders",()=>CalendarReminders.html(S.docs.prefs.main||{}, crCtx())))}`},
@@ -2526,7 +2536,8 @@ function vSettings(){
   ${hAct&&who&&hAct.offered()?fold("hact","Activity for ChatGPT",hAct.enabled()?"On":"Off", safeMod("HealthActivity",()=>hAct.html())):""}
   ${fold("hcset","Health Connect","Steps, water and sleep from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML())+(hcBody?safeMod("HealthConnectBody",()=>hcBody.guideHTML()):"")+(phoneSleep?safeMod("PhoneSleep",()=>phoneSleep.guideHTML()):""))}
   <div class="card"><h3>Friends and sharing</h3><p class="muted" style="font-size:.9rem">Invite family and friends, compare steps and pick exactly what they may see. Everything is private until you switch it on.</p><div class="row"><button class="btn small" data-act="gotab" data-tab="friends">Open Friends</button></div></div>`},
-    {id:"data", t:"Data and backup", sub:"Backup file, restore, Strong import", kw:"export import csv json save copy photos archive delete", ic:'<path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path>', html:()=>`
+    {id:"data", t:"Data and backup", sub:"Backup, Drive, restore, Strong", kw:"export import csv json save copy photos archive delete google drive cloud weekly", ic:'<path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path>', html:()=>`
+  ${window.DriveBackup?safeMod("DriveBackup",()=>DriveBackup.html()):""}
   ${strongCard()}
   <p class="muted" style="font-size:.85rem;margin:0 4px">Backups, restore and other imports are just below.</p>`},
     window.AppUpdate&&{id:"updates", t:"App updates", sub:"Get the newest build", kw:"update version build apk", ic:'<path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"></path>', html:()=>`
@@ -2572,7 +2583,36 @@ if(window.AndroidShell && AndroidShell.onBack) AndroidShell.onBack(()=>{ if(view
 if(window.AppUpdate){ try{ const st=document.createElement("style"); st.textContent=AppUpdate.css; document.head.appendChild(st); AppUpdate.bind({ render, toast }); }catch(e){} }
 if(window.AndroidShell) AndroidShell.init({ isHome:()=>view.tab==="today", setTab:(t,y)=>{ view.tab=t; try{localStorage.setItem("aziz-cut-tab",t)}catch(_){} render(); window.scrollTo(0,y||0); }, goHome:()=>{ view.tab="today"; try{localStorage.setItem("aziz-cut-tab","today")}catch(_){} render(); window.scrollTo(0,0); } });
 // Opt-in weigh-in reminders (modules/weigh-in-remind): OFF by default; no native call or permission prompt until switched on in Settings.
-if(window.HomeWidgetBridge){ try{ HomeWidgetBridge.init({ toast, onStatus:()=>{ if(view.tab==="settings") render(); } }); }catch(e){ console.warn("HomeWidget", e); } }
+// Widget buttons: + Water adds 250 ml to today (with Undo); Log food / Workout open the screen like the icon shortcuts.
+function hwAction(a){
+  if(a==="add-water"){ view.tab="today"; view.date=TODAY; const day=getDay(TODAY), before=day.water||0; day.water=before+250; saveDay(day); render(); window.scrollTo(0,0);
+    undoToast("Added 250 ml water", ()=>{ const d2=getDay(TODAY); d2.water=Math.max(0,(d2.water||0)-250); saveDay(d2); }); return; }
+  const sc=window.AppShortcuts && AppShortcuts.parse("#"+a); if(!sc) return;
+  view.date=TODAY; view.tab=sc.tab; render(); window.scrollTo(0,0);
+  requestAnimationFrame(()=>{ const el=sc.focus && document.querySelector(sc.focus); if(el){ el.scrollIntoView({block:"center"}); el.focus(); } });
+}
+if(window.HomeWidgetBridge){ try{ HomeWidgetBridge.init({ toast, onStatus:()=>{ if(view.tab==="settings") render(); }, onAction:hwAction, ready:()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("days")) }); }catch(e){ console.warn("HomeWidget", e); } }
+/* Nudges (modules/daily-nudges): meal / workout / low-stock reminders only when something is missing. */
+function dnWorkedOut(d){ const w=S.docs.workouts[d]; if(w && w.sets && Object.values(w.sets).some(a=>Array.isArray(a)&&a.length)) return true;
+  if(Object.values(S.docs.lb_workouts||{}).some(x=>x && x.start>0 && iso(new Date(x.start))===d)) return true;
+  try{ const a=JSON.parse(localStorage.getItem("lb_active")||"null"); if(a && a.start>0 && iso(new Date(a.start))===d) return true; }catch(e){} return false; }
+function dnSame(date, slot){ const prev=getDay(addDays(date,-1)), rows=(prev.food||[]).filter(i=>i.eaten && i.slot===slot);
+  if(!rows.length) return "Nothing was logged for "+slot+" yesterday. Open Food to log it.";
+  const day=getDay(date); if((day.food||[]).some(i=>i.eaten && i.slot===slot)) return slot+" is already logged.";
+  day.food=(day.food||[]).concat(rows.map(i=>({...i, id:uid(), eaten:true, at:new Date().toISOString()}))); saveDay(day);
+  return slot+" logged: same as yesterday ("+rows.length+" item"+(rows.length===1?"":"s")+")."; }
+if(window.DailyNudges){ try{ DailyNudges.init({ docs:()=>S.docs, trainTime:d=>ddTrainTime(d), workedOut:dnWorkedOut, toast, render,
+  lowStock:()=>{ try{ return window.SuppDrinks ? SuppDrinks.lowText(SuppDrinks.lowStock(x=>S.docs.days[x], TODAY, S.docs.prefs.main||{})) : ""; }catch(e){ return ""; } },
+  // A tap on the notification can start Mizan cold: wait until the data has loaded (and synced) before writing.
+  sameAsYesterday:(d,sl)=>{ const ready=()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("days")); let n=0; const go=()=>{ if(ready()||n++>40){ const m=dnSame(d,sl); toast(m); render(); } else setTimeout(go,250); }; go(); return ""; },
+  openFood:d=>{ view.tab="food"; view.date=d; render(); window.scrollTo(0,0); },
+  openTrain:()=>{ try{ const b=document.querySelector('#tabs button[data-tab="train"]'); if(b) b.click(); }catch(e){} },
+  openToday:()=>{ view.tab="today"; view.date=TODAY; render(); } }); }catch(e){ console.warn("DailyNudges", e); } }
+/* Weekly Google Drive backup (modules/drive-backup): same file as Save backup, stamps lastBackup on success. */
+if(window.DriveBackup && window.DataIO){ try{ DriveBackup.init({ toast, render,
+  ready:()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("days")),
+  backupText:async()=>{ await loadLb(); return JSON.stringify(DataIO.makeBackup(dioSnapshot(), {device:dioDevice()})); },
+  stamp:()=>{ const main={...clone(S.docs.prefs.main||{}), lastBackup:new Date().toISOString()}; delete main.backupSnoozeUntil; put("prefs","main",main,{quiet:true}); } }); }catch(e){ console.warn("DriveBackup", e); } }
 if(window.WeeklySummary){ try{ WeeklySummary.init({ docs:()=>S.docs, toast, render, openProgress:()=>{ try{ const b=document.querySelector('#tabs button[data-tab="progress"]'); if(b) b.click(); }catch(e){} } }); }catch(e){ console.warn("WeeklySummary", e); } }
 if(window.WeighInRemind){ try{ const st=document.createElement("style"); st.textContent=WeighInRemind.css; document.head.appendChild(st); WeighInRemind.init({ openWeight:()=>{ view.tab="today"; view.date=TODAY; try{localStorage.setItem("aziz-cut-tab","today")}catch(_){} render(); setTimeout(()=>{ const i=document.getElementById("wkg"); if(i){ i.scrollIntoView({block:"center"}); try{ i.focus({preventScroll:true}); }catch(_){ i.focus(); } } },60); }, weights:()=>S.docs.weights, put, remove, toast, render, today:()=>TODAY, ready:()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("weights")), defaultUnit:()=>{ try{ return window.WorkoutLogger&&WorkoutLogger.settings ? WorkoutLogger.settings().unit : "kg"; }catch(e){ return "kg"; } } }); }catch(e){} }
 if(window.RunTracker && RunTracker.recover) RunTracker.recover(rtCtx()).catch(()=>{}); // Android: a run the GPS service kept recording while the app was closed

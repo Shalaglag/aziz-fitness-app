@@ -37,3 +37,14 @@ test("native pieces are in place: copies match, plugin registered, receiver and 
   for (const f of ["drawable/widget_bg.xml", "drawable/widget_bar.xml", "xml/widget_today_info.xml"]) assert.ok(fs.existsSync(path.join(res, f)), f);
   assert.match(fs.readFileSync(path.join(res, "values/strings.xml"), "utf8"), /widget_today_description/);
 });
+test("widget buttons: takeAction hands one known action to ctx.onAction once the data is ready", async () => {
+  let pending = "add-water", ready = false; const ran = [];
+  H._setPlugin({ takeAction: async () => { const a = pending; pending = null; return { action: a }; } });
+  H.init.call(null, { onAction: a => ran.push(a), ready: () => ready });   // no document in node: init only stores ctx
+  const p = H.runAction(); ready = true; assert.strictEqual(await p, "add-water");
+  await new Promise(r => setTimeout(r, 300));
+  assert.deepStrictEqual(ran, ["add-water"]);
+  pending = "rm -rf"; assert.strictEqual(await H.takeAction(), null, "unknown actions are dropped");
+  assert.ok(fs.readFileSync(path.join(ROOT, "android/app/src/main/res/layout/widget_today.xml"), "utf8").includes("widget_btn_workout"));
+  assert.ok(fs.existsSync(path.join(ROOT, "android/app/src/main/res/drawable/widget_btn.xml")));
+});

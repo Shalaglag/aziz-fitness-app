@@ -142,7 +142,7 @@ class RunGpsService : Service(), LocationListener {
         val open = packageManager.getLaunchIntentForPackage(packageName) ?: Intent(this, MainActivity::class.java)
         open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = PendingIntent.getActivity(this, 10, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, CHANNEL)
+        val b = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle(if (paused) "Run paused" else "Recording your run")
             .setContentText("GPS keeps going with the screen locked. Tap to open Mizan.")
@@ -150,6 +150,7 @@ class RunGpsService : Service(), LocationListener {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setWhen(since).setShowWhen(true).setUsesChronometer(!paused)
             .setContentIntent(pi)
-            .build()
+        LiveUpdate.promote(b)   // Android 16 / One UI 8: the run shows in the Now Bar and as a status-bar chip
+        return b.build()
     }
 }

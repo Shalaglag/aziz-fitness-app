@@ -22,6 +22,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PhoneSleepPlugin.class);
         registerPlugin(HealthActivityPlugin.class);
         registerPlugin(WaterBottlePlugin.class);
+        registerPlugin(DriveBackupPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

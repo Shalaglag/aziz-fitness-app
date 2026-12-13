@@ -84,7 +84,8 @@ const DailyScore = (() => {
 
   function streak(docs, today, opts = {}) {
     today = today || localToday();
-    const sc = d => score(docs, d, { session: opts.sessionFor ? opts.sessionFor(d) : undefined, targets: opts.targets });
+    const memo = new Map();   // each day is scored once per call (the streak walks back, the best run walks forward, then last 7)
+    const sc = d => { let r = memo.get(d); if (!r) { r = score(docs, d, { session: opts.sessionFor ? opts.sessionFor(d) : undefined, targets: opts.targets }); memo.set(d, r); } return r; };
     const todayGood = today >= START && sc(today).good;
     let current = 0;
     for (let d = todayGood ? today : add(today, -1); d >= START && sc(d).good; d = add(d, -1)) current++;

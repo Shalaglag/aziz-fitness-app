@@ -13,3 +13,6 @@ A 4×1 Android widget: calories left (with a bar), protein and water for today. 
 - Not on the widget: weight (home screens are visible to others).
 
 Tests: `node --test modules/home-widget/home-widget.test.js`. The drawing itself can only be checked on a phone.
+
+## Buttons (Dec 13 2026)
+At two cells high the widget shows **+ Water**, **Log food** and **Workout** (row hidden at one cell, `HomeWidget.tall`). Each opens Mizan with the extra `mizan_widget_action`; `HomeWidgetPlugin.takeAction()` / event `action` hand it to `HomeWidgetBridge.runAction`, and the shell's `hwAction` adds 250 ml to today (with Undo) or opens Food / Train like the icon shortcuts. New widgets are placed 4×2; an existing 4×1 widget needs a resize to show the buttons.

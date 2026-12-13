@@ -81,6 +81,7 @@
     { "file": "modules/lift-goals/lift-goals.js", "expose": ["LiftGoals"] },
     { "file": "modules/monthly-recap/monthly-recap.js", "expose": ["MonthlyRecap"] },
     { "file": "modules/data-io/data-io.js", "expose": ["DataIO"] },
+    { "file": "modules/drive-backup/drive-backup.js", "expose": ["DriveBackup"] },
     { "file": "modules/calendar-reminders/calendar-reminders.js", "expose": ["CalendarReminders"] },
     { "file": "modules/menu-import/menu-import.js" },
     { "file": "modules/pending-writes/pending-writes.js" },
@@ -91,6 +92,7 @@
     { "file": "modules/android-shell/android-shell.js", "expose": ["AndroidShell"] },
     { "file": "modules/weigh-in-remind/weigh-in-remind.js", "expose": ["WeighInRemind"] },
     { "file": "modules/weekly-summary/weekly-summary.js", "expose": ["WeeklySummary"] },
+    { "file": "modules/daily-nudges/daily-nudges.js", "expose": ["DailyNudges"] },
     { "file": "modules/home-widget/home-widget.js", "expose": ["HomeWidgetBridge"] },
     { "file": "modules/app-update/app-update.js" }
   ]
