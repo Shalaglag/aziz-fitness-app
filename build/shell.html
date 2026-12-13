@@ -2536,7 +2536,7 @@ function vSettings(){
   ${hAct&&who&&hAct.offered()?fold("hact","Activity for ChatGPT",hAct.enabled()?"On":"Off", safeMod("HealthActivity",()=>hAct.html())):""}
   ${fold("hcset","Health Connect","Steps, water and sleep from the phone", safeMod("HealthConnectSteps",()=>hcSteps.guideHTML())+safeMod("HealthConnectSync",()=>hcSync.guideHTML())+(hcBody?safeMod("HealthConnectBody",()=>hcBody.guideHTML()):"")+(phoneSleep?safeMod("PhoneSleep",()=>phoneSleep.guideHTML()):""))}
   <div class="card"><h3>Friends and sharing</h3><p class="muted" style="font-size:.9rem">Invite family and friends, compare steps and pick exactly what they may see. Everything is private until you switch it on.</p><div class="row"><button class="btn small" data-act="gotab" data-tab="friends">Open Friends</button></div></div>`},
-    {id:"data", t:"Data and backup", sub:"Backup file, Google Drive, restore, Strong import", kw:"export import csv json save copy photos archive delete google drive cloud weekly", ic:'<path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path>', html:()=>`
+    {id:"data", t:"Data and backup", sub:"Backup, Google Drive, restore, Strong", kw:"export import csv json save copy photos archive delete google drive cloud weekly", ic:'<path d="M12 3v12M7 10l5 5 5-5M4 20h16"></path>', html:()=>`
   ${window.DriveBackup?safeMod("DriveBackup",()=>DriveBackup.html()):""}
   ${strongCard()}
   <p class="muted" style="font-size:.85rem;margin:0 4px">Backups, restore and other imports are just below.</p>`},
