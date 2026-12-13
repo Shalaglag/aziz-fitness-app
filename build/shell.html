@@ -1247,6 +1247,11 @@ function lbTemplates(){ if(S.mode==="sync") return S.docs.lb_templates||{}; try{
 let lbPlanMemo=null;
 function lbPlan(){ if(lbPlanMemo) return lbPlanMemo.v; const v=lbPlanRaw(); lbPlanMemo={v}; queueMicrotask(()=>{ lbPlanMemo=null; }); return v; }
 function lbPlanRaw(){ try{ return window.WorkoutLogger && WorkoutLogger.planNext ? WorkoutLogger.planNext(lbTemplates(), S.docs.lb_workouts, (lbSettings()||{}).rotOverride) : null; }catch(e){ return null; } }
+/* Warm-up and cool-down (modules/warmup-cooldown): body parts of the running workout, else of today's planned one. */
+function wcParts(){ let ids=[]; try{ const a=JSON.parse(localStorage.getItem("lb_active")||"null"); if(a && Array.isArray(a.exercises)) ids=a.exercises.map(e=>e.exId); }catch(e){}
+  if(!ids.length){ const ses=sessionFor(view.date), t=ses&&ses.session!=="Rest"?lbTemplateByName(ses.session):null; if(t) ids=(t.exercises||[]).map(e=>e.exId); }
+  const lib=(window.WorkoutLogger&&WorkoutLogger.library)||{}; return ids.map(id=>(S.docs.lb_exercises&&S.docs.lb_exercises[id]&&S.docs.lb_exercises[id].part)||(lib[id]&&lib[id].part)).filter(Boolean); }
+setInterval(()=>{ if(!window.WarmupCooldown || !view.wc || !view.wc.startedAt || view.tab!=="train" || document.hidden) return; const r=WarmupCooldown.tick(document, view.wc, wcParts()); if(r==="changed"||r==="done"){ if(r==="done") view.wc={mode:view.wc.mode, finished:true}; render(); } }, 1000);
 function lbTemplateByName(name){ return Object.values(lbTemplates()).find(t=>t && t.name===name) || null; }
 // Session names the person can pick from: their own plan's list; Aziz's rotation only while no template exists and
 // the device-only app still runs the built-in plan (sync mode with no templates offers nothing of ours).
@@ -1352,6 +1357,16 @@ try{
  * account (activity/{date}) for the Mizan plugin. Offered only to an account the Mizan service flags (features.activity
  * on /v1/link/status); for everyone else hAct.offered() is false, no card shows and nothing is read or asked. */
 let hAct=null;
+/* Samsung Health workouts into Cardio (opt-in, Settings › Workout): sessions health-activity reads land in cardio/{date};
+ * a treadmill one ticks the day's treadmill box. A session typed by hand wins (Cardio.mergeHealth). */
+function hcCardioOn(){ return !!(S.docs.prefs.main||{}).cardioFromHealth; }
+function hcCardioImport(d, doc){
+  if(!hcCardioOn() || !window.Cardio || !Cardio.fromHealth || !doc || !Array.isArray(doc.sessions) || !storeReady) return;
+  const got=Cardio.fromHealth(doc.sessions).filter(s=>s.date===d); if(!got.length) return;
+  const before=S.docs.cardio[d], r=Cardio.mergeHealth(before, got, d); if(!r.added) return;
+  put("cardio", d, r.doc, {quiet:true}); put("days", d, Cardio.treadmillFlag(getDay(d), r.doc, before), {quiet:true});
+  if(d===TODAY) toast(r.added===1?"Samsung Health workout added to Cardio":r.added+" Samsung Health workouts added to Cardio");
+}
 const hactRaw=()=>{ const r=window.CloudStore && CloudStore.raw ? CloudStore.raw() : null; return r && r.fs && r.uid ? r : null; };
 /* WaterH bottle read directly over Bluetooth (BottleBle): opt-in, offered only to an account the Mizan service flags
  * (features.bottle); for everyone else bottle.offered() is false: no card, no scan, no permission prompt. */
@@ -1362,7 +1377,7 @@ try{
   if(window.HealthActivity && plugin && typeof plugin.read==="function"){
     hAct=HealthActivity.create({plugin, storage:window.localStorage, uid:()=>{ const r=hactRaw(); return r?r.uid:null; },
       getMeta:()=>S.docs.prefs.activity, putMeta:m=>put("prefs","activity",m,{quiet:true}),
-      cloud:{ set:(d,doc)=>{ const r=hactRaw(); if(!r) throw new Error("offline"); return r.fs.collection("users").doc(r.uid).collection("activity").doc(d).set(doc,{merge:true}); },
+      cloud:{ set:(d,doc)=>{ try{ hcCardioImport(d,doc); }catch(e){ console.warn("[cardio from health]",e); } const r=hactRaw(); if(!r) throw new Error("offline"); return r.fs.collection("users").doc(r.uid).collection("activity").doc(d).set(doc,{merge:true}); },
         removeAll:async()=>{ const r=hactRaw(); if(!r) throw new Error("offline"); const col=r.fs.collection("users").doc(r.uid).collection("activity"); const qs=await col.get(); let n=0; for(let i=0;i<qs.docs.length;i+=400){ const b=r.fs.batch(); qs.docs.slice(i,i+400).forEach(x=>{ b.delete(x.ref); n++; }); await b.commit(); } return n; } },
       auth:async()=>{ const r=hactRaw(), c=window.FITNESS_CLOUD_CONFIG||{}; return r?{refreshToken:CloudStore.refreshToken(), apiKey:c.apiKey, projectId:c.projectId, uid:r.uid}:null; },
       sleepByDay: window.HealthConnectBody ? HealthConnectBody.sleepByDay : null, onChange:()=>scheduleRender()});
@@ -1887,6 +1902,7 @@ function vTrain(){
   const adapt = (full && planSes) ? fold("travel","Travel workout", twOn?`On · ${TravelWorkout.kitOf(twOn).label}`:"Dumbbells, bands or bodyweight", applyNote + travelCard(planSes, wkDoc))
     + fold("short","Short on time", ssOn?`On · ${ssOn} min`:"30, 45 or 60 min version", applyNote + shortCard(planSes, wkDoc)) : "";
   const extras = adapt
+    + (window.WarmupCooldown ? fold("wc","Warm-up and cool-down", view.wc&&view.wc.startedAt?"Running":"About 5 minutes, for today's muscles", safe("Warm-up",()=>WarmupCooldown.html(wcParts(), view.wc||{}))) : "")
     + fold("mmap","Muscle recovery","Last 7 days", safeMod("MuscleMap",()=>MuscleMap.html(S.docs, mmOpts())))
     + fold("cardio","Cardio","", cardio)
     + fold("run","Outdoor run","", run)
@@ -2107,6 +2123,7 @@ function vFood(){
     ${look==="score" ? scoreHero(day,d) : look==="gauge" ? gaugeHero(day,d) : kcalSummary(day,d)+macroBars(day.food)}
     <div class="fverdict">${verdict(day.food)}</div>
   </div>
+  ${d===TODAY&&window.FoodStock?safe("Food stock",()=>{ const t=FoodStock.lowText(fsList()); return t?`<p class="note fs-warn" role="status">${esc(t)} <button class="lb-link" data-act="fsOpen">Stock</button></p>`:""; }):""}
   ${d>TODAY?`<p class="note fplan-note">Planning ${d===addDays(TODAY,1)?"tomorrow":fmt(d)}. Add food with <b>Eaten now</b> off; nothing counts until you tick it on the day. Planned food fills the Grocery list.</p>`:""}
   ${window.MenuImport ? safeMod("MenuImport",()=>MenuImport.html(d)) : ""}
   ${day.food.length?fold("fcheck","Food check","Grades, protein gap, tips", `${safe("Protein gap",()=>proteinGapHtml(day))}
@@ -2117,6 +2134,7 @@ function vFood(){
   ${day.food.length?`<div class="row"><button class="btn ghost small" data-act="copyday">Copy to next day</button><button class="btn ghost small" data-act="clearday">New day (clear)</button></div>`:""}
   ${d===TODAY?`<div class="row"><button class="btn ghost small" data-act="plannext">Plan tomorrow's food</button></div>`:""}
   ${fold("grocery","Grocery list", safeMod("GroceryList",()=>{ const n=glList().items.length; return n?n+" item"+(n===1?"":"s")+" for the next "+glState().span+" days":"From the food you plan ahead"; }), safeMod("GroceryList",()=>GroceryList.html(glList(), glState(), {span:glState().span})))}
+  ${window.MealPrep?fold("mprep","Meal prep","Cook a batch once, spread the portions", safeMod("MealPrep",()=>MealPrep.html(S.docs.recipes, view.mp||{}, {today:TODAY, perServing:Recipes.perServing}))):""}
   ${fold("fauto","Fixed daily foods",afNames()||"Nothing repeats", safeMod("AutoFoods",()=>afCardHtml(day,training,type)))}
   ${fold("fprefs","Likes and never-pick","", foodPrefsHtml())}
   ${fold("fcycle","Calorie cycling","", safeMod("CalorieCycling",()=>CalorieCycling.html(ccTargets(), ccState(), ccOpts())))}
@@ -2195,6 +2213,7 @@ function foodSheet(d, day, training){
       ${edit||typeof MacroTarget==="undefined" ? "" : MacroTarget.html(d)}`; }
   else if(tab==="quick") body = `<div class="card"><h3>Your usual</h3><div class="row">${(()=>{ const n=[afOn("adonis")&&"Adonis", training&&afOn("gatorade")&&"Gatorade"].filter(Boolean); return n.length?`<button class="btn small" data-act="fixed">Add ${n.join(" + ")}</button>`:""; })()}${FIXED.filter(f=>!/^Legendary /.test(f.name) && (f.key!=="adonis" || afOn("adonis"))).map(f=>`<button class="chip" data-act="quick" data-k="${f.key}">${esc(f.name.split(" (")[0].split(":")[0])}</button>`).join("")}</div></div>
       <div class="card"><h3>Legendary</h3><div class="row">${FIXED.filter(f=>/^Legendary /.test(f.name)).map(f=>`<button class="chip" data-act="quick" data-k="${f.key}">${esc(f.name.split(" (")[0].replace(/^Legendary /,""))}</button>`).join("")}</div></div>
+      ${window.FoodStock?`<div class="card">${fold("fstock","Stock of your usual foods", safe("Food stock",()=>{ const l=fsList(), low=l.filter(x=>x.low).length; return low?"⚠ "+low+" running low":l.length?l.length+" tracked":"Packs left, reorder warning"; }), safe("Food stock",()=>FoodStock.html(fsList(), fsItems())))}</div>`:""}
       <div class="card"><div class="spread"><h3>Nutreeze snacks</h3><span class="muted" style="font-size:.85rem">Pick any 2</span></div>
       <div class="tablewrap"><table><thead><tr><th>Snack</th><th class="n">kcal</th><th class="n">P</th><th class="n">C</th><th class="n">F</th><th></th></tr></thead>
       <tbody>${SNACKS.map((s,i)=>`<tr class="${s[0]==="Banned"?"banned":""}"><td>${s[0]==="Banned"?"":mgBadge({kcal:s[2],p:s[3],c:s[4],f:s[5]},"snack")+" "}${s[1]}<br><small class="muted">${s[0]==="Banned"?"Never pick":s[0]}</small></td><td class="n">${s[2]}</td><td class="n">${s[3]}</td><td class="n">${s[4]}</td><td class="n">${s[5]}</td><td>${s[0]==="Banned"?"":`<button class="btn ghost small" data-act="snack" data-i="${i}">Add</button>`}</td></tr>`).join("")}</tbody></table></div>
@@ -2485,6 +2504,7 @@ function vSettings(){
     ${lb?row("Live workout view","List is the Strong-style table; Gym is one set at a time with big buttons",seg("lbset",[["list","List"],["gym","Gym"]],lb.gym?"gym":"list",'data-s="gym"')):""}
     ${lb?row("Keep the screen on","During a workout",sw("lbtog",lb.wake,"Keep the screen on during a workout",'data-s="wake"')):""}
     ${(()=>{ const r=window.AutoFoods&&AutoFoods.workoutRule?AutoFoods.workoutRule(m):null; if(!r) return ""; const nm=esc(String(r.name).split(" (")[0]); return row(`Tick ${nm} when I finish a workout`,`Counts it in Food for that day, once. Untick it there if you didn't drink it`,sw("afworkout",afWorkoutOn(),`Tick ${nm} when I finish a workout`)); })()}
+    ${hAct&&hAct.offered()?row("Add Samsung Health workouts to Cardio", hAct.enabled()?"Treadmill, walks, runs, bike and more, 5 min or longer. A session you typed yourself wins":"Needs Activity for ChatGPT switched on (Account and sync)", sw("hccardio",hcCardioOn(),"Add Samsung Health workouts to Cardio")):""}
   </div></div>`},
     {id:"rest", t:"Rest timer and sounds", sub:"Times, look, sounds, vibration", kw:"bell ding beep buzz countdown", ic:'<circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2M9 2h6"></path>', html:()=>`
   <div class="card"><h3>Rest timer and sounds</h3><div class="set-list">
@@ -2602,8 +2622,12 @@ function dnSame(date, slot){ const prev=getDay(addDays(date,-1)), rows=(prev.foo
   day.food=(day.food||[]).concat(rows.map(i=>({...i, id:uid(), eaten:true, at:new Date().toISOString()}))); saveDay(day);
   return slot+" logged: same as yesterday ("+rows.length+" item"+(rows.length===1?"":"s")+")."; }
 if(window.DailyNudges){ try{ DailyNudges.init({ docs:()=>S.docs, trainTime:d=>ddTrainTime(d), workedOut:dnWorkedOut, toast, render,
-  lowStock:()=>{ try{ return window.SuppDrinks ? SuppDrinks.lowText(SuppDrinks.lowStock(x=>S.docs.days[x], TODAY, S.docs.prefs.main||{})) : ""; }catch(e){ return ""; } },
+  lowStock:()=>{ let t=""; try{ if(window.SuppDrinks) t=SuppDrinks.lowText(SuppDrinks.lowStock(x=>S.docs.days[x], TODAY, S.docs.prefs.main||{})); }catch(e){} try{ if(window.FoodStock){ const f=FoodStock.lowText(fsList()); if(f) t=t?t+" "+f:f; } }catch(e){} return t; },
   // A tap on the notification can start Mizan cold: wait until the data has loaded (and synced) before writing.
+  waterGoal:d=>{ const x=sessionFor(d); return x && x.session!=="Rest" && dayType(d)!=="friday" ? 3500 : 3000; },
+  waterNow:d=>{ try{ return dayFluid(getDay(d)); }catch(e){ return 0; } },
+  suppPlan:d=>{ try{ return window.SuppDrinks ? SuppDrinks.suppStatus(getDay(d), S.docs.prefs.main||{}, {date:d, today:d, now:new Date(d+"T00:00:00")}).map(x=>({...x, done:x.state==="taken"||x.state==="skipped"})) : []; }catch(e){ return []; } },
+  suppAction:(d,key,act)=>{ const ready=()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("days")); let n=0; const go=()=>{ if(ready()||n++>40){ const day=getDay(d); saveDay(act==="took"?SuppDrinks.takeSupp(day,key):SuppDrinks.skipSupp(day,key)); const nm=(SuppDrinks.plan(S.docs.prefs.main||{}).find(x=>x.key===key)||{name:key}).name; toast(nm+(act==="took"?" ticked as taken.":" skipped for today.")); render(); } else setTimeout(go,250); }; go(); return ""; },
   sameAsYesterday:(d,sl)=>{ const ready=()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("days")); let n=0; const go=()=>{ if(ready()||n++>40){ const m=dnSame(d,sl); toast(m); render(); } else setTimeout(go,250); }; go(); return ""; },
   openFood:d=>{ view.tab="food"; view.date=d; render(); window.scrollTo(0,0); },
   openTrain:()=>{ try{ const b=document.querySelector('#tabs button[data-tab="train"]'); if(b) b.click(); }catch(e){} },
@@ -2695,6 +2719,8 @@ main.addEventListener("click",e=>{
   if(mfw){ put(mfw.collection, mfw.id, mfw.doc, {quiet:true}); render(); return; }
   const cr=e.target.closest("[data-cr]");
   if(cr && window.CalendarReminders){ const r=CalendarReminders.apply(cr.dataset.cr, CalendarReminders.readForm(document), S.docs.prefs.main||{}, crCtx()); if(r.prefs) put("prefs","main",r.prefs); if(r.download) dioDownload(r.download.filename, r.download.text); if(r.toast) toast(r.toast); return; }
+  const wcb=window.WarmupCooldown && e.target.closest("[data-wc]");
+  if(wcb){ view.wc=WarmupCooldown.handle(wcb, view.wc||{}, wcParts()); view.open["f:wc"]=true; render(); return; }
   const gl=window.GroceryList && e.target.closest("[data-gl]");
   if(gl){ const a=gl.dataset.gl;
     if(a==="share"){ const t=GroceryList.text(glList(), glState()); const copy=()=>navigator.clipboard.writeText(t).then(()=>toast("List copied. Paste it in WhatsApp or Notes."),()=>toast("Copy blocked on this phone."));
@@ -2812,6 +2838,7 @@ main.addEventListener("click",e=>{
   if(a==="musictog"){ MusicControl.setSettings({on:!MusicControl.settings().on}); render(); return; }
   if(a==="musicmeta"){ MusicControl.enableMeta(!MusicControl.settings().meta).then(()=>render()); render(); return; }
   if(a==="musiclook"){ MusicControl.setSettings({look:el.dataset.k}); render(); return; }
+  if(a==="hccardio"){ const p=clone(S.docs.prefs.main)||{}; p.cardioFromHealth=!hcCardioOn(); put("prefs","main",p); if(p.cardioFromHealth&&hAct&&hAct.enabled()) hAct.sync().catch(()=>{}); return; }
   if(a==="afworkout"){ const p=clone(S.docs.prefs.main)||{}; p.autoFoodsAfterWorkout=!afWorkoutOn(); put("prefs","main",p); return; }
   if(a==="restauto"){ const p=clone(S.docs.prefs.main); p.restAuto=!(p.restAuto!==false); put("prefs","main",p); return; }
   if(a==="lbset"){ if(!window.WorkoutLogger||!WorkoutLogger.setSettings) return; const k=el.dataset.s, v=el.dataset.k; WorkoutLogger.setSettings(k==="gym" ? {gym:v==="gym"} : k==="unit" ? {unit:v} : {[k]:+v}); if(k==="restCompound"){ const p=clone(S.docs.prefs.main); p.restSec=+v; put("prefs","main",p); } else render(); return; }
@@ -2828,6 +2855,15 @@ main.addEventListener("click",e=>{
   else if(a==="timer"){ startTimer(+el.dataset.s); }
   else if(a==="addset"){ const n=el.dataset.n; const w=Object.assign({date:d,sets:{}},clone(S.docs.workouts[d])); const ses=sessionFor(d); if(!w.session){w.session=ses.session;w.idx=ses.idx;} const base=PROGRAM[w.session].find(x=>x[0]===n); const arr=w.sets[n]||[]; while(arr.length<(base?base[3]:0)) arr.push({}); arr.push({}); w.sets[n]=arr; put("workouts",d,w); }
   else if(a==="fixed"){ const day=getDay(d); const type=dayType(d), ses=sessionFor(d); const training=type!=="friday"&&!(ses&&ses.session==="Rest"); const keys=(training?["adonis","gatorade"]:["adonis"]).filter(afOn); let out=day; keys.forEach(k=>{ const f=fixedItem(k); if(out.food.some(i=>i.name===f.name || (k==="gatorade" && i.drink && i.drink.key==="gatorade"))) return; if(k==="gatorade" && window.SuppDrinks){ const r=SuppDrinks.planDrink(out,"gatorade",S.docs.prefs.main||{},{uid}); if(r.day){ out=r.day; return; } } out.food.push({id:uid(),eaten:false,...f}); }); saveDay(out); }
+  else if(a==="mpGo"){ const f=mpForm(), rc=S.docs.recipes[f.id]; if(!rc){ toast("Pick a recipe first."); return; }
+    const r=MealPrep.apply(S.docs.days, rc, Recipes.perServing(rc), f, uid);
+    Object.keys(r.changed).forEach(k=>saveDay(r.changed[k]));
+    view.mp=f; render();
+    undoToast(r.count+" portion"+(r.count===1?"":"s")+" planned, "+r.first+(r.count>1&&r.last!==r.first?" to "+r.last:""), ()=>{ Object.keys(r.changed).forEach(k=>{ const day=getDay(k); day.food=(day.food||[]).filter(i=>i.prep!==r.prepId); saveDay(day); }); render(); }, "Undo", 8000); }
+  else if(a==="fsOpen"){ view.foodSheet={tab:"quick"}; view.open["f:fstock"]=true; render(); }
+  else if(a==="fsSave"){ const k=el.dataset.k, f=fsItems().find(x=>x.key===k), inp=document.querySelector('[data-fs-in="'+k+'"]'); if(!f||!inp) return;
+    const st=FoodStock.save((S.docs.prefs.main||{}).foodStock||{}, k, inp.value, S.docs.days, f.name, TODAY); if(!st){ toast("Type a number of packs, like 6"); return; }
+    const m=clone(S.docs.prefs.main||{}); m.foodStock=st; put("prefs","main",m); toast(inp.value.trim()===""?"Not tracking "+f.name.split(" (")[0]+" any more.":"Saved: "+Math.round(+inp.value)+" left."); }
   else if(a==="quick"){ const f=fixedItem(el.dataset.k); if(f){ addFood({...f}); toast("Added "+f.name.split(" (")[0]); } }
   else if(a==="snack"){ const s=SNACKS[+el.dataset.i]; addFood({name:s[1],slot:"Snack",kcal:s[2],p:s[3],c:s[4],f:s[5]}); toast("Added "+s[1]); }
   else if(a==="meal-add"){ const m=S.docs.meals[el.dataset.id]; if(!m) return; const r=SavedMeals.applyToDay(getDay(d),m,{uid}); put("meals",m.id,SavedMeals.markUsed(m),{quiet:true}); if(r.added.length){ saveDay(r.day); toast("Added "+m.name+(r.skipped.length?" ("+r.skipped.length+" already on the day)":"")+". Tick items as you eat them."); } else toast("Everything in "+m.name+" is already on this day"); }
@@ -2910,6 +2946,8 @@ main.addEventListener("change",e=>{
   }
 });
 main.addEventListener("input",e=>{ if(e.target.id==="iconScale"){ applyIcons(e.target.value); const l=document.getElementById("iconVal"); if(l) l.textContent=Math.round(iconScale(e.target.value)*100)+"%"; } });
+function mpForm(){ const v=id=>{ const el=document.getElementById(id); return el?el.value:""; }, fri=document.getElementById("mpFri"); return {id:v("mpId"), portions:+v("mpN")||null, slot:v("mpSlot")||"Meal 1", start:v("mpStart")||addDays(TODAY,1), perDay:+v("mpPer")===2?2:1, skipFri:fri?fri.checked:true}; }
+main.addEventListener("change",e=>{ const id=e.target&&e.target.id; if(/^mp(Id|N|Slot|Start|Per|Fri)$/.test(id||"")){ const f=mpForm(); if(id==="mpId") f.portions=null; view.mp=f; render(); } });
 main.addEventListener("change",e=>{ if(e.target.id==="iconScale"){ const p=Object.assign({},clone(S.docs.prefs.main)); p.iconScale=iconScale(e.target.value); applyIcons(p.iconScale); put("prefs","main",p); } });
 main.addEventListener("input",e=>{ if(e.target.id==="uiScale"){ applyScale(e.target.value); const l=document.getElementById("scaleVal"); if(l) l.textContent=Math.round(uiScale(e.target.value)*100)+"%"; } });
 main.addEventListener("change",e=>{ if(e.target.id==="uiScale"){ const p=Object.assign({},clone(S.docs.prefs.main)); p.uiScale=uiScale(e.target.value); applyScale(p.uiScale); put("prefs","main",p); } });
@@ -3060,6 +3098,9 @@ function saveCustomFood(c){
     prod.per100=c.perServing.nutrients; prod.serving={g:100,label:c.perServing.label}; }
   put("barcodes",code,prod,{quiet:true}); render();
 }
+/* Stock of your usual foods (modules/food-stock): packs left for the Your usual / Legendary buttons. */
+function fsItems(){ return FIXED.filter(f=>f.key!=="eggs" && f.key!=="adonis" && f.key!=="gatorade"); }
+function fsList(){ try{ return window.FoodStock ? FoodStock.status(S.docs.days, fsItems(), (S.docs.prefs.main||{}).foodStock||{}, TODAY) : []; }catch(e){ return []; } }
 /* Grocery list (modules/grocery-list): planned (unticked) food from today on, summed by name. */
 function glState(){ return Object.assign({span:7, ticked:{}, extra:[]}, (S.docs.prefs.main||{}).grocery||{}); }
 function glList(){ return GroceryList.build({days:S.docs.days, recipes:S.docs.recipes}, {from:TODAY, to:addDays(TODAY, glState().span-1)}); }
@@ -3233,7 +3274,7 @@ window.addEventListener("lb:rest-adjust",e=>{ if(tInt) quickRestAdjust(+((e.deta
 
 try{ const st=document.createElement("style"); st.textContent=WeeklyReport.css; document.head.appendChild(st); }catch(e){}
 try{ const st2=document.createElement("style"); st2.textContent=EffortDeload.css+(window.BarcodeFood&&BarcodeFood.CSS?BarcodeFood.CSS:"")+(window.LabelScan&&LabelScan.CSS?LabelScan.CSS:"")+(window.FoodSearch&&FoodSearch.CSS?FoodSearch.CSS:"")+(window.Recipes&&Recipes.CSS?Recipes.CSS:""); document.head.appendChild(st2); }catch(e){}
-["MealGrade","BudgetRecovery","DailyScore","GoalDate","Ramadan","TrendTDEE","DietBreak","ReverseDiet","DailyDashboard","SuppDrinks","RecoveryFatigue","Coach","Cardio","RunTracker","StrengthAnalytics","MonthlyRecap","LiftGoals","HealthMarkers","MuscleMap","StrengthScore","MuscleFeedback","CalorieCycling","TrendCompare","TravelWorkout","ShortSession","CalendarReminders","GroceryList","BreakRamp","GoalSetup","PlanCheck","Milestones","ProgramChooser","SuggestWhy"].forEach(k=>{ try{ if(window[k]&&window[k].css){ const el=document.createElement("style"); el.textContent=window[k].css; document.head.appendChild(el); } }catch(e){} });
+["MealGrade","BudgetRecovery","DailyScore","GoalDate","Ramadan","TrendTDEE","DietBreak","ReverseDiet","DailyDashboard","SuppDrinks","RecoveryFatigue","Coach","Cardio","RunTracker","StrengthAnalytics","MonthlyRecap","LiftGoals","HealthMarkers","MuscleMap","StrengthScore","MuscleFeedback","CalorieCycling","TrendCompare","TravelWorkout","ShortSession","CalendarReminders","GroceryList","FoodStock","MealPrep","WarmupCooldown","BreakRamp","GoalSetup","PlanCheck","Milestones","ProgramChooser","SuggestWhy"].forEach(k=>{ try{ if(window[k]&&window[k].css){ const el=document.createElement("style"); el.textContent=window[k].css; document.head.appendChild(el); } }catch(e){} });
 try{
   const st=document.createElement("style"); st.textContent=PhotoFood.css; document.head.appendChild(st);
   if(window.Coach) Coach.bind(document, { getDocs:()=>S.docs, render, today:()=>TODAY, targets:()=>APPT, rules:()=>({floor:KCAL_FLOOR}), kcalTarget, plan:()=>S.docs.prefs.main?.goalSetup||null,

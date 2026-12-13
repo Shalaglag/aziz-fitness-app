@@ -56738,6 +56738,134 @@ window.GroceryList = (() => {
 if (typeof module !== "undefined" && module.exports) module.exports = GroceryList;
 </script>
 <script>
+/* Stock for your usual foods (FoodStock): "about 3 left, time to reorder" for packaged foods you buy in bulk
+ * (Legendary Foods, ISO100 scoops, anything in the shell's Your usual list). Same idea as SuppDrinks stock.
+ *
+ *   FoodStock.status(days, items, stock, today) -> [{key, name, left, perDay, daysLeft, low}]  tracked items only
+ *   FoodStock.save(stock, key, packs, days, name, today) -> new stock map (packs "" = stop tracking)
+ *   FoodStock.lowText(list) -> warning line, FoodStock.html(list, items) -> the "Stock" card on Food › Quick
+ *
+ * stock = prefs/main.foodStock = {key: {n, since, used0}}: n packs left when saved on `since`, used0 = eaten rows of
+ * that food already on that day (so they are not counted twice). Every later eaten row with the same name uses one.
+ * Low = 2 or fewer left, or 7 or fewer days left at the last 14 days' pace. Plain JS, no network, never writes.
+ */
+window.FoodStock = (() => {
+  const pad = n => String(n).padStart(2, "0");
+  const addDays = (s, n) => { const [y, m, d] = s.split("-").map(Number); const x = new Date(y, m - 1, d + n); return x.getFullYear() + "-" + pad(x.getMonth() + 1) + "-" + pad(x.getDate()); };
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const short = n => String(n || "").split(" (")[0].split(":")[0];
+  const eatenOn = (days, d, name) => (((days || {})[d] || {}).food || []).filter(r => r && r.eaten && r.name === name).length;
+
+  function status(days, items, stock, today) {
+    const out = [];
+    (items || []).forEach(it => {
+      const st = (stock || {})[it.key]; if (!st || !(+st.n >= 0) || !/^\d{4}-\d{2}-\d{2}$/.test(st.since || "")) return;
+      let used = -(+st.used0 || 0);
+      for (let d = st.since, i = 0; d <= today && i < 800; d = addDays(d, 1), i++) used += eatenOn(days, d, it.name);
+      let recent = 0; for (let i = 0; i < 14; i++) recent += eatenOn(days, addDays(today, -i), it.name);
+      const left = Math.max(0, +st.n - Math.max(0, used)), perDay = recent / 14;
+      const daysLeft = perDay > 0 ? Math.floor(left / perDay) : null;
+      out.push({ key: it.key, name: short(it.name), left, perDay, daysLeft, low: left <= 2 || (daysLeft != null && daysLeft <= 7) });
+    });
+    return out;
+  }
+
+  function save(stock, key, packs, days, name, today) {
+    const out = Object.assign({}, stock || {}), t = String(packs ?? "").trim();
+    if (t === "") { delete out[key]; return out; }
+    const n = Math.round(+t);
+    if (!(n >= 0 && n <= 999)) return null;
+    out[key] = { n, since: today, used0: eatenOn(days, today, name) };
+    return out;
+  }
+
+  function lowText(list) {
+    const low = (list || []).filter(x => x.low); if (!low.length) return "";
+    return low.map(x => x.left === 0 ? x.name + ": none left" : x.name + ": " + x.left + " left" + (x.daysLeft != null ? " (~" + x.daysLeft + " days)" : "")).join(" · ") + ". Time to reorder.";
+  }
+
+  function html(list, items) {
+    const by = {}; (list || []).forEach(x => { by[x.key] = x; });
+    const rows = (items || []).map(it => { const x = by[it.key];
+      return `<li class="fs-row${x && x.low ? " low" : ""}"><span><b>${esc(short(it.name).replace(/^Legendary /, ""))}</b><small>${x ? x.left + " left" + (x.daysLeft != null ? " · about " + x.daysLeft + " days" : "") : "Not tracked"}</small></span>
+        <span class="fs-ctl"><input class="fs-in" inputmode="numeric" data-fs-in="${esc(it.key)}" value="${x ? x.left : ""}" placeholder="–" aria-label="${esc(short(it.name))} packs left"><button class="chip" data-act="fsSave" data-k="${esc(it.key)}">Save</button></span></li>`; }).join("");
+    const warn = lowText(list);
+    return `${warn ? `<p class="note fs-warn" role="status">${esc(warn)}</p>` : ""}<p class="muted" style="font-size:.85rem;margin:0 0 6px">Type how many packs you have. Each one you log uses one; empty = not tracked.</p><ul class="fs-list">${rows}</ul>`;
+  }
+
+  const css = `.fs-list{list-style:none;margin:0;padding:0}.fs-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;border-bottom:1px solid var(--line)}
+.fs-row:last-child{border-bottom:0}.fs-row small{display:block;color:var(--muted);font-size:.8rem}.fs-row.low small{color:var(--warn)}
+.fs-ctl{display:flex;gap:6px;align-items:center}.fs-in{width:3.6em;border:1px solid var(--line);background:var(--sunk);color:var(--ink);border-radius:8px;padding:6px;font:inherit;text-align:center}`;
+  return { status, save, lowText, html, css };
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = FoodStock;
+</script>
+<script>
+/* Meal prep planner (MealPrep): batch-cook a recipe once, spread its portions over the coming days as planned
+ * (unticked) food, so the days fill themselves and the Grocery list sees the ingredients.
+ *
+ *   MealPrep.dates(start, portions, {skipFri, perDay}) -> ["YYYY-MM-DD", ...]  one entry per portion
+ *   MealPrep.rows(recipe, per, {slot, uid, prepId})     -> one planned food row for one portion
+ *   MealPrep.apply(days, recipe, per, form, uid)        -> {changed: {date: day}, count, last}  (nothing is eaten)
+ *   MealPrep.html(recipes, form, {today, perServing})   -> the Food card
+ *
+ * per = Recipes.perServing(recipe) ({kcal, p, c, f, g}). Rows carry src {kind:"recipe", id:"recipe:<id>"} like a recipe
+ * logged from search, plus prep:<id> so one batch can be removed again. Plain JS, no network, never writes itself.
+ */
+window.MealPrep = (() => {
+  const pad = n => String(n).padStart(2, "0");
+  const addDays = (s, n) => { const [y, m, d] = s.split("-").map(Number); const x = new Date(y, m - 1, d + n); return x.getFullYear() + "-" + pad(x.getMonth() + 1) + "-" + pad(x.getDate()); };
+  const wday = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d).getDay(); };
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const SLOTS = ["Breakfast", "Meal 1", "Snack", "Meal 2", "Extra"];
+
+  function dates(start, portions, { skipFri = false, perDay = 1 } = {}) {
+    const out = []; let d = start, guard = 0;
+    while (out.length < portions && guard++ < 120) { if (!(skipFri && wday(d) === 5)) for (let k = 0; k < perDay && out.length < portions; k++) out.push(d); d = addDays(d, 1); }
+    return out;
+  }
+  function rows(rc, per, { slot = "Meal 1", uid, prepId } = {}) {
+    return { id: uid ? uid() : Math.random().toString(36).slice(2, 9), name: (rc.name || "Recipe") + " · 1 portion (meal prep)" + (per.g ? " · " + per.g + " g" : ""), slot,
+      kcal: per.kcal || 0, p: per.p || 0, c: per.c || 0, f: per.f || 0, eaten: false, grams: per.g || undefined, src: { kind: "recipe", id: "recipe:" + rc.id }, prep: prepId };
+  }
+  function apply(days, rc, per, form, uid) {
+    const portions = Math.max(1, Math.min(14, Math.round(+form.portions || 0)));
+    const list = dates(form.start, portions, { skipFri: !!form.skipFri, perDay: +form.perDay === 2 ? 2 : 1 });
+    const prepId = "p" + Date.now().toString(36), changed = {};
+    list.forEach(d => {
+      const day = changed[d] || Object.assign({ date: d, food: [] }, JSON.parse(JSON.stringify((days || {})[d] || {})));
+      day.food = (day.food || []).concat([rows(rc, per, { slot: SLOTS.includes(form.slot) ? form.slot : "Meal 1", uid, prepId })]);
+      changed[d] = day;
+    });
+    return { changed, count: list.length, first: list[0], last: list[list.length - 1], prepId };
+  }
+
+  function html(recipes, form, { today, perServing } = {}) {
+    const list = Object.values(recipes || {}).filter(r => r && r.ingredients && r.ingredients.length).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    if (!list.length) return `<p class="muted" style="font-size:.9rem">Save a recipe first (Add food › Saved › New recipe). Then plan a batch of it here.</p>`;
+    form = Object.assign({ id: list[0].id, portions: null, slot: "Meal 1", start: today ? addDays(today, 1) : "", skipFri: true, perDay: 1 }, form || {});
+    const rc = list.find(r => r.id === form.id) || list[0], per = perServing ? perServing(rc) : null;
+    const portions = form.portions || Math.max(1, Math.round(rc.servings || 4));
+    const ds = dates(form.start, portions, { skipFri: form.skipFri, perDay: form.perDay });
+    return `<div class="mp">
+  <label class="mp-f">Recipe<select id="mpId">${list.map(r => `<option value="${esc(r.id)}" ${r.id === rc.id ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select></label>
+  <div class="mp-grid"><label class="mp-f">Portions<input id="mpN" inputmode="numeric" value="${portions}"></label>
+  <label class="mp-f">Meal<select id="mpSlot">${SLOTS.map(s => `<option ${s === form.slot ? "selected" : ""}>${s}</option>`).join("")}</select></label>
+  <label class="mp-f">From<input id="mpStart" type="date" value="${esc(form.start)}"></label>
+  <label class="mp-f">Per day<select id="mpPer"><option value="1" ${+form.perDay !== 2 ? "selected" : ""}>1</option><option value="2" ${+form.perDay === 2 ? "selected" : ""}>2</option></select></label></div>
+  <label class="mp-chk"><input type="checkbox" id="mpFri" ${form.skipFri ? "checked" : ""}> Skip Fridays (free day)</label>
+  ${per ? `<p class="muted" style="font-size:.85rem;margin:6px 0">Each portion: <b class="num">${per.kcal}</b> kcal · ${per.p} g protein${per.g ? " · " + per.g + " g" : ""}. ${ds.length ? "Fills " + esc(ds[0]) + (ds.length > 1 ? " to " + esc(ds[ds.length - 1]) : "") + "." : ""}</p>` : ""}
+  <div class="row"><button class="btn small primary" data-act="mpGo">Plan ${portions} portion${portions === 1 ? "" : "s"}</button></div>
+  <p class="muted" style="font-size:.82rem;margin:6px 0 0">They are added as planned, not eaten: tick each one on the day. The Grocery list picks up the ingredients.</p>
+</div>`;
+  }
+  const css = `.mp-f{display:flex;flex-direction:column;gap:3px;font-size:.8rem;color:var(--muted)}.mp-f select,.mp-f input{font:inherit;color:var(--ink);background:var(--sunk);border:1px solid var(--line);border-radius:8px;padding:8px;min-height:40px}
+.mp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}.mp-chk{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:.9rem;min-height:36px}`;
+  return { SLOTS, dates, rows, apply, html, css };
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = MealPrep;
+</script>
+<script>
 /**
  * MacroTarget: log food by the macro you want from it.
  *
@@ -58685,6 +58813,96 @@ Turkish Get-Up (Kettlebell)|Kettlebell|getup|getup|!`;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ExerciseSubs = api;
 })(typeof window !== 'undefined' ? window : this);
+</script>
+<script>
+/* Warm-up and cool-down (WarmupCooldown): a short guided mobility routine for the muscles in today's workout.
+ *
+ *   WarmupCooldown.plan(parts, mode)   -> [{name, sec, cue}]  mode "warm" (~5 min, dynamic) | "cool" (~5 min, static stretches)
+ *   WarmupCooldown.html(parts, state)  -> the Train-tab card: Warm-up / Cool-down switch, the list, Start with a live timer
+ *   WarmupCooldown.handle(el, state)   -> new state for data-wc actions (mode, start, stop, skip)
+ *   WarmupCooldown.tick(root, state)   -> updates the live line in place once a second (no full re-render)
+ *
+ * parts = the logger's body parts for today's exercises ("Chest", "Quads", ...). state = {mode, startedAt, skipMs}
+ * kept by the shell in memory only. The timer is worked out from startedAt, so a re-render never loses it.
+ * No sound of its own beyond an optional vibrate on each change. Plain JS, no network, never writes.
+ */
+window.WarmupCooldown = (() => {
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const GENERAL = { warm: [["Easy cardio (bike, walk or jog in place)", 90, "Just warm, not tired."]], cool: [["Slow walk and deep breaths", 60, "Let the heart rate come down."]] };
+  // [name, seconds, cue] per area; the area list maps the logger's body parts.
+  const MOVES = {
+    upper: { warm: [["Arm circles", 30, "Small to big, both directions."], ["Band pull-aparts or wall slides", 40, "Shoulder blades back and down."], ["Push-up to downward dog", 40, "Slow, reach the hips high."]],
+             cool: [["Doorway chest stretch", 45, "Each side, elbow at shoulder height."], ["Cross-body shoulder stretch", 40, "Each arm, relax the neck."], ["Overhead triceps stretch", 40, "Each arm, elbow up."]] },
+    back:  { warm: [["Cat-cow", 40, "Move one vertebra at a time."], ["Thoracic rotations (side-lying)", 40, "Each side, follow the hand with your eyes."], ["Scapular pull-ups or band rows", 30, "Light, squeeze the back."]],
+             cool: [["Child's pose with side reach", 45, "Walk the hands left, then right."], ["Lat stretch on a bench or rack", 40, "Each side, hips back."]] },
+    legs:  { warm: [["Leg swings, front and side", 40, "Each leg, hold something for balance."], ["Bodyweight squats", 40, "Full depth, slow."], ["Walking lunges with a reach", 40, "Tall chest."], ["Glute bridges", 30, "Squeeze at the top."]],
+             cool: [["Standing quad stretch", 40, "Each leg, knees together."], ["Seated hamstring stretch", 45, "Hinge at the hips, flat back."], ["Pigeon or figure-4 stretch", 45, "Each side, breathe out into it."], ["Calf stretch on a wall", 30, "Each leg, heel down."]] },
+    core:  { warm: [["Dead bugs", 30, "Lower back stays on the floor."]], cool: [["Cobra or sphinx stretch", 30, "Easy, hips on the floor."]] },
+  };
+  const AREA = { Chest: "upper", Shoulders: "upper", Triceps: "upper", Biceps: "upper", Forearms: "upper", Back: "back", Quads: "legs", Hamstrings: "legs", Glutes: "legs", Adductors: "legs", Calves: "legs", Core: "core" };
+
+  function areas(parts) {
+    const n = {}; (parts || []).forEach(p => { const a = AREA[p]; if (a) n[a] = (n[a] || 0) + 1; });
+    const list = Object.keys(n).sort((a, b) => n[b] - n[a]);
+    return list.length ? list : ["upper", "back", "legs"];
+  }
+  function plan(parts, mode) {
+    mode = mode === "cool" ? "cool" : "warm";
+    const out = GENERAL[mode].map(([name, sec, cue]) => ({ name, sec, cue }));
+    const seen = new Set();
+    areas(parts).forEach(a => MOVES[a][mode].forEach(([name, sec, cue]) => { if (!seen.has(name)) { seen.add(name); out.push({ name, sec, cue }); } }));
+    // About 5 minutes: keep the most relevant moves.
+    let total = 0; return out.filter(m => (total += m.sec) <= 330 || m === out[0]);
+  }
+  const fmt = s => Math.floor(s / 60) + ":" + String(Math.max(0, Math.round(s % 60))).padStart(2, "0");
+
+  function where(list, state, now) {
+    if (!state || !state.startedAt) return null;
+    let t = (now - state.startedAt + (state.skipMs || 0)) / 1000;
+    for (let i = 0; i < list.length; i++) { if (t < list[i].sec) return { i, left: list[i].sec - t }; t -= list[i].sec; }
+    return { done: true };
+  }
+
+  function html(parts, state, now = Date.now()) {
+    state = state || {}; const mode = state.mode === "cool" ? "cool" : "warm", list = plan(parts, mode);
+    const pos = where(list, state, now), total = list.reduce((s, m) => s + m.sec, 0);
+    const live = pos && !pos.done ? `<div class="wc-live" id="wcLive" role="timer" aria-live="polite"><b>${esc(list[pos.i].name)}</b><span class="num">${fmt(pos.left)}</span><small>${esc(list[pos.i].cue)}${list[pos.i + 1] ? " · Next: " + esc(list[pos.i + 1].name) : ""}</small></div>` : pos && pos.done ? `<p class="note">Done. ${mode === "warm" ? "Go lift." : "Nice work today."}</p>` : "";
+    return `<div class="wc">
+  <div class="wc-mode" role="group" aria-label="Routine">${[["warm", "Warm-up"], ["cool", "Cool-down"]].map(([k, l]) => `<button class="chip${mode === k ? " on" : ""}" data-wc="mode" data-m="${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}<span class="muted">${fmt(total)} min</span></div>
+  ${live}
+  <ol class="wc-list">${list.map((m, i) => `<li class="${pos && !pos.done && pos.i === i ? "cur" : pos && !pos.done && i < pos.i ? "done" : ""}"><span>${esc(m.name)}<small>${esc(m.cue)}</small></span><span class="num">${m.sec} s</span></li>`).join("")}</ol>
+  <div class="row">${pos && !pos.done ? `<button class="btn small" data-wc="skip">Next move</button><button class="btn ghost small" data-wc="stop">Stop</button>` : `<button class="btn small primary" data-wc="start">Start ${mode === "warm" ? "warm-up" : "cool-down"}</button>`}</div>
+</div>`;
+  }
+
+  function handle(el, state, parts, now = Date.now()) {
+    const s = Object.assign({ mode: "warm" }, state || {}), a = el.dataset.wc;
+    if (a === "mode") return { mode: el.dataset.m === "cool" ? "cool" : "warm" };
+    if (a === "start") return { mode: s.mode, startedAt: now, skipMs: 0 };
+    if (a === "stop") return { mode: s.mode };
+    if (a === "skip") { const list = plan(parts, s.mode), pos = where(list, s, now); if (!pos || pos.done) return s; return Object.assign({}, s, { skipMs: (s.skipMs || 0) + pos.left * 1000 }); }
+    return s;
+  }
+
+  // Updates only the live line; returns "changed" when the move changed (the shell re-renders then), "done" at the end.
+  let lastI = -1;
+  function tick(root, state, parts, now = Date.now()) {
+    if (!state || !state.startedAt) return null;
+    const list = plan(parts, state.mode), pos = where(list, state, now);
+    if (!pos || pos.done) { lastI = -1; return "done"; }
+    if (pos.i !== lastI) { const first = lastI === -1; lastI = pos.i; if (!first) { try { navigator.vibrate && navigator.vibrate(120); } catch (e) {} return "changed"; } }
+    const el = root && root.querySelector("#wcLive .num"); if (el) el.textContent = fmt(pos.left);
+    return "tick";
+  }
+
+  const css = `.wc-mode{display:flex;gap:6px;align-items:center;margin-bottom:8px}.wc-mode .chip.on{border-color:var(--accent);font-weight:600}.wc-mode .muted{margin-left:auto;font-size:.85rem}
+.wc-live{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:baseline;padding:10px 12px;border-radius:12px;background:var(--sunk);margin-bottom:8px}
+.wc-live .num{font-size:1.6rem;font-weight:700}.wc-live small{grid-column:1/-1;color:var(--muted)}
+.wc-list{margin:0 0 8px;padding-left:1.2em}.wc-list li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.wc-list li:last-child{border-bottom:0}.wc-list small{display:block;color:var(--muted);font-size:.8rem}.wc-list li.cur{font-weight:700}.wc-list li.done{color:var(--muted);text-decoration:line-through}`;
+  return { plan, areas, html, handle, tick, css };
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = WarmupCooldown;
 </script>
 <script>
 /* ExerciseSwap: one-tap swaps when a machine is taken, plus a "this hurt" flag.
@@ -64987,6 +65205,33 @@ window.Cardio = (() => {
     return out;
   }
 
+  // Samsung Health workouts (Health Connect exercise sessions, as health-activity stores them in activity/{date}.sessions:
+  // [{s, e, min, type, o}]). Only cardio types, 5 min or more. Same id for the same workout, so a re-sync never adds it twice.
+  const HEALTH_KIND = { "treadmill run": "treadmill", walking: "walk", hiking: "walk", running: "run", cycling: "bike", "stationary bike": "bike",
+    elliptical: "elliptical", rowing: "rower", "rowing machine": "rower", "stair climbing": "stairs", "stair machine": "stairs" };
+  function fromHealth(list) {
+    return (Array.isArray(list) ? list : []).map(x => {
+      const kind = HEALTH_KIND[String(x && x.type || "").toLowerCase()], min = num(x && x.min);
+      if (!kind || !(min >= 5) || !num(x.s)) return null;
+      const { session } = clean({ kind, min: Math.min(min, 300), source: "health", at: new Date(+x.s).toISOString() });
+      session.id = "hc" + Math.round(+x.s / 1000).toString(36); session.healthId = String(x.s);
+      session.date = localISO(new Date(+x.s));
+      return session;
+    }).filter(Boolean);
+  }
+  // A session typed by hand or saved by the logger of the same kind on that day wins: the Samsung one is skipped then,
+  // so a workout is never counted twice. A Samsung session already imported is left as it is (edits kept).
+  function mergeHealth(doc, list, date) {
+    let out = { date: (doc && doc.date) || date, sessions: sessions(doc) }, added = 0;
+    list.forEach(s => {
+      if (out.sessions.some(x => x.healthId === s.healthId || x.id === s.id)) return;
+      if (out.sessions.some(x => x.source !== "health" && x.kind === s.kind)) return;
+      const c = Object.assign({}, s); delete c.date;
+      out = withSession(out, c); added++;
+    });
+    return { doc: out, added };
+  }
+
   function history(cardio) {
     const arr = Array.isArray(cardio) ? cardio : Object.values(cardio || {});
     const out = [];
@@ -65273,7 +65518,7 @@ window.Cardio = (() => {
     return true;
   }
 
-  return { css, KINDS, planFrom, hrCeiling, mets, estKcal, clean, sessions, withSession, withoutSession, treadmillFlag, fromLogger, mergeLogger, history, liftDates, analyze, cardHTML, progressHTML, summary, handle };
+  return { css, KINDS, planFrom, hrCeiling, mets, estKcal, clean, sessions, withSession, withoutSession, treadmillFlag, fromLogger, mergeLogger, fromHealth, mergeHealth, history, liftDates, analyze, cardHTML, progressHTML, summary, handle };
 })();
 
 if (typeof module !== "undefined") module.exports = { Cardio };
@@ -72849,6 +73094,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = WeeklySumm
  *    "Same as yesterday" button that logs yesterday's eaten food for that slot in one tap.
  *  - Workout nudge: a training day (the shell's training time) with no workout started 90 min after it.
  *  - Supplement stock: one morning line when a supplement has 7 or fewer servings left (SuppDrinks stock).
+ *  - Water pace (Dec 13 round 2): at the check time (default 15:00) if today's fluids are under half the goal.
+ *  - Supplements (round 2): at each scheduled supplement time if not ticked yet, with Took it / Skip buttons.
+ *  - Bedtime (round 2): 30 min before the bedtime that gives your sleep target before your wake-up time.
  *
  * No native code: Capacitor LocalNotifications. The next 3 days are scheduled ahead, and every time Mizan
  * opens, closes or its data changes the list is rebuilt, so a meal you logged cancels its own nudge.
@@ -72856,12 +73104,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = WeeklySumm
  * Settings per phone: localStorage "mizan-nudges" = {on, meals:{slot:"HH:MM"}, workout, stock}. Off by default.
  *
  * API: settings(), save(s), plan(docs, s, now, ctx) (pure), sync(force), html(), handle(el), init(ctx), _setPlugin(f).
- * ctx: {docs(), trainTime(date) -> "HH:MM"|null, workedOut(date) -> bool, lowStock() -> text, sameAsYesterday(date, slot) -> text,
+ * ctx: {docs(), waterGoal(date) -> ml, waterNow(date) -> ml, suppPlan(date) -> [{key, name, dose, time, with, done}],
+ *       suppAction(date, key, "took"|"skip") -> text, trainTime(date) -> "HH:MM"|null, workedOut(date) -> bool, lowStock() -> text, sameAsYesterday(date, slot) -> text,
  *       openFood(date, slot), openTrain(), toast, render}.
  */
 window.DailyNudges = (() => {
-  const KEY = "mizan-nudges", BASE_ID = 7300, MAX = 40, CHANNEL = "daily_nudges_v1", ACTION_TYPE = "mizan_meal";
-  const DEFAULTS = { on: false, meals: { "Meal 1": "15:00", "Meal 2": "21:30" }, workout: true, stock: true };
+  const KEY = "mizan-nudges", BASE_ID = 7300, MAX = 40, CHANNEL = "daily_nudges_v1", ACTION_TYPE = "mizan_meal", SUPP_TYPE = "mizan_supp";
+  const DEFAULTS = { on: false, meals: { "Meal 1": "15:00", "Meal 2": "21:30" }, workout: true, stock: true, water: true, waterAt: "15:00", supps: true, bed: false, wake: "07:00", sleepH: 8 };
   const SLOTS = ["Breakfast", "Meal 1", "Meal 2"];
   const isTime = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t || "");
   let ctx = null, fake, lastKey = "", setup = false;
@@ -72876,7 +73125,9 @@ window.DailyNudges = (() => {
     const meals = {};
     const src = o.meals && typeof o.meals === "object" ? o.meals : DEFAULTS.meals;
     SLOTS.forEach(k => { if (isTime(src[k])) meals[k] = src[k]; });
-    return { on: o.on === true, meals, workout: o.workout !== false, stock: o.stock !== false };
+    const sleepH = +o.sleepH >= 5 && +o.sleepH <= 11 ? +o.sleepH : DEFAULTS.sleepH;
+    return { on: o.on === true, meals, workout: o.workout !== false, stock: o.stock !== false, water: o.water !== false, waterAt: isTime(o.waterAt) ? o.waterAt : DEFAULTS.waterAt,
+      supps: o.supps !== false, bed: o.bed === true, wake: isTime(o.wake) ? o.wake : DEFAULTS.wake, sleepH };
   }
   function save(s) { try { store() && store().setItem(KEY, JSON.stringify(s)); } catch (e) {} return s; }
 
@@ -72898,6 +73149,24 @@ window.DailyNudges = (() => {
         const when = at(date, t); if (when <= now || hasSlot(day, slot)) return;
         out.push({ date, kind: "meal", slot, at: when, title: slot + " not logged yet", body: "Log it now, or tap Same as yesterday.", actionTypeId: ACTION_TYPE });
       });
+      if (s.water && c.waterGoal) {
+        const when = at(date, s.waterAt), goal = c.waterGoal(date), had = (c.waterNow && c.waterNow(date)) || 0;
+        if (when > now && goal > 0 && had < goal / 2) out.push({ date, kind: "water", at: when, title: "Water: behind for today", body: `${(had / 1000).toFixed(1)} of ${(goal / 1000).toFixed(1)} L so far. A bottle now keeps the day on track.` });
+      }
+      if (s.supps && c.suppPlan) {
+        c.suppPlan(date).forEach(x => {
+          if (!x || !isTime(x.time) || x.done) return;
+          const when = at(date, x.time); if (when <= now) return;
+          out.push({ date, kind: "supp", key: x.key, at: when, title: x.name + (x.dose ? " · " + x.dose : ""), body: x.with ? "Time for it, " + x.with + "." : "Time for it.", actionTypeId: SUPP_TYPE });
+        });
+      }
+      if (s.bed) {
+        const [wh, wm] = s.wake.split(":").map(Number);
+        const wakeAt = new Date(dd.getFullYear(), dd.getMonth(), dd.getDate() + 1, wh, wm, 0, 0);
+        const bedAt = new Date(wakeAt.getTime() - s.sleepH * 3600e3), when = new Date(bedAt.getTime() - 30 * 60e3);
+        const hm = d => z(d.getHours()) + ":" + z(d.getMinutes());
+        if (when > now) out.push({ date, kind: "bed", at: when, title: "Bed by " + hm(bedAt), body: `That gives ${s.sleepH} h before ${s.wake}. Start winding down.` });
+      }
       if (s.workout && c.trainTime) {
         const tt = c.trainTime(date);
         if (isTime(tt)) {
@@ -72916,7 +73185,7 @@ window.DailyNudges = (() => {
   async function prepare(ln) {
     if (setup) return; setup = true;
     try { if (ln.createChannel) await ln.createChannel({ id: CHANNEL, name: "Nudges", description: "Meal, workout and supplement reminders when something is missing", importance: 4, visibility: 0 }); } catch (e) {}
-    try { if (ln.registerActionTypes) await ln.registerActionTypes({ types: [{ id: ACTION_TYPE, actions: [{ id: "same", title: "Same as yesterday" }, { id: "open", title: "Log it" }] }] }); } catch (e) {}
+    try { if (ln.registerActionTypes) await ln.registerActionTypes({ types: [{ id: ACTION_TYPE, actions: [{ id: "same", title: "Same as yesterday" }, { id: "open", title: "Log it" }] }, { id: SUPP_TYPE, actions: [{ id: "took", title: "Took it" }, { id: "skip", title: "Skip" }] }] }); } catch (e) {}
   }
   async function cancelAll() {
     const ln = plugin(); if (!ln) return;
@@ -72929,13 +73198,13 @@ window.DailyNudges = (() => {
     if (!available() || !ctx) return false;
     if (!s.on) return false;
     const list = plan(ctx.docs(), s, new Date(), ctx);
-    const key = list.map(n => n.id + "@" + n.at.getTime() + n.kind + (n.slot || "") + n.body).join("|");
+    const key = list.map(n => n.id + "@" + n.at.getTime() + n.kind + (n.slot || n.key || "") + n.body).join("|");
     if (!force && key === lastKey) return true;
     try {
       const p = await ln.checkPermissions(); if (p && p.display !== "granted") return false;
       await prepare(ln);
       await cancelAll();
-      if (list.length) await ln.schedule({ notifications: list.map(n => Object.assign({ id: n.id, title: n.title, body: n.body, channelId: CHANNEL, schedule: { at: n.at, allowWhileIdle: true }, extra: { mizan: "nudge", kind: n.kind, date: n.date, slot: n.slot || "" } }, n.actionTypeId ? { actionTypeId: n.actionTypeId } : {})) });
+      if (list.length) await ln.schedule({ notifications: list.map(n => Object.assign({ id: n.id, title: n.title, body: n.body, channelId: CHANNEL, schedule: { at: n.at, allowWhileIdle: true }, extra: { mizan: "nudge", kind: n.kind, date: n.date, slot: n.slot || "", key: n.key || "" } }, n.actionTypeId ? { actionTypeId: n.actionTypeId } : {})) });
       lastKey = key; return true;
     } catch (e) { return false; }
   }
@@ -72952,7 +73221,7 @@ window.DailyNudges = (() => {
     const s = settings();
     const row = (t, sub, ctl) => `<div class="set-row"><span><span>${t}</span>${sub ? `<small>${sub}</small>` : ""}</span>${ctl}</div>`;
     const sw = (k, on, label) => `<button class="switch" role="switch" aria-checked="${on}" data-dn="${k}" aria-label="${label}"></button>`;
-    const intro = "Only when something is missing: a meal not logged by its time, a training day with no workout, a supplement running low.";
+    const intro = "Only when something is missing: a meal not logged by its time, water behind, a supplement not ticked, a training day with no workout. Plus an optional bedtime reminder.";
     if (!available()) return `<div class="card" id="dnCard"><h3>Nudges</h3><p class="muted" style="font-size:.9rem">Off. ${intro} Works in the Mizan Android app.</p></div>`;
     if (!s.on) return `<div class="card" id="dnCard"><h3>Nudges</h3><div class="set-list">${row("Send nudges", "Off. " + intro, sw("toggle", false, "Nudges"))}</div></div>`;
     const mealRow = slot => row(slot, s.meals[slot] ? "Reminds you if nothing is logged by then" : "No reminder", `<span class="dn-time"><input type="time" data-dn="meal" data-slot="${slot}" value="${s.meals[slot] || ""}" aria-label="${slot} reminder time">${s.meals[slot] ? `<button class="chip" data-dn="mealoff" data-slot="${slot}" aria-label="No ${slot} reminder">✕</button>` : ""}</span>`);
@@ -72961,13 +73230,19 @@ window.DailyNudges = (() => {
       ${SLOTS.map(mealRow).join("")}
       ${row("Workout", "90 min after your training time if no workout is started", sw("workout", s.workout, "Workout nudge"))}
       ${row("Supplements running low", "10:00, when 7 or fewer servings are left", sw("stock", s.stock, "Supplement stock nudge"))}
+      ${row("Water", "If you have under half your goal by the check time", `<span class="dn-time"><input type="time" data-dn="waterAt" value="${s.waterAt}" aria-label="Water check time">${sw("water", s.water, "Water nudge")}</span>`)}
+      ${row("Supplements", "At each time in your supplement schedule, with Took it and Skip", sw("supps", s.supps, "Supplement reminders"))}
+      ${row("Bedtime", s.bed ? `Wake ${s.wake}, ${s.sleepH} h sleep: reminder 30 min before bed` : "Off. Tells you when to go to bed for your sleep target", sw("bed", s.bed, "Bedtime reminder"))}
+      ${s.bed ? row("Wake-up time", "", `<input type="time" data-dn="wake" value="${s.wake}" aria-label="Wake-up time">`) + row("Sleep target", "Hours", `<input type="number" min="5" max="11" step="0.5" data-dn="sleepH" value="${s.sleepH}" aria-label="Sleep target hours" style="width:4.5em">`) : ""}
     </div><p class="muted" style="font-size:.82rem;margin:8px 4px 0">A meal nudge has a <b>Same as yesterday</b> button that logs yesterday's food for that meal. Logging cancels the nudge the next time Mizan is open or closed.</p></div>`;
   }
 
   async function handle(el) {
     const a = el.dataset.dn, s = settings();
     if (a === "toggle") { if (s.on) await turnOff(); else await turnOn(); }
-    else if (a === "workout" || a === "stock") { s[a] = !s[a]; save(s); await sync(true); }
+    else if (a === "workout" || a === "stock" || a === "water" || a === "supps" || a === "bed") { s[a] = !s[a]; save(s); await sync(true); }
+    else if (a === "waterAt" || a === "wake") { if (isTime(el.value)) { s[a] = el.value; save(s); await sync(true); } }
+    else if (a === "sleepH") { const v = +el.value; if (v >= 5 && v <= 11) { s.sleepH = v; save(s); await sync(true); } }
     else if (a === "meal") { if (isTime(el.value)) { s.meals[el.dataset.slot] = el.value; save(s); await sync(true); } }
     else if (a === "mealoff") { delete s.meals[el.dataset.slot]; save(s); await sync(true); }
     ctx && ctx.render && ctx.render();
@@ -72979,7 +73254,8 @@ window.DailyNudges = (() => {
     if (x.kind === "meal" && ev.actionId === "same" && ctx.sameAsYesterday) { const msg = ctx.sameAsYesterday(x.date, x.slot); if (ctx.toast && msg) ctx.toast(msg); }
     else if (x.kind === "meal" && ctx.openFood) ctx.openFood(x.date, x.slot);
     else if (x.kind === "workout" && ctx.openTrain) ctx.openTrain();
-    else if (x.kind === "stock" && ctx.openToday) ctx.openToday();
+    else if (x.kind === "supp" && (ev.actionId === "took" || ev.actionId === "skip") && ctx.suppAction) { const msg = ctx.suppAction(x.date, x.key, ev.actionId); if (ctx.toast && msg) ctx.toast(msg); }
+    else if ((x.kind === "stock" || x.kind === "water" || x.kind === "supp") && ctx.openToday) ctx.openToday();
     setTimeout(() => sync(true), 500);
     return true;
   }
@@ -72987,8 +73263,8 @@ window.DailyNudges = (() => {
   function init(c) {
     ctx = c;
     if (typeof document === "undefined") return;
-    document.addEventListener("click", e => { const el = e.target.closest && e.target.closest('[data-dn="toggle"],[data-dn="workout"],[data-dn="stock"],[data-dn="mealoff"]'); if (el) handle(el); });
-    document.addEventListener("change", e => { const el = e.target.closest && e.target.closest('[data-dn="meal"]'); if (el) handle(el); });
+    document.addEventListener("click", e => { const el = e.target.closest && e.target.closest('[data-dn="toggle"],[data-dn="workout"],[data-dn="stock"],[data-dn="water"],[data-dn="supps"],[data-dn="bed"],[data-dn="mealoff"]'); if (el) handle(el); });
+    document.addEventListener("change", e => { const el = e.target.closest && e.target.closest('[data-dn="meal"],[data-dn="waterAt"],[data-dn="wake"],[data-dn="sleepH"]'); if (el) handle(el); });
     const ln = plugin();
     if (ln && ln.addListener) { try { ln.addListener("localNotificationActionPerformed", onAction); } catch (e) {} }
     setTimeout(() => { sync(); }, 4500);
@@ -73725,6 +74001,11 @@ function lbTemplates(){ if(S.mode==="sync") return S.docs.lb_templates||{}; try{
 let lbPlanMemo=null;
 function lbPlan(){ if(lbPlanMemo) return lbPlanMemo.v; const v=lbPlanRaw(); lbPlanMemo={v}; queueMicrotask(()=>{ lbPlanMemo=null; }); return v; }
 function lbPlanRaw(){ try{ return window.WorkoutLogger && WorkoutLogger.planNext ? WorkoutLogger.planNext(lbTemplates(), S.docs.lb_workouts, (lbSettings()||{}).rotOverride) : null; }catch(e){ return null; } }
+/* Warm-up and cool-down (modules/warmup-cooldown): body parts of the running workout, else of today's planned one. */
+function wcParts(){ let ids=[]; try{ const a=JSON.parse(localStorage.getItem("lb_active")||"null"); if(a && Array.isArray(a.exercises)) ids=a.exercises.map(e=>e.exId); }catch(e){}
+  if(!ids.length){ const ses=sessionFor(view.date), t=ses&&ses.session!=="Rest"?lbTemplateByName(ses.session):null; if(t) ids=(t.exercises||[]).map(e=>e.exId); }
+  const lib=(window.WorkoutLogger&&WorkoutLogger.library)||{}; return ids.map(id=>(S.docs.lb_exercises&&S.docs.lb_exercises[id]&&S.docs.lb_exercises[id].part)||(lib[id]&&lib[id].part)).filter(Boolean); }
+setInterval(()=>{ if(!window.WarmupCooldown || !view.wc || !view.wc.startedAt || view.tab!=="train" || document.hidden) return; const r=WarmupCooldown.tick(document, view.wc, wcParts()); if(r==="changed"||r==="done"){ if(r==="done") view.wc={mode:view.wc.mode, finished:true}; render(); } }, 1000);
 function lbTemplateByName(name){ return Object.values(lbTemplates()).find(t=>t && t.name===name) || null; }
 // Session names the person can pick from: their own plan's list; Aziz's rotation only while no template exists and
 // the device-only app still runs the built-in plan (sync mode with no templates offers nothing of ours).
@@ -73830,6 +74111,16 @@ try{
  * account (activity/{date}) for the Mizan plugin. Offered only to an account the Mizan service flags (features.activity
  * on /v1/link/status); for everyone else hAct.offered() is false, no card shows and nothing is read or asked. */
 let hAct=null;
+/* Samsung Health workouts into Cardio (opt-in, Settings › Workout): sessions health-activity reads land in cardio/{date};
+ * a treadmill one ticks the day's treadmill box. A session typed by hand wins (Cardio.mergeHealth). */
+function hcCardioOn(){ return !!(S.docs.prefs.main||{}).cardioFromHealth; }
+function hcCardioImport(d, doc){
+  if(!hcCardioOn() || !window.Cardio || !Cardio.fromHealth || !doc || !Array.isArray(doc.sessions) || !storeReady) return;
+  const got=Cardio.fromHealth(doc.sessions).filter(s=>s.date===d); if(!got.length) return;
+  const before=S.docs.cardio[d], r=Cardio.mergeHealth(before, got, d); if(!r.added) return;
+  put("cardio", d, r.doc, {quiet:true}); put("days", d, Cardio.treadmillFlag(getDay(d), r.doc, before), {quiet:true});
+  if(d===TODAY) toast(r.added===1?"Samsung Health workout added to Cardio":r.added+" Samsung Health workouts added to Cardio");
+}
 const hactRaw=()=>{ const r=window.CloudStore && CloudStore.raw ? CloudStore.raw() : null; return r && r.fs && r.uid ? r : null; };
 /* WaterH bottle read directly over Bluetooth (BottleBle): opt-in, offered only to an account the Mizan service flags
  * (features.bottle); for everyone else bottle.offered() is false: no card, no scan, no permission prompt. */
@@ -73840,7 +74131,7 @@ try{
   if(window.HealthActivity && plugin && typeof plugin.read==="function"){
     hAct=HealthActivity.create({plugin, storage:window.localStorage, uid:()=>{ const r=hactRaw(); return r?r.uid:null; },
       getMeta:()=>S.docs.prefs.activity, putMeta:m=>put("prefs","activity",m,{quiet:true}),
-      cloud:{ set:(d,doc)=>{ const r=hactRaw(); if(!r) throw new Error("offline"); return r.fs.collection("users").doc(r.uid).collection("activity").doc(d).set(doc,{merge:true}); },
+      cloud:{ set:(d,doc)=>{ try{ hcCardioImport(d,doc); }catch(e){ console.warn("[cardio from health]",e); } const r=hactRaw(); if(!r) throw new Error("offline"); return r.fs.collection("users").doc(r.uid).collection("activity").doc(d).set(doc,{merge:true}); },
         removeAll:async()=>{ const r=hactRaw(); if(!r) throw new Error("offline"); const col=r.fs.collection("users").doc(r.uid).collection("activity"); const qs=await col.get(); let n=0; for(let i=0;i<qs.docs.length;i+=400){ const b=r.fs.batch(); qs.docs.slice(i,i+400).forEach(x=>{ b.delete(x.ref); n++; }); await b.commit(); } return n; } },
       auth:async()=>{ const r=hactRaw(), c=window.FITNESS_CLOUD_CONFIG||{}; return r?{refreshToken:CloudStore.refreshToken(), apiKey:c.apiKey, projectId:c.projectId, uid:r.uid}:null; },
       sleepByDay: window.HealthConnectBody ? HealthConnectBody.sleepByDay : null, onChange:()=>scheduleRender()});
@@ -74365,6 +74656,7 @@ function vTrain(){
   const adapt = (full && planSes) ? fold("travel","Travel workout", twOn?`On · ${TravelWorkout.kitOf(twOn).label}`:"Dumbbells, bands or bodyweight", applyNote + travelCard(planSes, wkDoc))
     + fold("short","Short on time", ssOn?`On · ${ssOn} min`:"30, 45 or 60 min version", applyNote + shortCard(planSes, wkDoc)) : "";
   const extras = adapt
+    + (window.WarmupCooldown ? fold("wc","Warm-up and cool-down", view.wc&&view.wc.startedAt?"Running":"About 5 minutes, for today's muscles", safe("Warm-up",()=>WarmupCooldown.html(wcParts(), view.wc||{}))) : "")
     + fold("mmap","Muscle recovery","Last 7 days", safeMod("MuscleMap",()=>MuscleMap.html(S.docs, mmOpts())))
     + fold("cardio","Cardio","", cardio)
     + fold("run","Outdoor run","", run)
@@ -74585,6 +74877,7 @@ function vFood(){
     ${look==="score" ? scoreHero(day,d) : look==="gauge" ? gaugeHero(day,d) : kcalSummary(day,d)+macroBars(day.food)}
     <div class="fverdict">${verdict(day.food)}</div>
   </div>
+  ${d===TODAY&&window.FoodStock?safe("Food stock",()=>{ const t=FoodStock.lowText(fsList()); return t?`<p class="note fs-warn" role="status">${esc(t)} <button class="lb-link" data-act="fsOpen">Stock</button></p>`:""; }):""}
   ${d>TODAY?`<p class="note fplan-note">Planning ${d===addDays(TODAY,1)?"tomorrow":fmt(d)}. Add food with <b>Eaten now</b> off; nothing counts until you tick it on the day. Planned food fills the Grocery list.</p>`:""}
   ${window.MenuImport ? safeMod("MenuImport",()=>MenuImport.html(d)) : ""}
   ${day.food.length?fold("fcheck","Food check","Grades, protein gap, tips", `${safe("Protein gap",()=>proteinGapHtml(day))}
@@ -74595,6 +74888,7 @@ function vFood(){
   ${day.food.length?`<div class="row"><button class="btn ghost small" data-act="copyday">Copy to next day</button><button class="btn ghost small" data-act="clearday">New day (clear)</button></div>`:""}
   ${d===TODAY?`<div class="row"><button class="btn ghost small" data-act="plannext">Plan tomorrow's food</button></div>`:""}
   ${fold("grocery","Grocery list", safeMod("GroceryList",()=>{ const n=glList().items.length; return n?n+" item"+(n===1?"":"s")+" for the next "+glState().span+" days":"From the food you plan ahead"; }), safeMod("GroceryList",()=>GroceryList.html(glList(), glState(), {span:glState().span})))}
+  ${window.MealPrep?fold("mprep","Meal prep","Cook a batch once, spread the portions", safeMod("MealPrep",()=>MealPrep.html(S.docs.recipes, view.mp||{}, {today:TODAY, perServing:Recipes.perServing}))):""}
   ${fold("fauto","Fixed daily foods",afNames()||"Nothing repeats", safeMod("AutoFoods",()=>afCardHtml(day,training,type)))}
   ${fold("fprefs","Likes and never-pick","", foodPrefsHtml())}
   ${fold("fcycle","Calorie cycling","", safeMod("CalorieCycling",()=>CalorieCycling.html(ccTargets(), ccState(), ccOpts())))}
@@ -74673,6 +74967,7 @@ function foodSheet(d, day, training){
       ${edit||typeof MacroTarget==="undefined" ? "" : MacroTarget.html(d)}`; }
   else if(tab==="quick") body = `<div class="card"><h3>Your usual</h3><div class="row">${(()=>{ const n=[afOn("adonis")&&"Adonis", training&&afOn("gatorade")&&"Gatorade"].filter(Boolean); return n.length?`<button class="btn small" data-act="fixed">Add ${n.join(" + ")}</button>`:""; })()}${FIXED.filter(f=>!/^Legendary /.test(f.name) && (f.key!=="adonis" || afOn("adonis"))).map(f=>`<button class="chip" data-act="quick" data-k="${f.key}">${esc(f.name.split(" (")[0].split(":")[0])}</button>`).join("")}</div></div>
       <div class="card"><h3>Legendary</h3><div class="row">${FIXED.filter(f=>/^Legendary /.test(f.name)).map(f=>`<button class="chip" data-act="quick" data-k="${f.key}">${esc(f.name.split(" (")[0].replace(/^Legendary /,""))}</button>`).join("")}</div></div>
+      ${window.FoodStock?`<div class="card">${fold("fstock","Stock of your usual foods", safe("Food stock",()=>{ const l=fsList(), low=l.filter(x=>x.low).length; return low?"⚠ "+low+" running low":l.length?l.length+" tracked":"Packs left, reorder warning"; }), safe("Food stock",()=>FoodStock.html(fsList(), fsItems())))}</div>`:""}
       <div class="card"><div class="spread"><h3>Nutreeze snacks</h3><span class="muted" style="font-size:.85rem">Pick any 2</span></div>
       <div class="tablewrap"><table><thead><tr><th>Snack</th><th class="n">kcal</th><th class="n">P</th><th class="n">C</th><th class="n">F</th><th></th></tr></thead>
       <tbody>${SNACKS.map((s,i)=>`<tr class="${s[0]==="Banned"?"banned":""}"><td>${s[0]==="Banned"?"":mgBadge({kcal:s[2],p:s[3],c:s[4],f:s[5]},"snack")+" "}${s[1]}<br><small class="muted">${s[0]==="Banned"?"Never pick":s[0]}</small></td><td class="n">${s[2]}</td><td class="n">${s[3]}</td><td class="n">${s[4]}</td><td class="n">${s[5]}</td><td>${s[0]==="Banned"?"":`<button class="btn ghost small" data-act="snack" data-i="${i}">Add</button>`}</td></tr>`).join("")}</tbody></table></div>
@@ -74963,6 +75258,7 @@ function vSettings(){
     ${lb?row("Live workout view","List is the Strong-style table; Gym is one set at a time with big buttons",seg("lbset",[["list","List"],["gym","Gym"]],lb.gym?"gym":"list",'data-s="gym"')):""}
     ${lb?row("Keep the screen on","During a workout",sw("lbtog",lb.wake,"Keep the screen on during a workout",'data-s="wake"')):""}
     ${(()=>{ const r=window.AutoFoods&&AutoFoods.workoutRule?AutoFoods.workoutRule(m):null; if(!r) return ""; const nm=esc(String(r.name).split(" (")[0]); return row(`Tick ${nm} when I finish a workout`,`Counts it in Food for that day, once. Untick it there if you didn't drink it`,sw("afworkout",afWorkoutOn(),`Tick ${nm} when I finish a workout`)); })()}
+    ${hAct&&hAct.offered()?row("Add Samsung Health workouts to Cardio", hAct.enabled()?"Treadmill, walks, runs, bike and more, 5 min or longer. A session you typed yourself wins":"Needs Activity for ChatGPT switched on (Account and sync)", sw("hccardio",hcCardioOn(),"Add Samsung Health workouts to Cardio")):""}
   </div></div>`},
     {id:"rest", t:"Rest timer and sounds", sub:"Times, look, sounds, vibration", kw:"bell ding beep buzz countdown", ic:'<circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2M9 2h6"></path>', html:()=>`
   <div class="card"><h3>Rest timer and sounds</h3><div class="set-list">
@@ -75080,8 +75376,12 @@ function dnSame(date, slot){ const prev=getDay(addDays(date,-1)), rows=(prev.foo
   day.food=(day.food||[]).concat(rows.map(i=>({...i, id:uid(), eaten:true, at:new Date().toISOString()}))); saveDay(day);
   return slot+" logged: same as yesterday ("+rows.length+" item"+(rows.length===1?"":"s")+")."; }
 if(window.DailyNudges){ try{ DailyNudges.init({ docs:()=>S.docs, trainTime:d=>ddTrainTime(d), workedOut:dnWorkedOut, toast, render,
-  lowStock:()=>{ try{ return window.SuppDrinks ? SuppDrinks.lowText(SuppDrinks.lowStock(x=>S.docs.days[x], TODAY, S.docs.prefs.main||{})) : ""; }catch(e){ return ""; } },
+  lowStock:()=>{ let t=""; try{ if(window.SuppDrinks) t=SuppDrinks.lowText(SuppDrinks.lowStock(x=>S.docs.days[x], TODAY, S.docs.prefs.main||{})); }catch(e){} try{ if(window.FoodStock){ const f=FoodStock.lowText(fsList()); if(f) t=t?t+" "+f:f; } }catch(e){} return t; },
   // A tap on the notification can start Mizan cold: wait until the data has loaded (and synced) before writing.
+  waterGoal:d=>{ const x=sessionFor(d); return x && x.session!=="Rest" && dayType(d)!=="friday" ? 3500 : 3000; },
+  waterNow:d=>{ try{ return dayFluid(getDay(d)); }catch(e){ return 0; } },
+  suppPlan:d=>{ try{ return window.SuppDrinks ? SuppDrinks.suppStatus(getDay(d), S.docs.prefs.main||{}, {date:d, today:d, now:new Date(d+"T00:00:00")}).map(x=>({...x, done:x.state==="taken"||x.state==="skipped"})) : []; }catch(e){ return []; } },
+  suppAction:(d,key,act)=>{ const ready=()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("days")); let n=0; const go=()=>{ if(ready()||n++>40){ const day=getDay(d); saveDay(act==="took"?SuppDrinks.takeSupp(day,key):SuppDrinks.skipSupp(day,key)); const nm=(SuppDrinks.plan(S.docs.prefs.main||{}).find(x=>x.key===key)||{name:key}).name; toast(nm+(act==="took"?" ticked as taken.":" skipped for today.")); render(); } else setTimeout(go,250); }; go(); return ""; },
   sameAsYesterday:(d,sl)=>{ const ready=()=>S.mode!=="loading" && (S.mode!=="sync" || S.synced.has("days")); let n=0; const go=()=>{ if(ready()||n++>40){ const m=dnSame(d,sl); toast(m); render(); } else setTimeout(go,250); }; go(); return ""; },
   openFood:d=>{ view.tab="food"; view.date=d; render(); window.scrollTo(0,0); },
   openTrain:()=>{ try{ const b=document.querySelector('#tabs button[data-tab="train"]'); if(b) b.click(); }catch(e){} },
@@ -75173,6 +75473,8 @@ main.addEventListener("click",e=>{
   if(mfw){ put(mfw.collection, mfw.id, mfw.doc, {quiet:true}); render(); return; }
   const cr=e.target.closest("[data-cr]");
   if(cr && window.CalendarReminders){ const r=CalendarReminders.apply(cr.dataset.cr, CalendarReminders.readForm(document), S.docs.prefs.main||{}, crCtx()); if(r.prefs) put("prefs","main",r.prefs); if(r.download) dioDownload(r.download.filename, r.download.text); if(r.toast) toast(r.toast); return; }
+  const wcb=window.WarmupCooldown && e.target.closest("[data-wc]");
+  if(wcb){ view.wc=WarmupCooldown.handle(wcb, view.wc||{}, wcParts()); view.open["f:wc"]=true; render(); return; }
   const gl=window.GroceryList && e.target.closest("[data-gl]");
   if(gl){ const a=gl.dataset.gl;
     if(a==="share"){ const t=GroceryList.text(glList(), glState()); const copy=()=>navigator.clipboard.writeText(t).then(()=>toast("List copied. Paste it in WhatsApp or Notes."),()=>toast("Copy blocked on this phone."));
@@ -75290,6 +75592,7 @@ main.addEventListener("click",e=>{
   if(a==="musictog"){ MusicControl.setSettings({on:!MusicControl.settings().on}); render(); return; }
   if(a==="musicmeta"){ MusicControl.enableMeta(!MusicControl.settings().meta).then(()=>render()); render(); return; }
   if(a==="musiclook"){ MusicControl.setSettings({look:el.dataset.k}); render(); return; }
+  if(a==="hccardio"){ const p=clone(S.docs.prefs.main)||{}; p.cardioFromHealth=!hcCardioOn(); put("prefs","main",p); if(p.cardioFromHealth&&hAct&&hAct.enabled()) hAct.sync().catch(()=>{}); return; }
   if(a==="afworkout"){ const p=clone(S.docs.prefs.main)||{}; p.autoFoodsAfterWorkout=!afWorkoutOn(); put("prefs","main",p); return; }
   if(a==="restauto"){ const p=clone(S.docs.prefs.main); p.restAuto=!(p.restAuto!==false); put("prefs","main",p); return; }
   if(a==="lbset"){ if(!window.WorkoutLogger||!WorkoutLogger.setSettings) return; const k=el.dataset.s, v=el.dataset.k; WorkoutLogger.setSettings(k==="gym" ? {gym:v==="gym"} : k==="unit" ? {unit:v} : {[k]:+v}); if(k==="restCompound"){ const p=clone(S.docs.prefs.main); p.restSec=+v; put("prefs","main",p); } else render(); return; }
@@ -75306,6 +75609,15 @@ main.addEventListener("click",e=>{
   else if(a==="timer"){ startTimer(+el.dataset.s); }
   else if(a==="addset"){ const n=el.dataset.n; const w=Object.assign({date:d,sets:{}},clone(S.docs.workouts[d])); const ses=sessionFor(d); if(!w.session){w.session=ses.session;w.idx=ses.idx;} const base=PROGRAM[w.session].find(x=>x[0]===n); const arr=w.sets[n]||[]; while(arr.length<(base?base[3]:0)) arr.push({}); arr.push({}); w.sets[n]=arr; put("workouts",d,w); }
   else if(a==="fixed"){ const day=getDay(d); const type=dayType(d), ses=sessionFor(d); const training=type!=="friday"&&!(ses&&ses.session==="Rest"); const keys=(training?["adonis","gatorade"]:["adonis"]).filter(afOn); let out=day; keys.forEach(k=>{ const f=fixedItem(k); if(out.food.some(i=>i.name===f.name || (k==="gatorade" && i.drink && i.drink.key==="gatorade"))) return; if(k==="gatorade" && window.SuppDrinks){ const r=SuppDrinks.planDrink(out,"gatorade",S.docs.prefs.main||{},{uid}); if(r.day){ out=r.day; return; } } out.food.push({id:uid(),eaten:false,...f}); }); saveDay(out); }
+  else if(a==="mpGo"){ const f=mpForm(), rc=S.docs.recipes[f.id]; if(!rc){ toast("Pick a recipe first."); return; }
+    const r=MealPrep.apply(S.docs.days, rc, Recipes.perServing(rc), f, uid);
+    Object.keys(r.changed).forEach(k=>saveDay(r.changed[k]));
+    view.mp=f; render();
+    undoToast(r.count+" portion"+(r.count===1?"":"s")+" planned, "+r.first+(r.count>1&&r.last!==r.first?" to "+r.last:""), ()=>{ Object.keys(r.changed).forEach(k=>{ const day=getDay(k); day.food=(day.food||[]).filter(i=>i.prep!==r.prepId); saveDay(day); }); render(); }, "Undo", 8000); }
+  else if(a==="fsOpen"){ view.foodSheet={tab:"quick"}; view.open["f:fstock"]=true; render(); }
+  else if(a==="fsSave"){ const k=el.dataset.k, f=fsItems().find(x=>x.key===k), inp=document.querySelector('[data-fs-in="'+k+'"]'); if(!f||!inp) return;
+    const st=FoodStock.save((S.docs.prefs.main||{}).foodStock||{}, k, inp.value, S.docs.days, f.name, TODAY); if(!st){ toast("Type a number of packs, like 6"); return; }
+    const m=clone(S.docs.prefs.main||{}); m.foodStock=st; put("prefs","main",m); toast(inp.value.trim()===""?"Not tracking "+f.name.split(" (")[0]+" any more.":"Saved: "+Math.round(+inp.value)+" left."); }
   else if(a==="quick"){ const f=fixedItem(el.dataset.k); if(f){ addFood({...f}); toast("Added "+f.name.split(" (")[0]); } }
   else if(a==="snack"){ const s=SNACKS[+el.dataset.i]; addFood({name:s[1],slot:"Snack",kcal:s[2],p:s[3],c:s[4],f:s[5]}); toast("Added "+s[1]); }
   else if(a==="meal-add"){ const m=S.docs.meals[el.dataset.id]; if(!m) return; const r=SavedMeals.applyToDay(getDay(d),m,{uid}); put("meals",m.id,SavedMeals.markUsed(m),{quiet:true}); if(r.added.length){ saveDay(r.day); toast("Added "+m.name+(r.skipped.length?" ("+r.skipped.length+" already on the day)":"")+". Tick items as you eat them."); } else toast("Everything in "+m.name+" is already on this day"); }
@@ -75388,6 +75700,8 @@ main.addEventListener("change",e=>{
   }
 });
 main.addEventListener("input",e=>{ if(e.target.id==="iconScale"){ applyIcons(e.target.value); const l=document.getElementById("iconVal"); if(l) l.textContent=Math.round(iconScale(e.target.value)*100)+"%"; } });
+function mpForm(){ const v=id=>{ const el=document.getElementById(id); return el?el.value:""; }, fri=document.getElementById("mpFri"); return {id:v("mpId"), portions:+v("mpN")||null, slot:v("mpSlot")||"Meal 1", start:v("mpStart")||addDays(TODAY,1), perDay:+v("mpPer")===2?2:1, skipFri:fri?fri.checked:true}; }
+main.addEventListener("change",e=>{ const id=e.target&&e.target.id; if(/^mp(Id|N|Slot|Start|Per|Fri)$/.test(id||"")){ const f=mpForm(); if(id==="mpId") f.portions=null; view.mp=f; render(); } });
 main.addEventListener("change",e=>{ if(e.target.id==="iconScale"){ const p=Object.assign({},clone(S.docs.prefs.main)); p.iconScale=iconScale(e.target.value); applyIcons(p.iconScale); put("prefs","main",p); } });
 main.addEventListener("input",e=>{ if(e.target.id==="uiScale"){ applyScale(e.target.value); const l=document.getElementById("scaleVal"); if(l) l.textContent=Math.round(uiScale(e.target.value)*100)+"%"; } });
 main.addEventListener("change",e=>{ if(e.target.id==="uiScale"){ const p=Object.assign({},clone(S.docs.prefs.main)); p.uiScale=uiScale(e.target.value); applyScale(p.uiScale); put("prefs","main",p); } });
@@ -75538,6 +75852,9 @@ function saveCustomFood(c){
     prod.per100=c.perServing.nutrients; prod.serving={g:100,label:c.perServing.label}; }
   put("barcodes",code,prod,{quiet:true}); render();
 }
+/* Stock of your usual foods (modules/food-stock): packs left for the Your usual / Legendary buttons. */
+function fsItems(){ return FIXED.filter(f=>f.key!=="eggs" && f.key!=="adonis" && f.key!=="gatorade"); }
+function fsList(){ try{ return window.FoodStock ? FoodStock.status(S.docs.days, fsItems(), (S.docs.prefs.main||{}).foodStock||{}, TODAY) : []; }catch(e){ return []; } }
 /* Grocery list (modules/grocery-list): planned (unticked) food from today on, summed by name. */
 function glState(){ return Object.assign({span:7, ticked:{}, extra:[]}, (S.docs.prefs.main||{}).grocery||{}); }
 function glList(){ return GroceryList.build({days:S.docs.days, recipes:S.docs.recipes}, {from:TODAY, to:addDays(TODAY, glState().span-1)}); }
@@ -75711,7 +76028,7 @@ window.addEventListener("lb:rest-adjust",e=>{ if(tInt) quickRestAdjust(+((e.deta
 
 try{ const st=document.createElement("style"); st.textContent=WeeklyReport.css; document.head.appendChild(st); }catch(e){}
 try{ const st2=document.createElement("style"); st2.textContent=EffortDeload.css+(window.BarcodeFood&&BarcodeFood.CSS?BarcodeFood.CSS:"")+(window.LabelScan&&LabelScan.CSS?LabelScan.CSS:"")+(window.FoodSearch&&FoodSearch.CSS?FoodSearch.CSS:"")+(window.Recipes&&Recipes.CSS?Recipes.CSS:""); document.head.appendChild(st2); }catch(e){}
-["MealGrade","BudgetRecovery","DailyScore","GoalDate","Ramadan","TrendTDEE","DietBreak","ReverseDiet","DailyDashboard","SuppDrinks","RecoveryFatigue","Coach","Cardio","RunTracker","StrengthAnalytics","MonthlyRecap","LiftGoals","HealthMarkers","MuscleMap","StrengthScore","MuscleFeedback","CalorieCycling","TrendCompare","TravelWorkout","ShortSession","CalendarReminders","GroceryList","BreakRamp","GoalSetup","PlanCheck","Milestones","ProgramChooser","SuggestWhy"].forEach(k=>{ try{ if(window[k]&&window[k].css){ const el=document.createElement("style"); el.textContent=window[k].css; document.head.appendChild(el); } }catch(e){} });
+["MealGrade","BudgetRecovery","DailyScore","GoalDate","Ramadan","TrendTDEE","DietBreak","ReverseDiet","DailyDashboard","SuppDrinks","RecoveryFatigue","Coach","Cardio","RunTracker","StrengthAnalytics","MonthlyRecap","LiftGoals","HealthMarkers","MuscleMap","StrengthScore","MuscleFeedback","CalorieCycling","TrendCompare","TravelWorkout","ShortSession","CalendarReminders","GroceryList","FoodStock","MealPrep","WarmupCooldown","BreakRamp","GoalSetup","PlanCheck","Milestones","ProgramChooser","SuggestWhy"].forEach(k=>{ try{ if(window[k]&&window[k].css){ const el=document.createElement("style"); el.textContent=window[k].css; document.head.appendChild(el); } }catch(e){} });
 try{
   const st=document.createElement("style"); st.textContent=PhotoFood.css; document.head.appendChild(st);
   if(window.Coach) Coach.bind(document, { getDocs:()=>S.docs, render, today:()=>TODAY, targets:()=>APPT, rules:()=>({floor:KCAL_FLOOR}), kcalTarget, plan:()=>S.docs.prefs.main?.goalSetup||null,

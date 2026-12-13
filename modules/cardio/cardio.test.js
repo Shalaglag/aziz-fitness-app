@@ -204,3 +204,17 @@ test("handle: save, edit and delete write cardio/{date} and the treadmill flag",
   assert.equal(docs.days[TODAY].treadmill, false);
   assert.equal(C.handle({ closest: () => null }, { docs, put }), false);
 });
+
+test("fromHealth / mergeHealth: Samsung Health workouts into Cardio, never twice", () => {
+  const s = new Date(2026, 11, 13, 18, 0).getTime();
+  const got = C.fromHealth([{ s, e: s + 30 * 60000, min: 30, type: "treadmill run", o: "com.sec.android.app.shealth" },
+    { s: s + 1, e: s + 3 * 60000, min: 3, type: "walking" }, { s: s + 2, e: s + 60 * 60000, min: 60, type: "weightlifting" }]);
+  assert.equal(got.length, 1);
+  assert.equal(got[0].kind, "treadmill"); assert.equal(got[0].source, "health"); assert.equal(got[0].date, "2026-12-13");
+  const a = C.mergeHealth(null, got, "2026-12-13");
+  assert.equal(a.added, 1);
+  assert.equal(C.mergeHealth(a.doc, C.fromHealth([{ s, e: s + 30 * 60000, min: 30, type: "treadmill run" }]), "2026-12-13").added, 0);
+  const manual = { date: "2026-12-13", sessions: [{ id: "m1", kind: "treadmill", min: 30, source: "manual" }] };
+  assert.equal(C.mergeHealth(manual, got, "2026-12-13").added, 0);
+  assert.equal(C.treadmillFlag({ treadmill: false }, a.doc, null).treadmill, true);
+});
