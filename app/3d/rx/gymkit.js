@@ -20,7 +20,7 @@
 
 import * as THREE from '../../vendor/three-r160/three.module.min.js';
 
-export const KIT_VERSION = '2.3.1';
+export const KIT_VERSION = '2.4.0';
 
 // ---------------------------------------------------------------- textures (procedural, generated once in the browser)
 const HAS_DOM = typeof document !== 'undefined';
@@ -2728,6 +2728,42 @@ def('calf-block', 'Calf raise block', 'Benches & stations', 2, '0.12 m step, 0.6
   // feet: balls of the feet on the rear edge, toes toward +Z
   for (const s of [-1, 1]) anchor(g, s > 0 ? 'footL' : 'footR', 'foot', V(s * 0.12, H + T, -D / 2 + 0.03), { note: 'ball of the foot on the rear edge, heel hangs off toward -Z' }, V(0, 0, 1), V(0, 1, 0));
   body(g, 'top', 'foot', V(0, H + T, 0), V(0, 1, 0));
+  return P;
+});
+
+// Dec 13 2026: lying plate-loaded press (Aziz's library "Flat Chest Press (Plate-loaded)", Strong "flat bench neutral grip")
+def('flat-chest-press-plate-loaded', 'Flat chest press (plate-loaded, lying)', 'Machines: upper body', 1, 'flat padded bench (top 0.43 m, head at -Z); two iso-lateral levers pivot on a frame behind the head and carry neutral and horizontal handles above the chest; plate horns behind the pivots; motion 0 = handles at the chest, 1 = arms extended', () => {
+  const P = piece(); const g = P.o, top = 0.43;
+  flatBenchInto(g, 1.25, top);
+  body(g, 'pad', 'back', V(0, top, 0)); body(g, 'seat', 'seat', V(0, top, 0.35)); body(g, 'head', 'back', V(0, top, -0.45));
+  // rear frame: two uprights behind the head joined by a cross tube and a floor rail to the bench
+  const PZ = -1.02, PY = 0.98;
+  for (const s of [-1, 1]) {
+    baseRail(g, [s * 0.5, 0, PZ - 0.32], [s * 0.5, 0, PZ + 0.3], 0.08);
+    tube(g, [s * 0.5, 0.07, PZ], [s * 0.5, PY + 0.08, PZ], 0.09);
+    tube(g, [s * 0.5, 0.45, PZ + 0.22], [s * 0.5, PY - 0.05, PZ + 0.02], 0.06);   // brace
+    tube(g, [s * 0.5, 0.07, PZ + 0.22], [s * 0.5, 0.45, PZ + 0.22], 0.06);
+    cyl(g, 0.03, 0.05, MAT.rubber, s * 0.5, PY - 0.14, PZ + 0.06, 'z', 24);   // lever stop
+    // plate storage peg on each upright
+    tube(g, [s * 0.5, 0.35, PZ - 0.04], [s * 0.68, 0.35, PZ - 0.04], 0.05); cyl(g, 0.026, 0.2, MAT.chrome, s * 0.75, 0.35, PZ - 0.04, 'x', 32);
+  }
+  tube(g, [-0.5, PY + 0.08, PZ], [0.5, PY + 0.08, PZ], 0.08); tube(g, [-0.5, 0.07, PZ], [0.5, 0.07, PZ], 0.08);
+  tube(g, [0, 0.07, PZ], [0, 0.07, -0.5], 0.08);
+  const arms = [];
+  for (const s of [-1, 1]) {
+    const Pv = V(s * 0.44, PY, PZ), H = V(s * 0.245, 0.7, -0.2), E = H.clone().sub(Pv);
+    const a = pivot(g, Pv, 'x'); arms.push(a); hub(a, V(0, 0, 0), 'x', 0.055, 0.1);
+    bent(a, [V(0, 0, 0), V(-s * 0.03, E.y * 0.15, E.z * 0.3), V(-s * 0.12, E.y * 0.6, E.z * 0.75), V(E.x, E.y + 0.06, E.z - 0.04)], 0.06);
+    handle(a, s > 0 ? 'neutralL' : 'neutralR', V(E.x, E.y + 0.06, E.z - 0.04), E.clone().add(V(0, 0, -0.07)), V(0, 0, 1), 0.14, { hand: s > 0 ? 'L' : 'R', orient: ['neutral'], palm: V(-s, 0, 0) });
+    handle(a, s > 0 ? 'gripL' : 'gripR', V(E.x, E.y + 0.06, E.z - 0.04), E.clone().add(V(-s * 0.02, 0.06, -0.1)), V(s, 0, 0), 0.14, { hand: s > 0 ? 'L' : 'R', orient: ['overhand'], palm: V(0, 1, 0) });
+    // plate horn on a stub behind the pivot: pressing lifts the plates
+    const hb = V(s * 0.08, 0.05, -0.3); tube(a, [0, 0, 0], hb, 0.06); horn(a, hb.clone().add(V(s * 0.02, 0, 0)), V(s, 0, 0), [20]);
+  }
+  feetOnFloor(g, 0.55, 0.3);
+  const L = H0len(), ang = 0.4 / L;
+  function H0len() { return V(0.245, 0.7, -0.2).sub(V(0.44, PY, PZ)).length(); }
+  const set = m => arms.forEach(a => turn(a, -ang * m));
+  dof(P, 'motion', 'Press (0 = handles at the chest)', 0, 1, 0, '', set); set(0);
   return P;
 });
 

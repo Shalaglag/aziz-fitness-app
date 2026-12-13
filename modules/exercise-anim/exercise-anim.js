@@ -1686,6 +1686,11 @@
       keys: like('treadmill-incline-walk', p => { p.hands = { L: [0.24, 0.97, 0.04] }; p.elbows = { L: [0, -0.3, -1] }; return p; }),
       props: sk => pairDB(sk, [0, 0, 1]).concat(CARDIO_PATH) },
 
+    // Dec 13: lying plate-loaded press (Strong "flat bench neutral grip"); the card plays its 3D demo, this is the flat fallback
+    'flat-chest-press-plate-loaded': { name: 'Flat Chest Press (Plate-loaded)', eq: 'Plate-loaded', hi: ['torso'], cam: { yaw: 0.95, pitch: 0.3 },
+      keys: like('bench-press-dumbbell'),
+      props: sk => E.bench(-0.9, 0.45) },
+
     // ----- hamstrings -----
     'seated-leg-curl-single-leg': { name: 'Seated Leg Curl (Single Leg)', eq: 'Machine', hi: ['thighs'], cam: { yaw: 1.25, pitch: 0.15 },
       keys: like('seated-leg-curl-machine', p => { p.feet.R = [-0.11, 0.6, 0.85]; p.footDir.R = [0, 1, 0.1]; p.knees.R = [0, 1, 0.3]; return p; }),

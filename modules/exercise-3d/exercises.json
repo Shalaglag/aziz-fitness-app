@@ -171,6 +171,7 @@
   "elliptical": 2.496,
   "face-pull-cable": 3.05,
   "farmer-s-walk": 2.208,
+  "flat-chest-press-plate-loaded": 3.0,
   "floor-press-barbell": 3.0,
   "flutter-kick": 2.7,
   "frog-pump": 3.05,
@@ -407,7 +408,7 @@
   "zottman-curl-dumbbell": 3.5
  },
  "recipesSource": {
-  "recipes_md5": "91e7d2f6",
+  "recipes_md5": "a2e52d8a",
   "held": [
    "chest-supported-row-machine"
   ], "mistakes_md5": "ef831a06"},
