@@ -195,13 +195,27 @@ KIT['seated-row-station'] = e => KIT['row-station'](e);
 KIT['lat-pulldown-station'] = e => KIT['pulldown-station'](e);
 
 // ---- hand-held soft gear drawn live from the grips (band tubes, jump rope, battle ropes) ----
-function liveTube(parent, color, r, qaId) {
+function liveTube(parent, color, r, qaId, radial = 8) {
   const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color, roughness: 0.7 })); m.castShadow = true; m.frustumCulled = false; void qaId; parent.add(m); // soft tube: no qaId, the checker reads non-primitive meshes as their bounding box
-  return pts => { m.geometry.dispose(); m.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), Math.max(8, pts.length * 2), r, 8, false); };
+  return pts => { m.geometry.dispose(); m.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), Math.max(8, pts.length * 2), r, radial, false); };
 }
 function handleMesh(parent, len, r, color, qaId) { // a handle along local X (aligned to the grip axis at update)
   const geo = new THREE.CylinderGeometry(r, r, len, 20); geo.rotateZ(Math.PI / 2);
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.6 })); m.castShadow = true; m.userData.qaId = qaId; parent.add(m); return m;
+}
+// polish Dec 13: a real handle drawn over the tagged grip cylinder (which stays as the checker's collision shape, unseen):
+// ridged foam grip of the same radius, flared end caps and a swivel collar at the rope / band end (+X end)
+function detailHandle(h, len, r, color) {
+  h.material = HIDE; h.castShadow = false;
+  const pts = [], n = Math.round(len / 0.0035), L0 = -len / 2, P = (x, rr) => pts.push(new THREE.Vector2(rr, x));
+  P(L0, 0.0001); P(L0, r * 0.7); P(L0 + 0.002, r * 1.18); P(L0 + 0.008, r * 1.2); P(L0 + 0.011, r * 1.02);
+  for (let i = 0; i <= n; i++) { const x = L0 + 0.014 + i / n * (len - 0.04); P(x, r + 0.0008 * Math.cos(i * Math.PI)); }
+  P(len / 2 - 0.024, r * 1.05); P(len / 2 - 0.02, r * 1.25); P(len / 2 - 0.012, r * 1.25); P(len / 2 - 0.01, r * 0.75); P(len / 2 - 0.004, r * 0.8); P(len / 2, r * 0.45); P(len / 2, 0.0001);
+  const geo = new THREE.LatheGeometry(pts, 64); geo.rotateZ(-Math.PI / 2);
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.75 })); m.castShadow = m.receiveShadow = true; h.add(m);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(r * 0.78, 0.0018, 12, 48), new THREE.MeshStandardMaterial({ color: 0xb8bcc0, metalness: 0.9, roughness: 0.3 }));
+  collar.rotation.y = Math.PI / 2; collar.position.x = len / 2 - 0.011; h.add(collar);
+  return h;
 }
 function placeHandle(h, gr) { const c = gr.center || gr.p; h.position.copy(c); h.quaternion.setFromUnitVectors(V3(1, 0, 0), gr.axis.clone().normalize()); h.visible = true; }
 const handEnd = (gr, len, toward) => { const c = gr.center || gr.p, a = gr.axis.clone().normalize(); if (toward && a.dot(toward.clone().sub(c)) < 0) a.negate(); return c.clone().addScaledVector(a, len / 2); };
@@ -226,7 +240,7 @@ KIT['band-tube'] = (e) => {
 // jump rope: a handle in each grip; the rope loop turns round the body once per loop period (e.turns per period, e.ropePhase in turns,
 // 0 = rope under the feet at t=0). The loop bulges from the hands to just under the soles.
 KIT['jump-rope'] = (e) => {
-  const g = new THREE.Group(), H = { L: handleMesh(g, 0.16, 0.014, 0x202020, 'jump-rope.L'), R: handleMesh(g, 0.16, 0.014, 0x202020, 'jump-rope.R') }, rope = liveTube(g, 0x303030, 0.0035, 'jump-rope.rope');
+  const g = new THREE.Group(), H = { L: detailHandle(handleMesh(g, 0.16, 0.014, 0x202020, 'jump-rope.L'), 0.16, 0.014, 0x202020), R: detailHandle(handleMesh(g, 0.16, 0.014, 0x202020, 'jump-rope.R'), 0.16, 0.014, 0x202020) }, rope = liveTube(g, 0x303030, 0.0035, 'jump-rope.rope', 12);
   return { group: g, update(out) {
     const G = held(out); if (!G.L || !G.R) return; placeHandle(H.L, G.L); placeHandle(H.R, G.R);
     const per = out.period || (globalThis.__demo && globalThis.__demo.period) || 1, t = out.t ?? 0;
@@ -236,7 +250,7 @@ KIT['jump-rope'] = (e) => {
     const mid = ea.clone().add(eb).multiplyScalar(0.5), r = Math.max(0.3, mid.y - floorY);
     const across = eb.clone().sub(ea); across.y = 0; const fwd = V3(0, 1, 0).cross(across.normalize()).normalize(); // body forward (+-)
     const dir = V3(0, -Math.cos(th), 0).addScaledVector(fwd, Math.sin(th));
-    const pts = []; for (let i = 0; i <= 16; i++) { const u = i / 16, w = Math.sin(Math.PI * u); pts.push(ea.clone().lerp(eb, u).addScaledVector(dir, r * Math.pow(w, 0.6))); }
+    const pts = []; for (let i = 0; i <= 32; i++) { const u = i / 32, w = Math.sin(Math.PI * u); pts.push(ea.clone().lerp(eb, u).addScaledVector(dir, r * Math.pow(w, 0.6))); }
     rope(pts);
   } };
 };
@@ -319,14 +333,22 @@ KIT['tbar-vhandle'] = (e) => {
   const P = GK.build('v-handle'), g = new THREE.Group(); g.add(P.object); P.object.traverse(o => { if (o.isMesh) o.visible = false; });
   const chrome = new THREE.MeshStandardMaterial({ color: 0xc8c8c8, metalness: 0.9, roughness: 0.25 }), rub = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.85 });
   const add = (geo, mat, f) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; f && f(m); g.add(m); return m; };
-  add(new THREE.TorusGeometry(0.032, 0.008, 16, 48, Math.PI), chrome, null);   // hook arc over the top of the bar
-  const rod = (a, b, r, mat) => { const A = V3(...a), B = V3(...b), d = B.clone().sub(A), L = d.length();
-    add(new THREE.CylinderGeometry(r, r, L, 20), mat, m => { m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(V3(0, 1, 0), d.normalize()); }); };
+  add(new THREE.TorusGeometry(0.032, 0.008, 24, 96, Math.PI), chrome, null);   // hook arc over the top of the bar
+  // polish Dec 13 (was 2k triangles): smoother chrome, weld beads at every joint, ridged rubber grips with flanged ends
+  const align = (m, A, B) => { const d = B.clone().sub(A); m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(V3(0, 1, 0), d.normalize()); };
+  const rod = (a, b, r, mat) => { const A = V3(...a), B = V3(...b); add(new THREE.CylinderGeometry(r, r, A.distanceTo(B), 48, 4), mat, m => align(m, A, B)); };
+  const bead = (p, r) => add(new THREE.SphereGeometry(r, 32, 16), chrome, m => m.position.set(...p));
+  const grip = (a, b, r) => { const A = V3(...a), B = V3(...b), len = A.distanceTo(B), pts = [], n = Math.round((len - 0.016) / 0.004);
+    pts.push(new THREE.Vector2(0.0001, -len / 2), new THREE.Vector2(r + 0.003, -len / 2), new THREE.Vector2(r + 0.003, -len / 2 + 0.008));
+    for (let i = 0; i <= n; i++) pts.push(new THREE.Vector2(r + 0.0008 * Math.cos(i * Math.PI), -len / 2 + 0.008 + i / n * (len - 0.016)));
+    pts.push(new THREE.Vector2(r + 0.003, len / 2 - 0.008), new THREE.Vector2(r + 0.003, len / 2), new THREE.Vector2(0.0001, len / 2));
+    add(new THREE.LatheGeometry(pts, 64), rub, m => align(m, A, B)); };
+  bead([0, 0.032, 0], 0.0085);
   const D = e.drop ?? 0.12;
   for (const s of [-1, 1]) {
-    rod([s * 0.032, 0, 0], [s * 0.075, -D + 0.018, 0], 0.011, chrome);
-    for (const z of [-0.07, 0.07]) rod([s * 0.075, -D + 0.018, 0], [s * 0.075, -D, z], 0.008, chrome);
-    rod([s * 0.075, -D, -0.07], [s * 0.075, -D, 0.07], 0.016, rub);
+    rod([s * 0.032, 0, 0], [s * 0.075, -D + 0.018, 0], 0.011, chrome); bead([s * 0.032, 0, 0], 0.0112); bead([s * 0.075, -D + 0.018, 0], 0.0115);
+    for (const z of [-0.07, 0.07]) { rod([s * 0.075, -D + 0.018, 0], [s * 0.075, -D, z], 0.008, chrome); bead([s * 0.075, -D, z], 0.0085); }
+    grip([s * 0.075, -D, -0.07], [s * 0.075, -D, 0.07], 0.016);
   }
   P.object.position.y = 0.275 - D;
   return { group: g, piece: P, update(out) { const L = out.grips && out.grips.L, R = out.grips && out.grips.R; if (!L || !R) return;
@@ -342,8 +364,18 @@ KIT['wall-target'] = (e) => {
   const g = new THREE.Group(), W = e.w ?? 2.4, H = e.h ?? 3.6, T = 0.2;
   const wall = new THREE.Mesh(new THREE.BoxGeometry(W, H, T, 24, 36, 2), new THREE.MeshStandardMaterial({ color: 0xd9d4cc, roughness: 0.95 }));
   wall.position.set(0, H / 2, T / 2); wall.receiveShadow = true; g.add(wall);
+  // polish Dec 13 (was 4k triangles): painted gym wall with a rubber skirting board, a capped dado rail and vertical panel joints;
+  // the face the hands and back touch stays at z = 0
+  const dark = new THREE.MeshStandardMaterial({ color: 0x5d636a, roughness: 0.85 }), trim = new THREE.MeshStandardMaterial({ color: 0xbfb8ad, roughness: 0.7 });
+  const piece = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+  const rail = (w, h, r) => { const s = new THREE.Shape(); s.moveTo(-w / 2, -h / 2); s.lineTo(w / 2, -h / 2); s.lineTo(w / 2, h / 2 - r); s.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); s.lineTo(-w / 2, h / 2);   // the shape closes itself (repeating the first point gave NaN normals)
+    const geo = new THREE.ExtrudeGeometry(s, { depth: W, bevelEnabled: false, curveSegments: 16, steps: 96 }); geo.rotateY(-Math.PI / 2); geo.translate(W / 2, 0, 0); return geo; };
+  piece(rail(0.016, 0.12, 0.004), dark, 0, 0.06, -0.008);              // skirting board
+  piece(rail(0.012, 0.05, 0.004), trim, 0, Math.min(1.75, H * 0.8), -0.006);  // dado rail, above head and hand height for wall sits / calf raises
+  for (let x = -W / 2 + 0.6; x < W / 2 - 0.1; x += 0.6) piece(new THREE.BoxGeometry(0.004, H - 0.13, 0.002, 1, 48, 1), trim, x, (H + 0.12) / 2, -0.001);
   const ring = (r0, r1, c, z) => { const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 96, 2), new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, side: THREE.DoubleSide })); m.position.set(0, e.target ?? 3.0, -0.002 - z); g.add(m); };
-  if (!e.noTarget) { ring(0.0, 0.28, 0x1d1d1d, 0); ring(0.28, 0.33, 0xd9392c, 0.001); }
+  if (!e.noTarget) { ring(0.0, 0.28, 0x1d1d1d, 0); ring(0.28, 0.33, 0xd9392c, 0.001);
+    for (const r of [0.28, 0.33]) { const st = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0025, 8, 160), dark); st.position.set(0, e.target ?? 3.0, -0.004); g.add(st); } }
   if (e.at) g.position.fromArray(e.at); if (e.rotY) g.rotation.y = e.rotY * Math.PI / 180; return { group: g, update() {} };
 };
 // audit (reviewer run3 MED: bands drawn only as a ring on the floor): a live latex loop on the body.

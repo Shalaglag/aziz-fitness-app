@@ -222,7 +222,27 @@ export const KIT = {
     g.add(t.group);
     return { group: g, update: t.update, calib: driver };
   },
-  'plyo-box'(o) { const g = new THREE.Group(); mesh(roundedBox(o.w ?? 0.5, o.h ?? 0.45, o.d ?? 0.6, 0.02), M.vinyl, 'box.top', g, 0, (o.h ?? 0.45) / 2, 0); g.position.fromArray(o.at || [0, 0, 0]); return { group: g }; },
+  'plyo-box'(o) { // soft plyo box (polish Dec 13: was a plain 1k-triangle block): vinyl body, stitched piping on every edge,
+    // a ribbed rubber top panel set flush into the lid, hand-hold recesses on the long sides (boxes 0.25 m+), rubber foot strip.
+    // The tagged body keeps the old size, so feet and seats land exactly where they did.
+    const g = new THREE.Group(), w = o.w ?? 0.5, h = o.h ?? 0.45, d = o.d ?? 0.6;
+    mesh(roundedBox(w, h, d, 0.02, 8), M.vinyl, 'box.top', g, 0, h / 2, 0);
+    const pipe = new THREE.MeshStandardMaterial({ color: '#59616b', roughness: 0.6 }), rub = new THREE.MeshStandardMaterial({ color: '#121417', roughness: 0.95 });
+    const deco = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+    const rrPath = (W, D, r, y) => { const pts = [], n = 18; for (const [cx, cz, a0] of [[W / 2 - r, D / 2 - r, 0], [-W / 2 + r, D / 2 - r, Math.PI / 2], [-W / 2 + r, -D / 2 + r, Math.PI], [W / 2 - r, -D / 2 + r, 1.5 * Math.PI]])
+      for (let i = 0; i <= n; i++) { const a = a0 + i / n * Math.PI / 2; pts.push(V3(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r)); } return new THREE.CatmullRomCurve3(pts, true); };
+    // roundedBox grows the shape by its 12 mm bevel: outer size w + 0.024 by d + 0.024, plan corner radius 0.032
+    const W = w + 0.024, D = d + 0.024, pr = Math.min(0.0042, h / 30), e = 0.0035;   // piping cord radius, inset of the cord on the rounded edge
+    for (const y of [h - e, e]) deco(new THREE.TubeGeometry(rrPath(W - 2 * e, D - 2 * e, 0.032 - e, y), 320, pr, 10, true), pipe);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const c = deco(new THREE.CylinderGeometry(pr, pr, Math.max(0.01, h - 2 * e), 10, 24), pipe); c.position.set(sx * (W / 2 - 0.0094), h / 2, sz * (D / 2 - 0.0094)); }
+    // ribbed top panel, flush with the lid (rib tops 0.5 mm proud at most)
+    const tw = w - 0.07, td = d - 0.07, ribs = Math.round(td / 0.012);
+    for (let i = 0; i < ribs; i++) { const r = deco(new THREE.CylinderGeometry(0.0022, 0.0022, tw, 12, 1), rub); r.rotation.z = Math.PI / 2; r.position.set(0, h - 0.0017, -td / 2 + (i + 0.5) * td / ribs); }
+    // hand-hold recesses: dark rounded slots on both long sides of a tall box
+    if (h >= 0.25) for (const sx of [-1, 1]) { const sl = deco(new THREE.CapsuleGeometry(0.022, 0.09, 12, 24), rub); sl.rotation.x = Math.PI / 2; sl.scale.set(0.2, 1, 1); sl.position.set(sx * (W / 2 + 0.001), h * 0.72, 0); }
+    // rubber foot strip round the base
+    deco(new THREE.TubeGeometry(rrPath(W - 0.004, D - 0.004, 0.03, 0.003), 240, 0.003, 8, true), rub);
+    g.position.fromArray(o.at || [0, 0, 0]); return { group: g }; },
 };
 export function buildGear(recipe, scene) {
   const pieces = [];
