@@ -36,6 +36,17 @@ test("wav header and the Android copy match the in-app sound", () => {
   }
 });
 
+test("set-done sounds have Android copies for Complete set in the notification", () => {
+  assert.equal(G.setRawName("check"), "set_check.mp3");
+  assert.equal(G.setRawName("doubleDing"), "set_doubleding.wav");
+  for (const { id } of G.SET_SOUNDS) {
+    const raw = path.join(__dirname, "../../android/app/src/main/res/raw", G.setRawName(id));
+    assert.match(G.setRawName(id), /^set_[a-z0-9_]+\.(wav|mp3)$/);
+    const want = G.CLIPS.includes(id) ? fs.readFileSync(path.join(__dirname, id + ".mp3")) : Buffer.from(G.wav(id, 22050));
+    assert.ok(want.equals(fs.readFileSync(raw)), id + ": run node modules/gym-sounds/make-wav.js");
+  }
+});
+
 test("rest sound choices: Aziz's double ding first, every id renders, Android-safe file names", () => {
   assert.equal(G.REST_SOUNDS[0].id, "doubleDing");
   assert.equal(G.rawName("restDone"), "rest_done.wav");

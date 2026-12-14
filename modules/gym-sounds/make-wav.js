@@ -9,3 +9,10 @@ for (const { id } of G.REST_SOUNDS) {
   fs.writeFileSync(out, G.wav(id, 22050));
   console.log("wrote", path.relative(process.cwd(), out));
 }
+// Set-done sounds, for "Complete set" in the notification while the app sleeps (RestTimerPlugin.kt).
+for (const { id } of G.SET_SOUNDS) {
+  const out = path.join(dir, G.setRawName(id));
+  if (G.CLIPS.includes(id)) fs.copyFileSync(path.join(__dirname, id + ".mp3"), out);
+  else fs.writeFileSync(out, G.wav(id, 22050));
+  console.log("wrote", path.relative(process.cwd(), out));
+}

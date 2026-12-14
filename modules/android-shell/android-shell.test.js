@@ -176,10 +176,13 @@ test("Complete set works with the app in the background: the plan rides on show(
   assert.deepEqual(fired.map(e => [e.type, e.detail]), [["lb:workout-complete", { at: 1000, end: 91000 }]]);
   // The workout view carries what Complete set leads to
   listeners["lb:workout"]({ detail: { name: "Push A", start: 1, exercise: "Bench Press", set: "Set 2 of 4", next: "Incline Press", done: 3, total: 16,
-    after: { ok: true, rest: 120, sound: "gong", exercise: "Bench Press", set: "Set 3 of 4", next: "Incline Press", done: 4, total: 16 } } });
+    after: { ok: true, rest: 120, sound: "gong", setSound: "ping", exercise: "Bench Press", set: "Set 3 of 4", next: "Incline Press", done: 4, total: 16 } } });
   await new Promise(r => setTimeout(r, 10));
-  assert.deepEqual(shown[0].complete, { rest: 120, sound: "gong", body: "Bench Press \u00b7 Set 3 of 4", sub: "Next: Incline Press" });
+  assert.deepEqual(shown[0].complete, { rest: 120, sound: "gong", setSound: "ping", body: "Bench Press \u00b7 Set 3 of 4", sub: "Next: Incline Press" });
   assert.equal(shown[0].name, "Push A");
+  // The phone plays the set-done sound itself on Complete set (the web view sleeps), from res/raw/set_<id>
+  const kt = require("fs").readFileSync(require("path").join(__dirname, "android/RestTimerPlugin.kt"), "utf8");
+  assert.match(kt, /RestRing\.playSet\(context, a\.setSound\)/);
   // No numbers to tick: no plan, the web app decides (and says so) when it wakes
   listeners["lb:workout"]({ detail: { name: "Push A", start: 1, exercise: "Bench Press", set: "Set 2 of 4", after: { ok: false } } });
   await new Promise(r => setTimeout(r, 10));

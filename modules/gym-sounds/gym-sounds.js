@@ -71,6 +71,9 @@
     { id: 'knock', label: 'Wood knock' }, { id: 'doubleDing', label: 'Double ding' }
   ];
   const rawName = id => (id === 'restDone' ? 'rest_done' : 'rest_' + String(id).toLowerCase()) + '.wav';
+  // Android res/raw copy of a set-done sound, played natively when "Complete set" is tapped in the notification
+  // while the app sleeps: set_check.mp3 (the recorded clip), set_tap.wav, …
+  const setRawName = id => 'set_' + String(id).toLowerCase() + (CLIPS[id] ? '.mp3' : '.wav');
 
   function render(name, sr) {
     const s = SOUNDS[name]; if (!s) throw new Error('unknown sound ' + name);
@@ -227,7 +230,7 @@
     } catch (e) { return false; }
   }
 
-  const GymSounds = { NAMES, REST_SOUNDS, SET_SOUNDS, CLIPS: Object.keys(CLIPS), rawName, prime, play, playWeb, setNative, customMs, render, wav, setCustom, loadCustom, clearCustom, customInfo };
+  const GymSounds = { NAMES, REST_SOUNDS, SET_SOUNDS, CLIPS: Object.keys(CLIPS), rawName, setRawName, prime, play, playWeb, setNative, customMs, render, wav, setCustom, loadCustom, clearCustom, customInfo };
   if (root.indexedDB && (root.AudioContext || root.webkitAudioContext)) loadCustom();
   root.GymSounds = GymSounds;
   if (typeof module !== 'undefined' && module.exports) module.exports = GymSounds;
