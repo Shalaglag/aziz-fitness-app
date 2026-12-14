@@ -798,9 +798,14 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
         await tick(rows[0].dataset.si);
         const mid = document.querySelectorAll(".lb-rest .ea-mini").length;
         for (const c of rows.slice(1)) await tick(c.dataset.si);
-        const card = document.querySelector(".lb-rest .ea-mini");
-        return { n: rows.length, mid, next: card && card.dataset.ea, rest: !!document.querySelector(".lb-rest:not([hidden])") };
+        const closed = document.querySelectorAll(".lb-rest .ea-mini").length, pill = document.querySelector('.lb-rest [data-a="restDemo"][data-v="1"]');
+        if (pill) pill.click(); await new Promise(r => setTimeout(r, 150));
+        const card = document.querySelector(".lb-rest .ea-mini"), remembered = WorkoutLogger.settings().restDemo;
+        const hide = document.querySelector('.lb-rest [data-a="restDemo"][data-v="0"]'); if (hide) hide.click(); await new Promise(r => setTimeout(r, 150));
+        return { n: rows.length, mid, closed, pill: !!pill, next: card && card.dataset.ea, remembered, hidden: document.querySelectorAll(".lb-rest .ea-mini").length, rest: !!document.querySelector(".lb-rest:not([hidden])") };
       });
+      assert.ok(r.pill && r.closed === 0, "the demo starts closed behind a pill: " + JSON.stringify(r));
+      assert.ok(r.remembered === true && r.hidden === 0, "opening is remembered and Hide demo closes it: " + JSON.stringify(r));
       assert.ok(r.n >= 2 && r.rest, "rest runs after the last set: " + JSON.stringify(r));
       assert.strictEqual(r.mid, 0, "no demo while more sets of the same exercise are left");
       assert.ok(r.next, "the next exercise's demo plays during the rest: " + JSON.stringify(r));

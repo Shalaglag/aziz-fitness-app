@@ -4186,7 +4186,9 @@ Power Clean (Barbell)|Other|Barbell|`;
     bar: 20, barLb: 45, platesKg: [25, 20, 15, 10, 5, 2.5, 1.25], platesLb: [45, 35, 25, 10, 5, 2.5],
     rotOverride: null, seeded: false,
     // Replace chooser: lifts the person never wants suggested (kept until they undo it) and lifts busy today.
-    subsHidden: [], subsBusy: null
+    subsHidden: [], subsBusy: null,
+    // Rest panel's next-exercise 3D demo: closed by default (a small pill opens it); the choice is remembered.
+    restDemo: false
   };
 
   // ---------- Utilities ----------
@@ -5817,8 +5819,11 @@ Power Clean (Barbell)|Other|Barbell|`;
     const exs = E.doc.exercises || [], from = rest.at || E.cur; if (!from || !exs[from[0]]) return '';
     const nx = nextPending(exs, from); if (!nx || nx[0] === from[0]) return '';
     const id = exs[nx[0]].exId; if (!an.has(id)) return '';
-    return '<div class="lb-rest-demo">' + an.cardHtml(id, 'ea-mini') + '</div>';
+    // Closed by default so the demo does not fill the bottom of Gym mode; tap to open, the choice is remembered.
+    if (!S.settings.restDemo) return '<div class="lb-rest-demo closed"><button type="button" class="lb-demo-toggle" data-a="restDemo" data-v="1" aria-expanded="false">&#9654; Next exercise demo</button></div>';
+    return '<div class="lb-rest-demo"><div class="lb-demo-bar"><button type="button" class="lb-demo-toggle" data-a="restDemo" data-v="0" aria-expanded="true">&#9660; Hide demo</button></div>' + an.cardHtml(id, 'ea-mini') + '</div>';
   }
+  on('restDemo', t => { S.settings.restDemo = t.dataset.v === '1'; saveSettings(); renderRest(); });
   const gymGo = (ei, si) => { E.cur = [ei, si]; E.flash = null; renderEditor(); renderRest(); liveEl.querySelector('.lb-live-body').scrollTop = 0; };
   on('gymToggle', () => {
     E.view = E.view === 'gym' ? 'list' : 'gym'; S.settings.gym = E.view === 'gym'; saveSettings();
@@ -6754,6 +6759,7 @@ td.lb-settag{display:table-cell;text-align:center;width:2.2rem;background:none}
 .lb-exfoot .lb-link{position:absolute;right:0}
 .lb-rest{position:absolute;left:0;right:0;bottom:0;background:var(--lb-surface);border-top:1px solid var(--lb-line);padding:8px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));box-shadow:0 -6px 20px rgba(0,0,0,.12)}
 .lb-rest-demo{max-width:480px;margin:6px auto 0}
+.lb-rest-demo.closed{display:flex;justify-content:center}.lb-rest-demo .lb-demo-toggle{margin:0 0 4px}
 .lb-rest.full .lb-rest-demo{width:min(92vw,480px)}
 .lb-rest.floating{position:fixed;z-index:15;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));bottom:calc(76px + env(safe-area-inset-bottom,0px));border-radius:14px;border:1px solid var(--lb-line);max-width:480px;margin:0 auto}
 .lb-rest-bar{height:5px;background:var(--lb-sunk);border-radius:3px;overflow:hidden} .lb-rest-bar i{display:block;height:100%;width:calc(var(--p,1) * 100%);background:var(--lb-accent);transition:width .5s linear}
