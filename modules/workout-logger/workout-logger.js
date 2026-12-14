@@ -2163,7 +2163,8 @@ Power Clean (Barbell)|Other|Barbell|`;
   });
   // Check off set j of exercise i: blanks take last time's numbers, records are flagged, the rest timer starts.
   // Returns false (and says why) when there's nothing to log.
-  function completeSet(i, j, quiet, restEnd) {
+  // `played`: the phone already made the set-done sound (Complete set in the notification), so don't play it again.
+  function completeSet(i, j, quiet, restEnd, played) {
     primeAudio();
     E.doc.focusEx = null; // a ticked set puts the shade's "current exercise" back on the resume point
     const e = E.doc.exercises[i], s = e.sets[j], ex = getEx(e.exId), f = fieldsFor(ex), prev = prevFor(e), p = prevMatch(prev, e, j);
@@ -2171,7 +2172,7 @@ Power Clean (Barbell)|Other|Barbell|`;
     if (f.every(k => s[k] === '' || s[k] == null)) { toast('Enter ' + (f[0] === 'w' ? 'weight and reps' : 'a value') + ' first'); return false; }
     freshStart(E.doc);
     s.done = true; s.pr = setPRs(e.exId, e.unit, s, E.doc.id);
-    setDoneSound();
+    if (!played) setDoneSound();
     const cel = celebration(e, s);
     if (s.pr.length && !quiet) { if (cel) PRC.fire(cel, { toast, vibrate: !!S.settings.vibrate }); else toast('New record: ' + ex.name + ' · ' + s.pr.join(', ')); }
     if (ex.cat !== 'Cardio' && restAfter(E.doc.exercises, i, j)) startRest(setRestOf(e, s), [i, j], restEnd);
@@ -2643,7 +2644,7 @@ Power Clean (Barbell)|Other|Barbell|`;
         for (let i = nc[0] + 1; i < exs.length; i++) if (exs[i].sets.some(x => !x.done)) { next = getEx(exs[i].exId).name; break; }
       }
       const total = exs.reduce((n, x) => n + x.sets.length, 0), done = exs.reduce((n, x) => n + x.sets.filter(y => y.done).length, 0);
-      return { ok: true, rest: rest >= 5 ? rest : 0, exercise, set, next, done, total, sound: S.settings.restSound || 'restDone' };
+      return { ok: true, rest: rest >= 5 ? rest : 0, exercise, set, next, done, total, sound: S.settings.restSound || 'restDone', setSound: S.settings.setSound || 'check' };
     } finally { s.done = was; w.focusEx = focus; }
   }
   let workoutCueT = null;
@@ -2672,7 +2673,7 @@ Power Clean (Barbell)|Other|Barbell|`;
     const w = S.active; if (!w) return;
     if (!E || E.mode !== 'live' || E.doc !== w) openEditor('live', w);
     const c = shadeCur(w); if (!c) return;
-    if (!completeSet(c[0], c[1], false, d && d.end > 0 ? d.end : (d && d.at ? d.at : undefined))) return; // no weight/reps yet: the toast says so and the notification stays
+    if (!completeSet(c[0], c[1], false, d && d.end > 0 ? d.end : (d && d.at ? d.at : undefined), !!(d && d.at))) return; // no weight/reps yet: the toast says so and the notification stays
     if (E.view === 'gym') { const nx = nextPending(w.exercises, c); if (nx) E.cur = nx; }
     touch(); renderEditor(); renderRest();
   }

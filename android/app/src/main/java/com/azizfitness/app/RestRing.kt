@@ -146,6 +146,25 @@ object RestRing {
         }
     }
 
+    /**
+     * The set-done sound (`res/raw/set_<id>`, GymSounds.setRawName) for "Complete set" in the notification while the
+     * web view sleeps. Plays on the media stream over any music, like the in-app tick sound; "off" or a call stays quiet.
+     */
+    fun playSet(ctx: Context, sound: String?): Boolean {
+        val s = (sound ?: "check").filter { it.isLetterOrDigit() }.lowercase()
+        if (s.isEmpty() || s == "off") return false
+        val app = ctx.applicationContext
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION) return false
+        var id = app.resources.getIdentifier("set_$s", "raw", app.packageName)
+        if (id == 0) id = app.resources.getIdentifier("set_check", "raw", app.packageName)
+        if (id == 0) return false
+        val mp = try { MediaPlayer.create(app, id, attrs(AudioAttributes.USAGE_MEDIA), am.generateAudioSessionId()) } catch (e: Exception) { null } ?: return false
+        mp.setOnCompletionListener { try { it.release() } catch (e: Exception) { } }
+        mp.setOnErrorListener { p, _, _ -> try { p.release() } catch (e: Exception) { }; true }
+        return try { mp.start(); true } catch (e: Exception) { try { mp.release() } catch (x: Exception) { }; false }
+    }
+
     /** The user's own sound plays in the web view on the media stream, so it is not dimmed; nothing to do. */
     @Suppress("UNUSED_PARAMETER")
     fun duck(ctx: Context, ms: Long) { }

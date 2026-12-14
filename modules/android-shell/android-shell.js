@@ -170,7 +170,7 @@ const AndroidShell = (function () {
   function completePlan(w) {
     const a = w && w.after; if (!a || !a.ok) return null;
     return {
-      rest: a.rest || 0, sound: a.sound || "restDone",
+      rest: a.rest || 0, sound: a.sound || "restDone", setSound: a.setSound || "check",
       body: a.exercise ? a.exercise + (a.set ? " \u00b7 " + a.set : "") : "Workout running",
       sub: a.next ? "Next: " + a.next : (a.total ? a.done + " of " + a.total + " sets done" : "")
     };

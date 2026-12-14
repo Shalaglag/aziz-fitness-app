@@ -71,7 +71,7 @@ class RestTimerPlugin : Plugin() {
     }
 
     /** What "Complete set" leads to: the rest after it (s, 0 = none) and the workout view's lines for the next set. */
-    private data class After(val rest: Int, val sound: String, val body: String, val sub: String)
+    private data class After(val rest: Int, val sound: String, val body: String, val sub: String, val setSound: String = "check")
 
     private data class Shown(val title: String, val body: String, val sub: String, val look: String,
                              val workout: Boolean, val start: Long, val end: Long, val total: Int,
@@ -161,6 +161,9 @@ class RestTimerPlugin : Plugin() {
         if (!cur.workout || cur.end > now) return false
         val end = if (a.rest >= 5) now + a.rest * 1000L else 0L
         queue(now, end)
+        // The set-done sound plays here, now (Aziz, Dec 14 2026: no sound from the notification until he opened
+        // the app); the web app skips it when it replays the queued set.
+        try { RestRing.playSet(context, a.setSound) } catch (e: Exception) { }
         if (end > 0) {
             try { RestRing.arm(context, end, a.sound, cur.silent) } catch (e: Exception) { }
             display(cur.copy(title = "Rest timer", body = a.body, sub = a.sub, end = end, total = a.rest, sound = a.sound, after = null))
@@ -209,7 +212,8 @@ class RestTimerPlugin : Plugin() {
             silent = call.getBoolean("silent") ?: false,
             after = if (c == null) null else After(
                 rest = c.optInt("rest", 0), sound = c.optString("sound", "restDone"),
-                body = c.optString("body", ""), sub = c.optString("sub", "")
+                body = c.optString("body", ""), sub = c.optString("sub", ""),
+                setSound = c.optString("setSound", "check")
             )
         )
         val now = System.currentTimeMillis()

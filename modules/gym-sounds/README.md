@@ -18,6 +18,7 @@ GymSounds.play('restDone');   // true if it played; false without Web Audio
 GymSounds.render(name, sr);   // Float32Array, the exact samples play() uses
 GymSounds.wav(name, sr);      // 16-bit mono WAV bytes
 GymSounds.rawName(id);        // Android res/raw file for a rest sound: rest_done.wav, rest_boxing.wav, …
+GymSounds.setRawName(id);     // Android res/raw file for a set-done sound (notification Complete set): set_check.mp3, set_tap.wav, …
 ```
 
 ## Where it plays

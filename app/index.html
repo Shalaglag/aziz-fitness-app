@@ -3560,6 +3560,9 @@ if (typeof globalThis !== 'undefined') globalThis.PRCelebrate = PRCelebrate;
     { id: 'knock', label: 'Wood knock' }, { id: 'doubleDing', label: 'Double ding' }
   ];
   const rawName = id => (id === 'restDone' ? 'rest_done' : 'rest_' + String(id).toLowerCase()) + '.wav';
+  // Android res/raw copy of a set-done sound, played natively when "Complete set" is tapped in the notification
+  // while the app sleeps: set_check.mp3 (the recorded clip), set_tap.wav, …
+  const setRawName = id => 'set_' + String(id).toLowerCase() + (CLIPS[id] ? '.mp3' : '.wav');
 
   function render(name, sr) {
     const s = SOUNDS[name]; if (!s) throw new Error('unknown sound ' + name);
@@ -3716,7 +3719,7 @@ if (typeof globalThis !== 'undefined') globalThis.PRCelebrate = PRCelebrate;
     } catch (e) { return false; }
   }
 
-  const GymSounds = { NAMES, REST_SOUNDS, SET_SOUNDS, CLIPS: Object.keys(CLIPS), rawName, prime, play, playWeb, setNative, customMs, render, wav, setCustom, loadCustom, clearCustom, customInfo };
+  const GymSounds = { NAMES, REST_SOUNDS, SET_SOUNDS, CLIPS: Object.keys(CLIPS), rawName, setRawName, prime, play, playWeb, setNative, customMs, render, wav, setCustom, loadCustom, clearCustom, customInfo };
   if (root.indexedDB && (root.AudioContext || root.webkitAudioContext)) loadCustom();
   root.GymSounds = GymSounds;
   if (typeof module !== 'undefined' && module.exports) module.exports = GymSounds;
@@ -5888,7 +5891,8 @@ Power Clean (Barbell)|Other|Barbell|`;
   });
   // Check off set j of exercise i: blanks take last time's numbers, records are flagged, the rest timer starts.
   // Returns false (and says why) when there's nothing to log.
-  function completeSet(i, j, quiet, restEnd) {
+  // `played`: the phone already made the set-done sound (Complete set in the notification), so don't play it again.
+  function completeSet(i, j, quiet, restEnd, played) {
     primeAudio();
     E.doc.focusEx = null; // a ticked set puts the shade's "current exercise" back on the resume point
     const e = E.doc.exercises[i], s = e.sets[j], ex = getEx(e.exId), f = fieldsFor(ex), prev = prevFor(e), p = prevMatch(prev, e, j);
@@ -5896,7 +5900,7 @@ Power Clean (Barbell)|Other|Barbell|`;
     if (f.every(k => s[k] === '' || s[k] == null)) { toast('Enter ' + (f[0] === 'w' ? 'weight and reps' : 'a value') + ' first'); return false; }
     freshStart(E.doc);
     s.done = true; s.pr = setPRs(e.exId, e.unit, s, E.doc.id);
-    setDoneSound();
+    if (!played) setDoneSound();
     const cel = celebration(e, s);
     if (s.pr.length && !quiet) { if (cel) PRC.fire(cel, { toast, vibrate: !!S.settings.vibrate }); else toast('New record: ' + ex.name + ' · ' + s.pr.join(', ')); }
     if (ex.cat !== 'Cardio' && restAfter(E.doc.exercises, i, j)) startRest(setRestOf(e, s), [i, j], restEnd);
@@ -6368,7 +6372,7 @@ Power Clean (Barbell)|Other|Barbell|`;
         for (let i = nc[0] + 1; i < exs.length; i++) if (exs[i].sets.some(x => !x.done)) { next = getEx(exs[i].exId).name; break; }
       }
       const total = exs.reduce((n, x) => n + x.sets.length, 0), done = exs.reduce((n, x) => n + x.sets.filter(y => y.done).length, 0);
-      return { ok: true, rest: rest >= 5 ? rest : 0, exercise, set, next, done, total, sound: S.settings.restSound || 'restDone' };
+      return { ok: true, rest: rest >= 5 ? rest : 0, exercise, set, next, done, total, sound: S.settings.restSound || 'restDone', setSound: S.settings.setSound || 'check' };
     } finally { s.done = was; w.focusEx = focus; }
   }
   let workoutCueT = null;
@@ -6397,7 +6401,7 @@ Power Clean (Barbell)|Other|Barbell|`;
     const w = S.active; if (!w) return;
     if (!E || E.mode !== 'live' || E.doc !== w) openEditor('live', w);
     const c = shadeCur(w); if (!c) return;
-    if (!completeSet(c[0], c[1], false, d && d.end > 0 ? d.end : (d && d.at ? d.at : undefined))) return; // no weight/reps yet: the toast says so and the notification stays
+    if (!completeSet(c[0], c[1], false, d && d.end > 0 ? d.end : (d && d.at ? d.at : undefined), !!(d && d.at))) return; // no weight/reps yet: the toast says so and the notification stays
     if (E.view === 'gym') { const nx = nextPending(w.exercises, c); if (nx) E.cur = nx; }
     touch(); renderEditor(); renderRest();
   }
@@ -78134,7 +78138,7 @@ window.AndroidShell = (function () {
   function completePlan(w) {
     const a = w && w.after; if (!a || !a.ok) return null;
     return {
-      rest: a.rest || 0, sound: a.sound || "restDone",
+      rest: a.rest || 0, sound: a.sound || "restDone", setSound: a.setSound || "check",
       body: a.exercise ? a.exercise + (a.set ? " \u00b7 " + a.set : "") : "Workout running",
       sub: a.next ? "Next: " + a.next : (a.total ? a.done + " of " + a.total + " sets done" : "")
     };
