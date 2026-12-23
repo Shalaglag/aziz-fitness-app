@@ -304,7 +304,9 @@ export function coachTools(h) {
   // ---- 10. meal suggestions ----------------------------------------------------------------------------------------
   async function suggestMeals(store, a, ctx) {
     const date = h.pickDate(a.date, ctx);
-    const [day, meals, recipes, lib, recent] = await Promise.all([h.run("get_day")(store, { date }, ctx), store.list("meals"), store.list("recipes"), store.list("barcodes"), idRange(store, "days", addDays(ctx.today, -30), ctx.today, 40)]);
+    const [day, meals, recipes, lib, recent, prefs] = await Promise.all([h.run("get_day")(store, { date }, ctx), store.list("meals"), store.list("recipes"), store.list("barcodes"), idRange(store, "days", addDays(ctx.today, -30), ctx.today, 40), h.loadPrefs(store)]);
+    // Fixed foods this account took off its list in Mizan (prefs/main.autoFoodsRetired, e.g. "adonis") are not suggested again.
+    const gone = Object.keys((prefs && prefs.autoFoodsRetired) || {}).filter(id => !((prefs.autoFoods || {})[id]) && /^[a-z0-9-]{3,30}$/.test(id));
     const left = h.numIn(a.meals_left, 1, 5, "meals_left", { optional: true }) || 1;
     const timing = ["before_workout", "after_workout", "none"].includes(a.workout_timing) ? a.workout_timing : "none";
     const avoid = (Array.isArray(a.avoid) ? a.avoid : []).slice(0, 15).map(x => h.clean(x, 30).toLowerCase()).filter(Boolean);
@@ -313,7 +315,7 @@ export function coachTools(h) {
     const B = { kcal: rem.kcal / left, p: rem.p / left, c: Math.max(0, rem.c) / left, f: Math.max(0, rem.f) / left };
     const freq = {}; recent.forEach(d => ((d.data || {}).food || []).forEach(i => { if (i && i.eaten && i.name) { const k = i.name.toLowerCase(); freq[k] = freq[k] || { n: 0, row: i }; freq[k].n++; freq[k].row = i; } }));
     const cand = [], seen = new Set();
-    const add = (name, kind, nu, o) => { const k = name.toLowerCase(); if (seen.has(k) || !(nu.kcal > 20) || avoid.some(w => k.includes(w))) return; seen.add(k); cand.push(Object.assign({ name, kind, kcal: +nu.kcal, p: +nu.p || 0, c: +nu.c || 0, f: +nu.f || 0, times: (freq[k] || { n: 0 }).n }, o)); };
+    const add = (name, kind, nu, o) => { const k = name.toLowerCase(); if (seen.has(k) || gone.some(id => k.includes(id)) || !(nu.kcal > 20) || avoid.some(w => k.includes(w))) return; seen.add(k); cand.push(Object.assign({ name, kind, kcal: +nu.kcal, p: +nu.p || 0, c: +nu.c || 0, f: +nu.f || 0, times: (freq[k] || { n: 0 }).n }, o)); };
     meals.map(d => d.data).filter(m => m && m.name && Array.isArray(m.items)).forEach(m => add(m.name, "saved meal", m.items.reduce((s, i) => ({ kcal: s.kcal + (+i.kcal || 0), p: s.p + (+i.p || 0), c: s.c + (+i.c || 0), f: s.f + (+i.f || 0) }), { kcal: 0, p: 0, c: 0, f: 0 }), { unit: "meal", times: +m.uses || 0, est: m.items.some(i => i.est) }));
     recipes.map(d => d.data).filter(r => r && r.name && Array.isArray(r.ingredients) && r.ingredients.length).forEach(r => { const n = recipeNumbers(r).per_serving; add(r.name, "your recipe", { kcal: n.calories, p: n.protein, c: n.carbs, f: n.fat }, { unit: "serving", grams: r.batchG ? Math.round(r.batchG / (r.servings || 1)) : null, est: r.ingredients.some(i => i.est) }); });
     lib.map(d => d.data).filter(d => d && d.name && d.per100 && d.serving && d.serving.g).forEach(d => { const g = d.serving.g, p = d.per100; add(d.name, d.restaurant ? "restaurant meal" : "your food", { kcal: (p.kcal || 0) * g / 100, p: (p.p || 0) * g / 100, c: (p.c || 0) * g / 100, f: (p.f || 0) * g / 100 }, { unit: d.restaurant ? "order" : "serving", grams: d.restaurant ? null : g, est: !!d.est, fixed: !!d.restaurant }); });

@@ -123,3 +123,9 @@ test("training and review reminders name the calorie target from ctx", () => {
   assert.match(t2, /inside the 2,150\)/);
   assert.match(t2, /whether 2,150 kcal stays/);
 });
+
+test("adonis:false leaves Adonis out of the workout reminders", () => {
+  const ev = (ctx) => JSON.stringify(CR.events(CR.settings({ train: true, satOn: true }), ctx));
+  assert.match(ev({ from: "2026-12-23" }), /Adonis/);
+  assert.doesNotMatch(ev({ from: "2026-12-23", adonis: false }), /Adonis/);
+});

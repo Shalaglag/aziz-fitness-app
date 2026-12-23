@@ -78,3 +78,11 @@ test("targets option changes the target wording only", () => {
   assert.ok(t.notes[0].includes("2,200") && t.notes[0].includes("175–185 g"));
   assert.deepStrictEqual(t.slots, base.slots);
 });
+
+test("adonis:false leaves Adonis out of the Ramadan plan", () => {
+  const all = R.plan("2027-02-20", { dayType: "training", cfg: { start: "2027-02-08" } });
+  const off = R.plan("2027-02-20", { dayType: "training", cfg: { start: "2027-02-08" }, adonis: false });
+  assert.ok(JSON.stringify(all).includes("Adonis"));
+  assert.ok(!JSON.stringify(off).includes("Adonis"));
+  assert.equal(off.slots.length, all.slots.length);
+});
