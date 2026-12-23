@@ -141,6 +141,11 @@ const Ramadan = (() => {
 
     const target = training ? c.water.training : c.water.rest;
     const water = waterPlanFor(m, night, target, training, train, c);
+    // opts.adonis === false: Adonis is not one of this person's fixed foods any more (Aziz, Dec 2026), so leave it out.
+    if (o.adonis === false) {
+      slots.forEach(s => { s.items = s.items.filter(i => !/^Adonis/.test(i)); });
+      (water.checkpoints || []).forEach(w => { if (w && typeof w.note === "string") w.note = w.note.replace(", with Adonis", ""); });
+    }
 
     const supps = [
       { time: hhmm(m.maghrib), name: "Creatine 5 g", note: "With iftar." },

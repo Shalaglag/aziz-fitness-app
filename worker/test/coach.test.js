@@ -186,3 +186,12 @@ test("get_energy_balance: the calories for a pace the user asks about never go u
   assert.equal(fast.for_the_rate_you_asked.calories, 1800); assert.match(fast.for_the_rate_you_asked.note, /minimum of 1800/); assert.match(fast.for_the_rate_you_asked.note, /1% of body weight/);
   await assert.rejects(run(fakeStore(account()), "get_energy_balance", { target_loss_kg_per_week: 5 }), e => e.code === "invalid");
 });
+
+test("get_meal_suggestions leaves out a fixed food the account took off its list (Adonis)", async () => {
+  const day = d => ({ date: d, food: [{ id: "a" + d, name: "Adonis Protein Cookie Dough (50 g)", slot: "Fixed", kcal: 192, p: 22, c: 11.4, f: 6.2, eaten: true }, { id: "b" + d, name: "Greek yogurt 200 g", slot: "Snack", kcal: 190, p: 20, c: 8, f: 8, eaten: true }] });
+  const days = { "2026-12-05": day("2026-12-05"), "2026-12-06": day("2026-12-06"), "2026-12-07": { date: "2026-12-07", food: [] } };
+  const has = async prefs => JSON.stringify(await run(fakeStore({ days, prefs: { main: prefs } }), "get_meal_suggestions", { meals_left: 2 })).includes("Adonis");
+  assert.equal(await has({}), true);
+  assert.equal(await has({ autoFoodsRetired: { adonis: "2026-12-09" }, autoFoods: {} }), false);
+  assert.equal(await has({ autoFoodsRetired: { adonis: "2026-12-09" }, autoFoods: { adonis: { id: "adonis", name: "Adonis" } } }), true, "added back by hand");
+});

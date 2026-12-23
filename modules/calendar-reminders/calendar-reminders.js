@@ -62,12 +62,12 @@ const CalendarReminders = (() => {
     if (s.train && s.trainDays.length) out.push({
       uid: "cr-train", summary: "Train + 30 min treadmill", start: firstOn(from, s.trainDays), time: s.trainTime, minutes: 90,
       rrule: "FREQ=WEEKLY;BYDAY=" + s.trainDays.join(","), alarms: [30, 0],
-      description: "Meal 1 + both snacks about 90 min before. 1 L Gatorade during (it counts inside the " + kc + "). Adonis after. Open Train in the app to log sets.",
+      description: "Meal 1 + both snacks about 90 min before. 1 L Gatorade during (it counts inside the " + kc + ")." + (ctx.adonis === false ? "" : " Adonis after.") + " Open Train in the app to log sets.",
     });
     if (s.train && s.satOn) out.push({
       uid: "cr-train-sat", summary: "Saturday session", start: firstOn(from, ["SA"]), time: s.satTime, minutes: 90,
       rrule: "FREQ=WEEKLY;BYDAY=SA", alarms: [90, 0],
-      description: "Eggs + khubz by 8:30 so they settle. Then the usual 2 meals + 2 snacks + Adonis.",
+      description: "Eggs + khubz by 8:30 so they settle. Then the usual 2 meals + 2 snacks" + (ctx.adonis === false ? "." : " + Adonis."),
     });
     if (s.water) s.waterTimes.forEach((t, i) => out.push({
       uid: "cr-water-" + t.replace(":", ""), summary: "Water check", start: from, time: t, minutes: 5, rrule: "FREQ=DAILY", alarms: [0],

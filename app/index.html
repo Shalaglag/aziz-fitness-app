@@ -10432,6 +10432,11 @@ window.Ramadan = (() => {
 
     const target = training ? c.water.training : c.water.rest;
     const water = waterPlanFor(m, night, target, training, train, c);
+    // opts.adonis === false: Adonis is not one of this person's fixed foods any more (Aziz, Dec 2026), so leave it out.
+    if (o.adonis === false) {
+      slots.forEach(s => { s.items = s.items.filter(i => !/^Adonis/.test(i)); });
+      (water.checkpoints || []).forEach(w => { if (w && typeof w.note === "string") w.note = w.note.replace(", with Adonis", ""); });
+    }
 
     const supps = [
       { time: hhmm(m.maghrib), name: "Creatine 5 g", note: "With iftar." },
@@ -75593,12 +75598,12 @@ window.CalendarReminders = (() => {
     if (s.train && s.trainDays.length) out.push({
       uid: "cr-train", summary: "Train + 30 min treadmill", start: firstOn(from, s.trainDays), time: s.trainTime, minutes: 90,
       rrule: "FREQ=WEEKLY;BYDAY=" + s.trainDays.join(","), alarms: [30, 0],
-      description: "Meal 1 + both snacks about 90 min before. 1 L Gatorade during (it counts inside the " + kc + "). Adonis after. Open Train in the app to log sets.",
+      description: "Meal 1 + both snacks about 90 min before. 1 L Gatorade during (it counts inside the " + kc + ")." + (ctx.adonis === false ? "" : " Adonis after.") + " Open Train in the app to log sets.",
     });
     if (s.train && s.satOn) out.push({
       uid: "cr-train-sat", summary: "Saturday session", start: firstOn(from, ["SA"]), time: s.satTime, minutes: 90,
       rrule: "FREQ=WEEKLY;BYDAY=SA", alarms: [90, 0],
-      description: "Eggs + khubz by 8:30 so they settle. Then the usual 2 meals + 2 snacks + Adonis.",
+      description: "Eggs + khubz by 8:30 so they settle. Then the usual 2 meals + 2 snacks" + (ctx.adonis === false ? "." : " + Adonis."),
     });
     if (s.water) s.waterTimes.forEach((t, i) => out.push({
       uid: "cr-water-" + t.replace(":", ""), summary: "Water check", start: from, time: t, minutes: 5, rrule: "FREQ=DAILY", alarms: [0],
@@ -80508,7 +80513,7 @@ function foodSuggestHtml(d, day){
     const remK=Math.round(G.kcal-k), remP=Math.round(G.pMin-pr);
     if(remK<80) return "";
     const prefs=S.docs.prefs.main||{}, favs=prefs.foodFavs||{}, rec=prefs.foodRecents||{};
-    const mine=foodLibRecords().filter(r=>r.grade==="user"||r.source.kind==="recipe"||favs[r.id]||rec[r.id]);
+    const mine=foodLibRecords().filter(r=>(r.grade==="user"||r.source.kind==="recipe"||favs[r.id]||rec[r.id]) && !afGone(r.name));
     const rows=mine.map(r=>{ const sc=FoodLib.scale(r,FoodLib.defaultAmount(r)); if(!sc||sc.nutrients.kcal==null||sc.nutrients.kcal<=0||sc.nutrients.kcal>remK) return null;
       const p=sc.nutrients.p||0, score=(remP>0?Math.min(p,remP)/remP:0)*2 + (favs[r.id]?0.5:0) + (rec[r.id]?Math.min(0.5,(+rec[r.id].n||1)/10):0) + sc.nutrients.kcal/Math.max(remK,1)*0.3;
       return {r,sc,score}; }).filter(Boolean).sort((a,b)=>b.score-a.score).slice(0,4);
@@ -80708,7 +80713,7 @@ function vProgress(){
   return tabHead("Progress") + nav + body;
 }
 /* ---------- GUIDE ---------- */
-function crCtx(){ const p=S.docs.prefs.main||{}; return {from:TODAY, review:STRICT.to, kcal:TARGET.kcal, supps: window.SuppDrinks?SuppDrinks.plan(p):[], now:new Date()}; }
+function crCtx(){ const p=S.docs.prefs.main||{}; return {adonis:afOn("adonis"), from:TODAY, review:STRICT.to, kcal:TARGET.kcal, supps: window.SuppDrinks?SuppDrinks.plan(p):[], now:new Date()}; }
 function goalSetupRow(){
   if(!window.GoalSetup) return "";
   const gs=S.docs.prefs.main?.goalSetup, r=gs&&gs.result, g=r&&GoalSetup.GOALS.find(x=>x.id===r.goal);
@@ -81001,6 +81006,9 @@ function afPlanDrink(day,key){ return window.SuppDrinks ? SuppDrinks.planDrink(d
 /* Is this fixed food on this account's list and switched on? Everything that mentions Adonis or Gatorade asks here,
  * so the picker, the Quick button and the notes follow the list in Settings > Fixed daily foods. */
 function afOn(id){ const p=S.docs.prefs.main||{}; return !window.AutoFoods || !AutoFoods.active || !p.autoFoods || AutoFoods.active(p,id); }
+/* A food whose fixed-food rule this account took off (prefs/main.autoFoodsRetired, e.g. Adonis) is no longer
+ * suggested from favourites, recents or history either. Search still finds it, and logged days keep it. */
+function afGone(name){ const p=S.docs.prefs.main||{}, n=String(name||"").toLowerCase(); return Object.keys(p.autoFoodsRetired||{}).some(id=>!afOn(id) && n.includes(id)); }
 function afNames(){ try{ return AutoFoods.list((S.docs.prefs.main||{}).autoFoods).filter(r=>!r.off).map(r=>String(r.name).split(" (")[0].split(" ").slice(0,2).join(" ")).slice(0,3).join(", "); }catch(e){ return ""; } }
 function afCardHtml(day,training,type){ return AutoFoods.html((S.docs.prefs.main||{}).autoFoods,{day,training,type,hasDrinks:!!window.SuppDrinks,edit:view.afEdit}); }
 /* One account's fixed food taken off its list by the Mizan service (features.retireFixed on /v1/link/status, owner only;
@@ -81350,7 +81358,7 @@ function ramadanCard(d){
   if(!window.Ramadan) return "";
   try{ const pr=S.docs.prefs.main||{}; const cfg=pr.ramadanStart?{start:pr.ramadanStart}:{};
     if(Ramadan.dayOf(d, cfg)<=0) return "";
-    return Ramadan.html(d,{dayType:pickerDayType(d), train:pr.ramadanTrain||"after-iftar", cfg, targets:dayTargets(d)}); }catch(e){ return ""; }
+    return Ramadan.html(d,{adonis:afOn("adonis"), dayType:pickerDayType(d), train:pr.ramadanTrain||"after-iftar", cfg, targets:dayTargets(d)}); }catch(e){ return ""; }
 }
 /* SuggestWhy: "Why this?" under the suggestions the modules already make (no new rules, no AI). Ignore state: prefs/main.suggestIgnore */
 function swState(){ return S.docs.prefs.main?.suggestIgnore || {}; }

@@ -1655,6 +1655,8 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       txt = await page.evaluate(() => document.querySelector("#main").textContent);
       assert.doesNotMatch(txt, /\+ Adonis/); assert.doesNotMatch(txt, /No Adonis yet/);
       assert.equal(await page.evaluate(() => proteinGapRes(getDay(TODAY)) ? JSON.stringify(proteinGapRes(getDay(TODAY))).includes("Adonis") : false), false);
+      // nor from favourites/recents, the calendar reminders or the Ramadan plan
+      assert.equal(await page.evaluate(() => [afGone("Adonis Protein Cookie Dough (50 g)"), afGone("Greek yogurt"), crCtx().adonis]).then(JSON.stringify), JSON.stringify([true, false, false]));
       // adding it back by hand sticks: the service's note is acted on once
       await page.evaluate(() => { const r = AutoFoods.apply("save", { name: "Adonis Protein Cookie Dough (50 g)", slot: "Fixed", kcal: 192, p: 22, c: 11.4, f: 6.2, when: "daily" }, S.docs.prefs.main, getDay(TODAY)); put("prefs", "main", r.prefs); setFeatureFlags({ retireFixed: "adonis" }); render(); });
       await page.waitForTimeout(200);
@@ -1712,7 +1714,8 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       await go(page, "progress");
       await page.evaluate(() => { document.querySelector('[data-act="ptab"][data-k="reviews"]').click(); });
       await page.waitForTimeout(100);
-      await page.evaluate(() => { const b = [...document.querySelectorAll("[data-mr-month]")].find(x => /in Mizan/.test(x.textContent)); b.click(); });
+      // From Dec 20 to Jan 7 the recap already opens on the year (mrDefault), so there is no "Your YYYY in Mizan" button to tap.
+      await page.evaluate(() => { const b = [...document.querySelectorAll("[data-mr-month]")].find(x => /in Mizan/.test(x.textContent)); if (b) b.click(); else if (!mrDefault()) throw new Error("no year button"); });
       assert.match(await page.evaluate(() => document.querySelector(".mr").textContent), /Year recap/);
       assert.deepEqual(errors, []);
       await page.close();
