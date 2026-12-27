@@ -8,10 +8,10 @@ const fs = require('fs'), path = require('path'), http = require('http');
 const { chromium } = require('playwright');
 const ROOT = path.join(__dirname, '../..'), OUT = path.join(ROOT, 'app/clips/thumbs3d');
 const args = process.argv.slice(2), T = args[0] && !isNaN(+args[0]) ? +args.shift() : 0.5, only = args;
-const TYPES = { '.js': 'text/javascript', '.json': 'application/json', '.glb': 'model/gltf-binary', '.png': 'image/png', '.html': 'text/html' };
+const TYPES = { '.js': 'text/javascript', '.json': 'application/json', '.glb': 'model/gltf-binary', '.png': 'image/png', '.html': 'text/html', '.jpg': 'image/jpeg' };
 const PAGE = '<!doctype html><html><body><script src="/modules/exercise-anim/exercise-anim.js"></script><script src="/modules/exercise-3d/exercise-3d.js"></script></body></html>';
 (async () => {
-  const listed = JSON.parse(fs.readFileSync(path.join(ROOT, 'modules/exercise-3d/exercises.json'), 'utf8')).exercises;
+  const ex3d = JSON.parse(fs.readFileSync(path.join(ROOT, 'modules/exercise-3d/exercises.json'), 'utf8')), listed = ex3d.exercises, ttf = ex3d.ttf || {};   // TalktoFit exercises (Dec 27): the still comes from their clip
   const guessed = JSON.parse(fs.readFileSync(path.join(__dirname, 'thumb-muscles.json'), 'utf8')).exercises;
   const server = http.createServer((q, r) => {
     const u = decodeURIComponent(q.url.split('?')[0]);
@@ -25,13 +25,15 @@ const PAGE = '<!doctype html><html><body><script src="/modules/exercise-anim/exe
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await b.newPage();
   await p.goto(`http://127.0.0.1:${port}/thumbs.html`);
-  const ids = await p.evaluate(({ listed, guessed }) => {
-    window.EXERCISE_3D = { base: '/app/', exercises: Object.assign({}, guessed, listed) };
-    return Object.keys(window.ExerciseAnim.defs);
-  }, { listed, guessed });
+  const ids = await p.evaluate(({ listed, guessed, ttf }) => {
+    window.EXERCISE_3D = { base: '/app/', exercises: Object.assign({}, guessed, listed), ttf };
+    return window.ExerciseAnim.ids();
+  }, { listed, guessed, ttf });
   await p.evaluate(() => window.Exercise3D.load());
   let n = 0;
   for (const id of ids.filter(i => !only.length || only.includes(i))) {
+    // a TalktoFit clip is fetched on its first paint: wait for it (up to 20 s)
+    if (ttf[id]) await p.evaluate(id => new Promise(res => { const c = document.createElement('canvas').getContext('2d'), t0 = Date.now(); const f = () => window.Exercise3D.paint(c, 8, 8, id, { t: 0 }) || Date.now() - t0 > 20000 ? res() : setTimeout(f, 150); f(); }), id);
     const b64 = await p.evaluate(({ id, t }) => {
       const A = window.ExerciseAnim, d = A.defs[id];
       const big = document.createElement('canvas'); big.width = big.height = 432;
