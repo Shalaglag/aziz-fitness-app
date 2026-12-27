@@ -19,7 +19,7 @@
     'dead\\s*-?lift', '\\brdl', 'romanian', 'stiff[\\s-]*leg', 'rack\\s*pull', 'good\\s*morning',
     'hip\\s*thrust', 'glute\\s*bridge', 'back\\s*extension', 'hyper\\s*-?extension', 'roman\\s*chair',
     'reverse\\s*hyper', 'glute[\\s-]*ham', '\\bghr\\b', 'pull[\\s-]*through', 'kettlebell\\s*swing',
-    '\\bkb\\s*swing', 'nordic'
+    '\\bkb\\s*swing', 'nordic', '\\bhinge\\b', 'jefferson', '\\bsuperman', '\\bhip\\s*press'
   ].join('|'), 'i');
   const isAvoided = name => AVOID_RE.test(String(name || ''));
 
@@ -253,7 +253,7 @@ Hanging Leg Raise|Core|Reps only|Hanging Leg Raise|`;
     if (SUBS) {
       const libName = (self && self.lib) || name, exclude = (o.exclude || []).map(n => (lookup(n) && lookup(n).lib) || n);
       SUBS.suggest(libName, { exclude, hurt: n => !!hurtInfo(state, n), known: [] }).items.forEach(x => {
-        const e = lookup(x.name) || { name: x.name, muscle: self ? self.muscle : '', equip: x.eq, lib: x.name, plan: false };
+        const e = lookup(x.name) || { name: x.name, muscle: self ? self.muscle : '', equip: x.eq, lib: x.name, plan: false, added: x.added };
         const before = list.length; push(e, 'Suggested by Mizan'); if (list.length > before) list[list.length - 1].reason = (x.relation === 'related' ? 'Different movement, same focus. ' : '') + x.why;
       });
     }
@@ -263,7 +263,7 @@ Hanging Leg Raise|Core|Reps only|Hanging Leg Raise|`;
     if (self) CATALOG.forEach(e => { if (e.muscle === self.muscle) push(e, 'Same muscle'); });
     const res = list.map(({ e, why, reason }, i) => {
       const h = hurtInfo(state, e.name);
-      return { name: e.name, muscle: e.muscle, equip: e.equip, loggerId: loggerId(e), plan: e.plan, why, reason: reason || '', hurt: h, last: lastTime(e.name, workouts), _i: i };
+      return { name: e.name, muscle: e.muscle, equip: e.equip, loggerId: loggerId(e), plan: e.plan, added: !!e.added, why, reason: reason || '', hurt: h, last: lastTime(e.name, workouts), _i: i };
     });
     // Hurt lifts sink; the rest keep the reference order (first choice when the machine is free).
     res.sort((a, b) => (!!a.hurt - !!b.hurt) || (a._i - b._i));

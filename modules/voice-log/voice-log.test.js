@@ -85,6 +85,12 @@ test("exercises already in the workout win ties and nicknames resolve", () => {
   assert.equal(one("rdl 80 for 8 8").exercise.name, "Romanian Deadlift (Barbell)");
 });
 
+test("TalktoFit additions are found by name but never beat an original lift on a tie", () => {
+  assert.equal(one("jump squat 12").exercise.name, "Jump Squat");
+  assert.equal(one("band row 20").exercise.name, "Row (Band)");
+  assert.equal(one("bench 60 for 10").exercise.name, "Bench Press (Barbell)");
+});
+
 test("unsure matches are flagged and carry candidates to pick from", () => {
   const e = one("bench 60 for 10");
   assert.equal(e.sure, false);
