@@ -2016,7 +2016,14 @@
   };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+  // Exercises that only TalktoFit demos (Dec 27 2026, the library additions from TalktoFit): no hand-made motion here,
+  // so they get a card with a standing figure (shown only while the 3D clip loads) and their TalktoFit name.
+  function addTTF() {
+    const t = root.EXERCISE_3D && root.EXERCISE_3D.ttf; if (!t) return;
+    for (const id in t) if (!DEFS[id]) DEFS[id] = Object.assign({}, DEFS['bodyweight-squat'], { name: t[id].n || id, eq: '', note: '', ttfOnly: true });
+  }
   function create(opts) {
+    addTTF();
     opts = opts || {};
     const states = {}, cards = new Set();
     const reduce = () => { try { return root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
@@ -2119,6 +2126,8 @@
       if (st.mirror) { ctx.save(); ctx.translate(w, 0); ctx.scale(-1, 1); draw(ctx, w, h, id, st, colorsFor(el)); ctx.restore(); }
       else draw(ctx, w, h, id, st, colorsFor(el));
     }
+    // a TalktoFit clip is fetched the first time its card paints; repaint that exercise's cards once it is built (paused cards too)
+    if (root.addEventListener) root.addEventListener('exercise3d:ready', ev => cards.forEach(c => { if (c.isConnected && c.dataset.mode !== 'clip' && (!ev.detail || c.dataset.ea === ev.detail.id)) paint(c); }));
     let lastFrame = 0;
     function tick(now) {
       raf = 0;
@@ -2443,7 +2452,7 @@
     '@media (prefers-reduced-motion: reduce){.ea-ctl button{transition:none}}'
   ].join('\n');
 
-  const api = { create, has: id => !!DEFS[id], ids: () => Object.keys(DEFS), frame, sample, skeleton, ik, defs: DEFS, B, draw, css, palette: PALETTE, views: VIEWS };
+  const api = { create, addTTF, has: id => (addTTF(), !!DEFS[id]), ids: () => (addTTF(), Object.keys(DEFS)), frame, sample, skeleton, ik, defs: DEFS, B, draw, css, palette: PALETTE, views: VIEWS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.ExerciseAnim = api;
 })(typeof window !== 'undefined' ? window : globalThis);

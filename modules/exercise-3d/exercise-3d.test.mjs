@@ -69,7 +69,7 @@ test('reviewed recipe demos: app ids only, held exercises left out, files in pla
   assert.deepEqual(Object.keys(recipes).sort(), ids.sort(), 'recipes.json matches the list');
   for (const f of ['engine.js', 'gear.js', 'gear_all.js', 'gymkit.js']) { const s = fs.readFileSync(R + 'app/3d/rx/' + f, 'utf8'); assert.ok(!/from 'three'/.test(s), f + ' imports the vendored three.js'); }
   for (const f of ['body.glb', 'body_meta.json', 'gripcache.json']) assert.ok(fs.existsSync(R + 'app/3d/rx/' + f), f);
-  window.EXERCISE_3D = DATA; assert.ok(window.Exercise3D.has('bench-press-barbell')); for (const id of DATA.recipesSource.held) assert.ok(!window.Exercise3D.has(id), id + ' keeps the old view');
+  window.EXERCISE_3D = DATA; assert.ok(window.Exercise3D.has('bench-press-barbell')); for (const id of DATA.recipesSource.held) assert.ok(!window.Exercise3D.has(id) || (DATA.ttf || {})[id], id + ' keeps the old view unless TalktoFit has it');
 });
 
 test('raised straight views: only demos in the app, only Front / Side, small lifts', () => {
@@ -129,7 +129,8 @@ test('common mistakes: shipped demos only, preview, patches only touch poses the
     }
   }
   window.EXERCISE_3D = DATA;
-  assert.equal(window.Exercise3D.mistakes('squat-barbell').length, mx['squat-barbell'].length);
+  const own = Object.keys(mx).find(id => !(DATA.ttf || {})[id]);
+  if (own) assert.equal(window.Exercise3D.mistakes(own).length, mx[own].length);
   assert.deepEqual(window.Exercise3D.mistakes('no-such-exercise'), []);
 });
 
@@ -178,4 +179,30 @@ test('see-through equipment: only fixed pieces fade, never the lifted weight, an
 test('gear sees the grip plan in the app (one-hand cable demos draw their cable, Aziz Dec 13 "no cable")', () => {
   const s = fs.readFileSync(R + 'modules/exercise-3d/exercise-3d.js', 'utf8');
   assert.match(s, /dm\.poser = poser; dm\.period = poser\.period;[\s\S]{0,80}poser\.solve/, 'root.__demo.poser is set before the gear updates');
+});
+
+test('TalktoFit demos: app exercises, files in place, mistakes are forms the clip has, licences ship', () => {
+  const ttf = DATA.ttf || {}, ids = Object.keys(ttf), T = R + 'app/3d/ttf/';
+  assert.ok(ids.length >= 200, 'most exercises play TalktoFit clips');
+  assert.ok(DATA.ttfSource && DATA.ttfSource.count === ids.length && DATA.ttfSource.body === 'male', 'source line');
+  for (const f of ['LICENSE-talktofit.txt', 'LICENSE-gym3d.txt', 'asset.js', 'skin.js', 'paint.js']) assert.ok(fs.existsSync(R + 'app/vendor/talktofit/' + f), f);
+  assert.ok(fs.existsSync(T + 'skins/male.jpg'), 'skin picture');
+  const header = f => { const b = fs.readFileSync(f), start = b.readUInt32LE(4); assert.equal(b.toString('latin1', 0, 4), 'TTF1', f); return JSON.parse(b.toString('utf8', 8, start)); };
+  for (const id of ids) {
+    const e = ttf[id];
+    assert.ok(window.ExerciseAnim.defs[id], id + ' is an app exercise with a card');
+    assert.ok(e.s >= 0.3 && e.s < 120, id + ' loop seconds');
+    const h = header(T + 'clips/' + e.c + '-male.bin');
+    assert.ok(fs.existsSync(T + 'rigs/' + h.rig + '.bin') && fs.existsSync(T + 'rigs/' + h.rig + '.json'), id + ' rig');
+    for (const n of [h.prop, h.stationary, ...(h.pieces || []).map(p => p[0]), ...(h.rigid || [])].filter(Boolean)) assert.ok(fs.existsSync(T + 'equipment/' + n + '.bin'), id + ' equipment ' + n);
+    const forms = new Set([...Object.keys(h.paths), ...(h.offsets || []), ...Object.keys(h.timings || {})]);
+    for (const [key, label] of e.m) { assert.ok(forms.has(key), id + ' mistake ' + key + ' is a form of the clip'); assert.ok(label.length > 3, id + ' ' + key + ' label'); }
+  }
+  window.EXERCISE_3D = DATA;
+  const one = ids.find(id => ttf[id].m.length);
+  assert.equal(window.Exercise3D.mistakes(one).length, ttf[one].m.length);
+  assert.equal(window.Exercise3D.dur(one), ttf[one].s);
+  assert.equal(window.Exercise3D.talktofit(one), ttf[one].c);
+  assert.equal(window.Exercise3D.tempo(one), null);
+  assert.ok(window.Exercise3D.ids().length >= ids.length);
 });

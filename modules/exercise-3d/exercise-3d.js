@@ -464,7 +464,7 @@
   // lists them {app id: loop seconds}; exercises held back for a redo are not in it and keep the line mannequin.
   const DATA = () => root.EXERCISE_3D || { exercises: {} };
   const RX = () => DATA().recipes || {};
-  const has = id => !!RX()[id] && !!(root.ExerciseAnim && root.ExerciseAnim.defs[id]);
+  const has = id => (!!RX()[id] || !!(DATA().ttf || {})[id]) && !!(root.ExerciseAnim && ((root.ExerciseAnim.defs[id]) || (root.ExerciseAnim.addTTF && (root.ExerciseAnim.addTTF(), root.ExerciseAnim.defs[id]))));
   const VOCAB_TO_MASK = { chest_upper: 'chest', chest_mid: 'chest', chest_lower: 'chest', serratus_anterior: 'chest', delt_front: 'front_delt', delt_side: 'side_delt', delt_rear: 'rear_delt', rotator_cuff: 'rear_delt',
     traps_upper: 'upper_traps', traps_mid: 'mid_back', traps_lower: 'mid_back', rhomboids: 'mid_back', teres_major: 'lats', erector_spinae: 'lower_back', neck_front: 'neck', neck_back: 'neck',
     biceps_long: 'biceps', biceps_short: 'biceps', brachialis: 'biceps', brachioradialis: 'forearms', forearm_flexors: 'forearms', forearm_extensors: 'forearms', triceps_long: 'triceps', triceps_lateral: 'triceps',
@@ -519,7 +519,8 @@
   // A mistake is its patch deep-merged over the good-form recipe (objects merge, arrays and numbers replace), so it
   // keeps the same equipment, grips, tempo and camera and can play in step beside the good rep.
   const MX = () => DATA().mistakes || {};
-  const mistakes = id => MX()[id] || [];
+  // TalktoFit exercises list that clip's mistakes instead (key = the clip's form, region = where the mark goes)
+  const mistakes = id => (DATA().ttf || {})[id] ? ((DATA().ttf[id].m) || []).map(([key, label, region]) => ({ key, label, region, why: '', fix: '', status: 'preview', src: 'talktofit' })) : (MX()[id] || []);
   const mistakeOf = (id, key) => mistakes(id).find(m => m.key === key) || null;
   function deepMerge(a, b) {
     if (b === undefined) return JSON.parse(JSON.stringify(a));
@@ -611,6 +612,7 @@
   // sides, swings). Neighbouring segments of one kind are joined, so a press split over keyframes reads as one 'work'.
   // -> null (no guide: continuous cardio, or before load), {static: true} (planks, hangs) or {segs: [{k, d}], total}
   function tempoGuide(id) {
+    if ((DATA().ttf || {})[id]) return null;   // TalktoFit clips have no tempo plan
     const code = (DATA().tempo || {})[id]; if (!code) return null;
     if (code === 'static') return { static: true };
     const r = gl && gl.recipes[id], t = r && r.tempo; if (!t || t.length !== code.length) return null;
@@ -650,6 +652,7 @@
   // st.mx = a mistake key: the card splits, good form on the left and the mistake on the right, in step and from the
   // same camera (view 'mx' = the camera that shows that mistake best).
   function paint(ctx, w, h, id, st) {
+    if (isTTF(id)) return paintTTF(ctx, w, h, id, st);
     if (failed) return false;
     if (!gl) { load().catch(() => { }); return false; }
     const r = setRecipe(id); if (!r) return false;
@@ -698,6 +701,168 @@
     if (st.mirror) { ctx.save(); ctx.translate(x0 + w, 0); ctx.scale(-1, 1); ctx.drawImage(canvas, 0, 0, w, h); ctx.restore(); }
     else ctx.drawImage(canvas, x0, 0, w, h);
   }
+  // ---------- TalktoFit demos (Dec 27 2026) ----------
+  // Aziz (Dec 27): use the open TalktoFit library's demos (github.com/cihataykas/talktofit-3d-exercises, MIT; gym
+  // machines from gym3d, MIT; licences in app/vendor/talktofit) for every exercise it has, with its correct form and
+  // common mistakes. EXERCISE_3D.ttf {app id: {c: TalktoFit id, s: loop seconds, m: [[key, label, region]], mu:
+  // [[muscle, share]]}} is written by tools/exercise-3d/import_talktofit.py, which also copies the clips (male body),
+  // rigs, equipment and skin into app/3d/ttf/. Those exercises play TalktoFit's clip; every other one keeps its recipe
+  // demo above. The reader and skinning code is TalktoFit's own (app/vendor/talktofit: asset.js, skin.js, paint.js).
+  const TTF = () => DATA().ttf || {};
+  const isTTF = id => !!TTF()[id];
+  let tl = null, tg = null, tfail = false;
+  const TKEEP = 8, TFOV = 6, GOOD = 0x03d173, BAD = 0xff2417, TSTEEL = [0xd4dcde, 0xbac1c2];
+  function loadTTF() {
+    if (tl) return tl;
+    const base = DATA().base || './';
+    tl = (async () => {
+      const THREE = await import(base + 'vendor/three-r160/three.module.min.js');
+      const A = await import(base + 'vendor/talktofit/asset.js'), S = await import(base + 'vendor/talktofit/skin.js'), P = await import(base + 'vendor/talktofit/paint.js');
+      const lib = new A.Library(base + '3d/ttf');
+      const tex = await new THREE.TextureLoader().loadAsync(lib.skin('male'));
+      tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 4; tex.needsUpdate = true;   // the rigs count v from the top of the picture
+      const canvas = document.createElement('canvas');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+      renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.setClearColor(0x000000, 0);
+      const scene = new THREE.Scene();
+      scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c3cf, 1.5));
+      for (const [s, x, y, z] of [[2.1, -2.5, 5, 3.5], [0.9, 2, 2, -3], [0.5, 1, 0, 2]]) { const l = new THREE.DirectionalLight(0xffffff, s); l.position.set(x, y, z); scene.add(l); }
+      const camera = new THREE.PerspectiveCamera(TFOV, 1, 0.1, 400);
+      const U = { tint: { value: new THREE.Color() }, bias: { value: 0 }, gain: { value: 1 }, most: { value: 0.8 } };
+      tg = { THREE, A, S, P, lib, tex, renderer, scene, camera, canvas, U, built: new Map(), pending: new Map(), cur: null };
+      return tg;
+    })().catch(e => { tfail = true; if (root.console) console.warn('Exercise3D: TalktoFit demos unavailable', e); throw e; });
+    return tl;
+  }
+  function tMaterial() {
+    const { THREE, tex, U } = tg;
+    const m = new THREE.MeshStandardMaterial({ map: tex, color: 0xcad5e1, roughness: 0.6, side: THREE.DoubleSide });
+    m.onBeforeCompile = sh => {
+      for (const k in U) sh.uniforms['paint_' + k] = U[k];
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float paint;\nvarying float vPaint;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = paint;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPaint;\nuniform vec3 paint_tint;\nuniform float paint_bias, paint_gain, paint_most;')
+        .replace('#include <map_fragment>', '#include <map_fragment>\nfloat mark = smoothstep(0.0, 1.0, clamp(paint_bias + vPaint * paint_gain, 0.0, 1.0));\ndiffuseColor.rgb = mix(diffuseColor.rgb, paint_tint, paint_most * mark);');
+    };
+    return m;
+  }
+  function tEquip(asset) {
+    const { THREE } = tg, g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(asset.floats('positions'), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(asset.floats('normals'), 3));
+    g.setIndex(new THREE.BufferAttribute(asset.array('indices', Uint16Array), 1));
+    let s = 0;
+    const mats = asset.header.colors.map((color, i) => { g.addGroup(s, asset.header.counts[i], i); s += asset.header.counts[i]; return new THREE.MeshStandardMaterial({ color, roughness: 0.6, side: THREE.DoubleSide }); });
+    return new THREE.Mesh(g, mats);
+  }
+  function tPrimitive([shape, width, depth, color]) {
+    const { THREE } = tg;
+    const g = shape === 0 ? new THREE.CylinderGeometry(0.5, 0.5, 1, 24) : shape === 1 ? new THREE.BoxGeometry() : new THREE.SphereGeometry(0.5, 24, 16);
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: TSTEEL.includes(color) ? 0.35 : 0.72 }));
+    mesh.scale.set(width, 1, depth); return mesh;
+  }
+  function tStretch(mesh, e, at) {
+    const { THREE } = tg, a = new THREE.Vector3(e[at], e[at + 1], e[at + 2]), b = new THREE.Vector3(e[at + 3], e[at + 4], e[at + 5]), L = a.distanceTo(b);
+    mesh.visible = L > 0.0001; if (!mesh.visible) return;
+    mesh.position.lerpVectors(a, b, 0.5); mesh.scale.y = L; mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).divideScalar(L));
+  }
+  function tPlace(mesh, p, i) { mesh.position.set(p[i], p[i + 1], p[i + 2]); mesh.quaternion.set(p[i + 3], p[i + 4], p[i + 5], p[i + 6]).normalize(); }
+  function tShadow(spots) {
+    const { THREE } = tg, c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d');
+    for (const [sx, sz, r, o] of spots) { const cx = (sx + 1.25) * 204.8, cy = (sz + 1.25) * 204.8, f = x.createRadialGradient(cx, cy, 0, cx, cy, r * 204.8); f.addColorStop(0, 'rgba(0,0,0,' + o + ')'); f.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = f; x.fillRect(0, 0, 512, 512); }
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+    mesh.rotation.x = -Math.PI / 2; return mesh;
+  }
+  // fetch and build one clip (body mesh, equipment, muscle colours); the card keeps its line figure until it is ready
+  function tBuild(id) {
+    if (tg.pending.has(id)) return tg.pending.get(id);
+    const e = TTF()[id], { THREE, lib, S, P } = tg;
+    const p = (async () => {
+      const clip = await lib.clip(e.c, 'male'), h = clip.header, pieces = h.pieces || [], rigid = h.rigid || [];
+      const [bones, moving, fixed, ...machine] = await Promise.all([lib.rig(h.rig), h.prop ? lib.equipment(h.prop) : null, h.stationary ? lib.equipment(h.stationary) : null, ...pieces.map(x => x[0]).concat(rigid).map(n => lib.equipment(n))]);
+      const skin = new S.Skin(clip, bones), group = new THREE.Group(), body = new THREE.BufferGeometry(), n = skin.weld.length;
+      body.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      body.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      body.setAttribute('paint', new THREE.BufferAttribute(new Float32Array(n), 1));
+      body.setAttribute('uv', new THREE.BufferAttribute(bones.array('uv', Uint16Array), 2, true));
+      body.setIndex(new THREE.BufferAttribute(skin.indices, 1));
+      const fig = new THREE.Mesh(body, tMaterial()); fig.frustumCulled = false; group.add(fig);
+      if (fixed) group.add(tEquip(fixed));
+      const props = [];
+      if (moving) { const mesh = tEquip(moving), js = skin.propJoints.length ? skin.propJoints : [null]; js.forEach((j, i) => props.push([j, i ? mesh.clone() : mesh])); props.forEach(x => group.add(x[1])); }
+      const parts = [];
+      for (const part of h.parts || []) { const mesh = tPrimitive(part); group.add(mesh); if (part.length === 4) parts.push(mesh); else tStretch(mesh, part, 4); }
+      const rig = [];
+      machine.forEach((a, i) => { const mesh = tEquip(a); if (i < pieces.length) tPlace(mesh, pieces[i].slice(1), 0); else rig.push(mesh); group.add(mesh); });
+      if (h.shadows && !h.water) group.add(tShadow(h.shadows));
+      group.visible = false; tg.scene.add(group);
+      // muscle colours by share (the clip's own order); mistake marks: green on good form, red on the mistake
+      skin.pose(0, { good: 1 });   // the mistake marks spread over the posed skin (an unposed skin is all at the origin)
+      const share = (e.mu || []).map(x => 0.8 * x[1]);
+      const mus = P.paintMuscles(skin, share, 0), spots = {};
+      for (const [key, , region] of e.m || []) { const r = h.guides && h.guides[key] && h.guides[key].radius; spots[key] = r ? P.paintSpot(skin, region, r) : null; }
+      const b = { id, e, h, skin, group, body, props, parts, rigid: rig, mus, spots, frames: skin.frames };
+      while (tg.built.size >= TKEEP) { const k = tg.built.keys().next().value, o = tg.built.get(k); tg.scene.remove(o.group); o.group.traverse(x => { if (x.geometry) x.geometry.dispose(); }); tg.built.delete(k); }
+      tg.built.set(id, b); tg.pending.delete(id);
+      if (root.dispatchEvent && typeof CustomEvent === 'function') root.dispatchEvent(new CustomEvent('exercise3d:ready', { detail: { id } }));
+      return b;
+    })().catch(err => { tg.pending.delete(id); if (root.console) console.warn('Exercise3D: TalktoFit clip failed', id, err); throw err; });
+    tg.pending.set(id, p); p.catch(() => { });
+    return p;
+  }
+  function tPose(b, frame, weights, paintArr, tint, most, gain) {
+    const { skin, body } = b;
+    skin.pose(frame, weights);
+    const pos = body.attributes.position.array, nor = body.attributes.normal.array, pa = body.attributes.paint, w = skin.weld;
+    for (let i = 0; i < w.length; i++) { const k = 3 * w[i]; pos[3 * i] = skin.points[k]; pos[3 * i + 1] = skin.points[k + 1]; pos[3 * i + 2] = skin.points[k + 2]; nor[3 * i] = skin.normals[k]; nor[3 * i + 1] = skin.normals[k + 1]; nor[3 * i + 2] = skin.normals[k + 2]; }
+    body.attributes.position.needsUpdate = true; body.attributes.normal.needsUpdate = true;
+    if (b.lastPaint !== paintArr) { for (let i = 0; i < w.length; i++) pa.array[i] = paintArr[w[i]]; pa.needsUpdate = true; b.lastPaint = paintArr; }
+    tg.U.tint.value.set(tint); tg.U.most.value = most; tg.U.gain.value = gain; tg.U.bias.value = 0;
+    for (const [j, o] of b.props) { if (j === null) o.position.copy(skin.bar); else skin.hold(j, o.position, o.quaternion); }
+    b.parts.forEach((m, i) => tStretch(m, skin.ends, 6 * i));
+    b.rigid.forEach((m, i) => tPlace(m, skin.places, 7 * i));
+  }
+  const tViewOff = {};
+  function tDraw(ctx, x0, w, h, id, st, b, key, lensW) {
+    const { THREE, renderer, scene, camera, canvas } = tg;
+    // frame from the loop phase; the 'tempo' mistake without its own timing is the good form at double speed
+    let frame = Math.floor(((st.t || 0) % 1) * b.frames) % b.frames;
+    const weights = key ? { [key]: 1 } : { good: 1 };
+    if (key === 'tempo' && b.skin.rushes) frame = Math.floor(((st.t || 0) * 2 % 1) * b.frames) % b.frames;
+    const spot = st.mx ? b.spots[st.mx] : null, off = st.muscles === false && !spot;
+    tPose(b, frame, weights, spot || b.mus, spot ? (key ? BAD : GOOD) : 0xd9392c, off ? 0 : spot ? 0.9 : 0.8, spot ? 1.2 : 1);
+    const dpr = Math.min(2, root.devicePixelRatio || 1), W = Math.round(w * dpr), H = Math.round(h * dpr);
+    if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false);
+    // views as in the recipe demos: 3D = the clip's own camera, Front / Side / Top straight views, drags as offsets
+    const g = (st.view === 'mx' && st.mx && b.h.guides && b.h.guides[st.mx]) || b.h.camera;
+    const sy = st.yaw == null ? 0.7 : st.yaw, sp = st.pitch == null ? 0.15 : st.pitch, fr = g.from;
+    const pre = { '3d': fr, front: [0.12, 0.25, 1], side: [1, 0.25, 0.05], top: [fr[0] * 0.5, 1, fr[2] * 0.5], mx: fr }[st.view || '3d'];
+    const vo = tViewOff[id] || (tViewOff[id] = {});
+    if (pre || vo.y == null) { const d = new THREE.Vector3(...(pre || fr)).normalize(); vo.y = Math.atan2(d.x, d.z) - sy; vo.p = Math.asin(d.y) - sp; }
+    const yaw = sy + vo.y, el = Math.max(-0.1, Math.min(1.4, sp + vo.p));
+    const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
+    const fov = TFOV / (st.zoom || 1), aspect = w / h, tall = Math.max(g.height, g.width / Math.min(aspect, lensW / h)) * (st.view && st.view !== '3d' && st.view !== 'mx' ? 1.15 : 1);
+    const dist = tall / (2 * Math.tan(TFOV * Math.PI / 360));
+    camera.aspect = aspect; camera.fov = fov; camera.near = Math.max(0.1, dist - 8); camera.far = dist + 8; camera.updateProjectionMatrix();
+    const tgt = new THREE.Vector3(...g.center); camera.position.copy(tgt).addScaledVector(dir, dist); camera.lookAt(tgt);
+    if (tg.cur !== b) { if (tg.cur) tg.cur.group.visible = false; b.group.visible = true; tg.cur = b; }
+    renderer.render(scene, camera);
+    if (st.mirror) { ctx.save(); ctx.translate(x0 + w, 0); ctx.scale(-1, 1); ctx.drawImage(canvas, 0, 0, w, h); ctx.restore(); }
+    else ctx.drawImage(canvas, x0, 0, w, h);
+  }
+  function paintTTF(ctx, w, h, id, st) {
+    if (tfail) return false;
+    if (!tg) { loadTTF().catch(() => { }); return false; }
+    let b = tg.built.get(id);
+    if (!b) { tBuild(id).catch(() => { }); return false; }
+    tg.built.delete(id); tg.built.set(id, b);   // most recently used last
+    const key = st.mx && (TTF()[id].m || []).some(m => m[0] === st.mx) ? st.mx : null;
+    ctx.clearRect(0, 0, w, h);
+    if (!key) { tDraw(ctx, 0, w, h, id, Object.assign({}, st, { mx: null }), b, null, w); return true; }
+    const hw = Math.floor(w / 2);
+    tDraw(ctx, 0, hw, h, id, st, b, null, w);
+    tDraw(ctx, w - hw, hw, h, id, st, b, key, w);
+    return true;
+  }
   // Worked muscles in plain words (primary = red, secondary = amber), from the demo's recipe once the demos have loaded
   const LABEL = { chest_upper: 'Upper chest', chest_mid: 'Mid chest', chest_lower: 'Lower chest', serratus_anterior: 'Serratus', delt_front: 'Front delt', delt_side: 'Side delt', delt_rear: 'Rear delt', rotator_cuff: 'Rotator cuff',
     traps_upper: 'Upper traps', traps_mid: 'Mid traps', traps_lower: 'Lower traps', rhomboids: 'Rhomboids', lats: 'Lats', teres_major: 'Teres major', erector_spinae: 'Lower back', neck_front: 'Neck front', neck_back: 'Neck back',
@@ -705,14 +870,16 @@
     forearm_flexors: 'Forearm flexors', forearm_extensors: 'Forearm extensors', abs_rectus: 'Abs', obliques: 'Obliques', hip_flexors: 'Hip flexors', glute_max: 'Glutes', glute_med: 'Side glutes', adductors: 'Adductors',
     quads_vasti: 'Quads', rectus_femoris: 'Rectus femoris', hamstrings: 'Hamstrings', calves_gastrocnemius: 'Calves', calves_soleus: 'Soleus', tibialis_anterior: 'Shin' };
   function muscles(id) {
+    const te = (DATA().ttf || {})[id];
+    if (te) { const mu = te.mu || []; return { primary: mu.filter(x => x[1] >= 0.7).map(x => x[0]), secondary: mu.filter(x => x[1] < 0.7).map(x => x[0]) }; }
     const r = gl && gl.recipes[id]; if (!r || !r.muscles) return null;
     const name = m => LABEL[m] || String(m).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
     const p = [...new Set((r.muscles.primary || []).map(name))];
     return { primary: p, secondary: [...new Set((r.muscles.secondary || []).map(name))].filter(x => !p.includes(x)) };
   }
   // Starting view per demo (tools/exercise-3d/best_view.js): the view that shows the worked muscles best, '3d' if none is clearly better
-  const best = id => { const v = (DATA().best || {})[id]; return ['3d', 'front', 'side', 'top'].includes(v) ? v : '3d'; };
-  const api = { muscles, best, labels: LABEL, tempo: tempoGuide, pulseAt: (tempo, t) => pulseAt({ tempo: tempo.map(x => ({ move: x[0] === 'move', d: +x[1] || 0 })), total: tempo.reduce((n, x) => n + (+x[1] || 0), 0) }, t), core, has, load, paint, decodeMasks, mistakes, ids: () => Object.keys(RX()).filter(has), dur: id => RX()[id] || null, status: () => (failed ? 'failed' : gl ? 'ready' : loading ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
+  const best = id => { if ((DATA().ttf || {})[id]) return '3d'; const v = (DATA().best || {})[id]; return ['3d', 'front', 'side', 'top'].includes(v) ? v : '3d'; };
+  const api = { muscles, best, labels: LABEL, tempo: tempoGuide, pulseAt: (tempo, t) => pulseAt({ tempo: tempo.map(x => ({ move: x[0] === 'move', d: +x[1] || 0 })), total: tempo.reduce((n, x) => n + (+x[1] || 0), 0) }, t), core, has, load, paint, decodeMasks, mistakes, ids: () => [...new Set(Object.keys(RX()).concat(Object.keys(DATA().ttf || {})))].filter(has), dur: id => ((DATA().ttf || {})[id] || {}).s || RX()[id] || null, talktofit: id => ((DATA().ttf || {})[id] || {}).c || null, loadTalktoFit: loadTTF, status: () => (failed && tfail ? 'failed' : gl || tg ? 'ready' : loading || tl ? 'loading' : 'idle'), info: id => (DATA().exercises || {})[id] || null };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Exercise3D = api;
 })(typeof window !== 'undefined' ? window : globalThis);
