@@ -170,9 +170,10 @@ Band Kneeling Crunch|Core|Band|15-25|Anchor high, kneel, crunch the elbows to th
         pick = { name: self.name, muscle: self.muscle, equip: self.equip, reps: BY_NAME[self.name] ? BY_NAME[self.name].reps : null, cue: BY_NAME[self.name] ? BY_NAME[self.name].cue : '' };
         via = 'plan';
       }
-      // 2. ExerciseSwap's own ranked swaps, if one uses the kit's equipment.
+      // 2. ExerciseSwap's own ranked swaps, if one uses the kit's equipment. The TalktoFit additions have no
+      // travel reps or cue here, so this catalog's moves (step 3) come before them.
       if (!pick && X) {
-        const opt = X.options(name, { workouts: o.workouts, limit: 30 }).find(x => allowed.has(x.equip) && ok(x.name));
+        const opt = X.options(name, { workouts: o.workouts, limit: 30 }).find(x => !x.added && allowed.has(x.equip) && ok(x.name));
         if (opt) { pick = { name: opt.name, muscle: opt.muscle, equip: opt.equip, reps: BY_NAME[opt.name] ? BY_NAME[opt.name].reps : null, cue: BY_NAME[opt.name] ? BY_NAME[opt.name].cue : '' }; via = 'swap'; loggerId = opt.loggerId; }
       }
       // 3. This catalog: same muscle, kit's own equipment first, then bodyweight fills.

@@ -85,6 +85,7 @@ const VoiceLog = (() => {
       if (prefer.has(ex.id)) score += 0.3;
       if (ex.id === opts.current) score += 0.15;
       if (ex.avoided) score -= 0.1;
+      if (ex.added) score -= 0.3; // the original lifts win when the words fit both
       return { ex, score: Math.round(score * 1000) / 1000 };
     }).filter(Boolean).sort((a, b) => b.score - a.score || a.ex.name.length - b.ex.name.length);
     const best = scored[0] ? scored[0].ex : null;
@@ -96,7 +97,7 @@ const VoiceLog = (() => {
   const UNIT = { kg: "kg", kilo: "kg", kilos: "kg", kilogram: "kg", kilograms: "kg", lb: "lb", lbs: "lb", pound: "lb", pounds: "lb" };
   const SPLIT = /\s*(?:,\s*)?\b(?:and then|then|after that|next|and)\b\s*/;
   const isCardio = ex => !!ex && ex.cat === "Cardio";
-  const repsOnly = ex => !!ex && ["Bodyweight", "Reps only", "Assisted"].includes(ex.cat);
+  const repsOnly = ex => !!ex && ["Bodyweight", "Reps only", "Band", "Suspension", "Assisted"].includes(ex.cat);
   const isDuration = ex => !!ex && ex.cat === "Duration";
 
   function parseChunk(raw, opts) {

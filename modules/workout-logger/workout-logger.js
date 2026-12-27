@@ -27,7 +27,8 @@
   'use strict';
 
   // ---------- Exercise library ----------
-  // name | body part | category | flags (c = compound, x = avoided in Aziz's plan)
+  // name | body part | category | flags (c = compound, x = avoided in Aziz's plan, n = added later: an older name wins a tie in voice logging)
+  // From "Pause Squat (Barbell)" on: added Dec 27 2026 from the TalktoFit catalogue; ids are paired in talktofit-map.json.
   const LIB_SRC = `Bench Press (Barbell)|Chest|Barbell|c
 Incline Bench Press (Barbell)|Chest|Barbell|c
 Decline Bench Press (Barbell)|Chest|Barbell|c
@@ -346,15 +347,443 @@ Goblet Squat (Kettlebell)|Other|Kettlebell|c
 Turkish Get-Up (Kettlebell)|Other|Kettlebell|
 Burpee|Other|Reps only|
 Thruster (Barbell)|Other|Barbell|c
-Power Clean (Barbell)|Other|Barbell|`;
+Power Clean (Barbell)|Other|Barbell|
+Pause Squat (Barbell)|Quads|Barbell|cn
+Banded Back Squat (Barbell)|Quads|Barbell|cn
+Box Squat (Bodyweight)|Quads|Bodyweight|n
+Squat to Stand|Mobility|Reps only|n
+Front Squat (Dumbbell)|Quads|Dumbbell|cn
+Tempo Front Squat (Dumbbell)|Quads|Dumbbell|cn
+Heel-Elevated Front Squat (Dumbbell)|Quads|Dumbbell|cn
+Prying Goblet Squat (Kettlebell)|Adductors|Kettlebell|n
+Overhead Squat (Dumbbell)|Quads|Dumbbell|cn
+Thruster (Kettlebell)|Other|Kettlebell|cn
+Thruster (Dumbbell)|Other|Dumbbell|cn
+Squat (Band)|Quads|Band|n
+Squat to Calf Raise|Quads|Bodyweight|n
+Lunge (Bodyweight)|Quads|Bodyweight|n
+Goblet Lunge (Dumbbell)|Quads|Dumbbell|cn
+Lunge (Plate)|Quads|Plate-loaded|cn
+Reverse Lunge (Bodyweight)|Quads|Bodyweight|n
+Alternating Reverse Lunge (Bodyweight)|Quads|Bodyweight|n
+Goblet Reverse Lunge (Dumbbell)|Quads|Dumbbell|cn
+Deficit Reverse Lunge (Bodyweight)|Quads|Bodyweight|n
+Goblet Curtsy Lunge (Dumbbell)|Glutes|Dumbbell|cn
+Curtsy Lunge (Kettlebell)|Glutes|Kettlebell|cn
+Walking Lunge (Bodyweight)|Quads|Bodyweight|n
+Walking Lunge (Barbell)|Quads|Barbell|cn
+Walking Lunge (Kettlebell)|Quads|Kettlebell|cn
+Walking Lunge with Twist (Medicine Ball)|Quads|Reps only|n
+Split Squat (Barbell)|Quads|Barbell|cn
+Goblet Split Squat (Dumbbell)|Quads|Dumbbell|cn
+Split Squat Hold|Quads|Duration|n
+Front-Foot-Elevated Split Squat (Dumbbell)|Quads|Dumbbell|cn
+Bulgarian Split Squat (Bodyweight)|Quads|Bodyweight|n
+Goblet Bulgarian Split Squat (Dumbbell)|Quads|Dumbbell|cn
+Assisted Bulgarian Split Squat (Kettlebell)|Quads|Kettlebell|cn
+Step Up (Bodyweight)|Quads|Bodyweight|n
+Low Step Up (Dumbbell)|Quads|Dumbbell|cn
+Step Up with Knee Drive (Bodyweight)|Quads|Bodyweight|n
+Step Up with Knee Drive (Barbell)|Quads|Barbell|cn
+Front Rack Step Up with Knee Drive (Barbell)|Quads|Barbell|cn
+Pistol Squat|Quads|Bodyweight|n
+Assisted Pistol Squat|Quads|Bodyweight|n
+Single-Leg Squat to Low Box (Barbell)|Quads|Barbell|cn
+Single-Leg Step Down|Quads|Bodyweight|n
+Lateral Lunge (Bodyweight)|Adductors|Bodyweight|n
+Lateral Lunge (Dumbbell)|Adductors|Dumbbell|cn
+Cossack Squat|Adductors|Bodyweight|n
+Cossack Squat (Dumbbell)|Adductors|Dumbbell|cn
+Reverse Hack Squat (Machine)|Glutes|Machine|cn
+Goblet Sissy Squat (Machine)|Quads|Machine|n
+Leg Extension (Plate-loaded)|Quads|Plate-loaded|n
+Lying Leg Curl (Dumbbell)|Hamstrings|Dumbbell|n
+Lying Leg Curl (Band)|Hamstrings|Band|n
+Lying Leg Curl (Single Leg, Cable)|Hamstrings|Cable|n
+Assisted Nordic Curl (Lowering Only)|Hamstrings|Reps only|xn
+Towel Slide Leg Curl|Hamstrings|Bodyweight|n
+Snatch-Grip Deadlift (Barbell)|Back|Barbell|cxn
+Speed Romanian Deadlift (Barbell)|Hamstrings|Barbell|cxn
+Deficit Romanian Deadlift (Barbell)|Hamstrings|Barbell|cxn
+Sumo Romanian Deadlift (Smith Machine)|Hamstrings|Smith machine|cxn
+Stiff-Leg Deadlift (Dumbbell)|Hamstrings|Dumbbell|cxn
+Deficit Romanian Deadlift (Dumbbell)|Hamstrings|Dumbbell|cxn
+Romanian Deadlift (Kettlebell)|Hamstrings|Kettlebell|cxn
+Deadlift (Bodyweight)|Hamstrings|Bodyweight|xn
+Cross-Body Romanian Deadlift (Dumbbell)|Hamstrings|Dumbbell|cxn
+Kickstand Romanian Deadlift (Dumbbell)|Hamstrings|Dumbbell|cxn
+Single-Leg Romanian Deadlift (Bodyweight)|Hamstrings|Bodyweight|xn
+Deficit Single-Leg Romanian Deadlift (Dumbbell)|Hamstrings|Dumbbell|cxn
+Jefferson Curl (Barbell)|Back|Barbell|xn
+Jefferson Curl (Bodyweight)|Back|Bodyweight|xn
+Jefferson Curl (Dumbbell)|Back|Dumbbell|xn
+Jefferson Curl (Kettlebell)|Back|Kettlebell|xn
+Good Morning (Dumbbell)|Hamstrings|Dumbbell|cxn
+Good Morning (Band)|Hamstrings|Band|xn
+Romanian Deadlift (Band)|Hamstrings|Band|xn
+Hip Hinge Drill|Hamstrings|Reps only|xn
+Romanian Deadlift Hamstring Sweeps|Hamstrings|Reps only|xn
+Sumo Deadlift (Kettlebell)|Glutes|Kettlebell|cxn
+Farmer's Walk (Kettlebell)|Forearms|Kettlebell|n
+Farmer's Walk (Trap Bar)|Forearms|Barbell|n
+Suitcase Carry (Dumbbell)|Core|Dumbbell|n
+Suitcase Carry (Kettlebell)|Core|Kettlebell|n
+Pull-Through (Band)|Glutes|Band|xn
+Romanian Deadlift (Plate-loaded)|Hamstrings|Plate-loaded|cxn
+Glute Bridge (Band)|Glutes|Band|xn
+Single Leg Glute Bridge|Glutes|Bodyweight|xn
+B-Stance Hip Thrust (Barbell)|Glutes|Barbell|cxn
+Single Leg Hip Thrust (Dumbbell)|Glutes|Dumbbell|cxn
+Hip Thrust (Kettlebell)|Glutes|Kettlebell|cxn
+Heels-Elevated Hip Thrust (Dumbbell)|Glutes|Dumbbell|cxn
+Figure-Four Hip Thrust (Dumbbell)|Glutes|Dumbbell|cxn
+Feet-Elevated Glute Bridge (Dumbbell)|Glutes|Dumbbell|cxn
+Slider Leg Curl (Single Leg)|Hamstrings|Bodyweight|n
+Stability Ball Leg Curl|Hamstrings|Bodyweight|n
+B-Stance Back Extension|Glutes|Bodyweight|xn
+Roman Chair Side Bend|Core|Reps only|xn
+Superman|Back|Reps only|xn
+Superman (Dumbbell)|Back|Dumbbell|xn
+Clamshell (Band)|Glutes|Band|n
+Hip Abduction (Bodyweight)|Glutes|Bodyweight|n
+Hip Abduction (Band)|Glutes|Band|n
+Straight-Leg Kickback on Bench (Cable)|Glutes|Cable|n
+Fire Hydrant|Glutes|Bodyweight|n
+Donkey Kick (Bodyweight)|Glutes|Bodyweight|n
+Hip Circles|Mobility|Reps only|n
+Slider Adductor Slide|Adductors|Bodyweight|n
+Monster Walk (Band)|Glutes|Band|n
+Calf Raise (Kettlebell)|Calves|Kettlebell|n
+Calf Raise (Bodyweight, Single Leg)|Calves|Bodyweight|n
+Calf Lowering (Slow)|Calves|Bodyweight|n
+Shrug (Standing Calf Machine)|Back|Machine|n
+Bent-Knee Calf Raise (Bodyweight)|Calves|Bodyweight|n
+Donkey Calf Raise (Bodyweight)|Calves|Bodyweight|n
+Tibialis Raise|Calves|Bodyweight|n
+Tibialis Raise (Dumbbell)|Calves|Dumbbell|n
+Tibialis Lowering (Band)|Calves|Band|n
+Wide-Grip Bench Press (Barbell)|Chest|Barbell|cn
+Reverse-Grip Bench Press (Barbell)|Chest|Barbell|cn
+High Incline Bench Press (Barbell)|Shoulders|Barbell|cn
+Neutral-Grip Bench Press (Dumbbell)|Chest|Dumbbell|cn
+Neutral-Grip High Incline Bench Press (Dumbbell)|Shoulders|Dumbbell|cn
+Floor Press (Dumbbell)|Triceps|Dumbbell|cn
+Single-Arm Bench Press (Dumbbell)|Chest|Dumbbell|cn
+Bench Press (Kettlebell)|Chest|Kettlebell|cn
+Incline Bench Press (Kettlebell)|Chest|Kettlebell|cn
+Floor Press (Kettlebell)|Triceps|Kettlebell|cn
+Decline Chest Fly (Dumbbell)|Chest|Dumbbell|n
+Incline Fly with Twist (Dumbbell)|Chest|Dumbbell|n
+Bench Chest Fly (Cable)|Chest|Cable|n
+Bench Press (Cable)|Chest|Cable|cn
+Incline Bench Press (Cable)|Chest|Cable|cn
+Decline Bench Press (Cable)|Chest|Cable|cn
+Pullover (Barbell)|Back|Barbell|n
+Front Raise and Pullover (Barbell)|Back|Barbell|n
+Pullover (Band)|Back|Band|n
+Skull Crusher (Barbell)|Triceps|Barbell|n
+Decline Skull Crusher (Dumbbell)|Triceps|Dumbbell|n
+Tate Press (Dumbbell)|Triceps|Dumbbell|n
+Knee Push Up|Chest|Bodyweight|n
+Close-Grip Incline Push Up|Triceps|Bodyweight|n
+Wide Incline Push Up|Chest|Bodyweight|n
+Decline Push Up (Stability Ball)|Chest|Bodyweight|n
+Close-Grip Push Up on Dumbbells|Triceps|Bodyweight|n
+Plyometric Push Up (Kettlebell)|Chest|Reps only|n
+Reverse-Grip Incline Push Up|Chest|Bodyweight|n
+Archer Push Up|Chest|Bodyweight|n
+Push Up Plus|Shoulders|Bodyweight|n
+Plyometric Push Up|Chest|Reps only|n
+Incline Push Up Depth Jump|Chest|Reps only|n
+Pike Push Up|Shoulders|Bodyweight|n
+Parallel Bar Support Hold|Triceps|Duration|n
+Incline Chest Press (Single Arm, Machine)|Chest|Machine|cn
+High-to-Low Cable Fly|Chest|Cable|n
+Single-Arm Cable Fly|Chest|Cable|n
+Chest Press (Single Arm, Cable)|Chest|Cable|cn
+Z Press (Barbell)|Shoulders|Barbell|cn
+Behind-the-Neck Press (Barbell)|Shoulders|Barbell|cn
+Bradford Press (Barbell)|Shoulders|Barbell|cn
+Neutral-Grip Overhead Press (Dumbbell)|Shoulders|Dumbbell|cn
+Overhead Press (Single Arm, Dumbbell)|Shoulders|Dumbbell|cn
+Neutral-Grip Overhead Press (Single Arm, Dumbbell)|Shoulders|Dumbbell|cn
+Alternating Overhead Press (Dumbbell)|Shoulders|Dumbbell|cn
+Overhead Press (Kettlebell)|Shoulders|Kettlebell|cn
+Seated Overhead Press (Kettlebell)|Shoulders|Kettlebell|cn
+Overhead Press to the Side (Single Arm, Kettlebell)|Shoulders|Kettlebell|cn
+Push Press (Dumbbell)|Shoulders|Dumbbell|cn
+Push Press (Kettlebell)|Shoulders|Kettlebell|cn
+Overhead Press (Cable)|Shoulders|Cable|cn
+Overhead Press (Band)|Shoulders|Band|n
+Full-Range Lateral Raise (Seated, Dumbbell)|Shoulders|Dumbbell|n
+Lateral Raise (Band)|Shoulders|Band|n
+Lateral Raise (Single Arm, Band)|Shoulders|Band|n
+Leaning Lateral Raise (Dumbbell)|Shoulders|Dumbbell|n
+Leaning Lateral Raise (Cable)|Shoulders|Cable|n
+Lying Lateral Raise (Dumbbell)|Shoulders|Dumbbell|n
+Lying Rear Lateral Raise (Single Arm, Dumbbell)|Shoulders|Dumbbell|n
+Incline Lateral Raise (Single Arm, Dumbbell)|Shoulders|Dumbbell|n
+Front Raise (Kettlebell)|Shoulders|Kettlebell|n
+Lateral Raise to Front Raise (Dumbbell)|Shoulders|Dumbbell|n
+Incline Front Raise (Dumbbell)|Shoulders|Dumbbell|n
+Prone Y-T Raise|Back|Reps only|n
+Anti-Gravity Press (Barbell)|Shoulders|Barbell|n
+Upright Row (EZ Bar)|Shoulders|Barbell|n
+Upright Row (Single Arm, Dumbbell)|Shoulders|Dumbbell|n
+Upright Row (Rope, Cable)|Shoulders|Cable|n
+Cuban Press (Barbell)|Shoulders|Barbell|n
+Shrug (Kettlebell)|Back|Kettlebell|n
+Shrug (Trap Bar)|Back|Barbell|n
+Shrug (Seated, Dumbbell)|Back|Dumbbell|n
+Shrug (Band)|Back|Band|n
+Behind-the-Back Shrug (Barbell)|Back|Barbell|n
+30-Degree Shrug (Cable)|Back|Cable|n
+Rotator Cuff External Rotation (Band)|Shoulders|Band|n
+Rotator Cuff Internal Rotation (Band)|Shoulders|Band|n
+Halo (Dumbbell)|Shoulders|Dumbbell|n
+Halo (Kettlebell)|Shoulders|Kettlebell|n
+Landmine Press (Single Arm)|Shoulders|Barbell|cn
+Overhead Hold (Barbell)|Shoulders|Duration|n
+Side-On Shoulder Press (Single Arm, Smith Machine)|Shoulders|Smith machine|cn
+Broomstick Shoulder Circles|Mobility|Reps only|n
+Shoulder Dislocates (Band)|Mobility|Band|n
+Arm Circles|Mobility|Reps only|n
+Plate Pinch|Forearms|Duration|n
+Close-Grip Bicep Curl (Barbell)|Biceps|Barbell|n
+Wide-Grip Bicep Curl (Barbell)|Biceps|Barbell|n
+Bicep Curl (Single Arm, Dumbbell)|Biceps|Dumbbell|n
+Hammer Curl (Single Arm, Dumbbell)|Biceps|Dumbbell|n
+Bicep Curl (Kettlebell)|Biceps|Kettlebell|n
+Goblet Curl (Kettlebell)|Biceps|Kettlebell|n
+Bicep Curl (Backpack)|Biceps|Reps only|n
+Bicep Curl (Band)|Biceps|Band|n
+Reverse Preacher Curl (EZ Bar)|Forearms|Barbell|n
+Hammer Preacher Curl (Dumbbell)|Biceps|Dumbbell|n
+Incline Bench Preacher Curl (Single Arm, Dumbbell)|Biceps|Dumbbell|n
+Towel Curl Hold|Biceps|Duration|n
+Cross-Body Triceps Extension (Cable)|Triceps|Cable|n
+Overhead Triceps Extension (Straight Bar, Cable)|Triceps|Cable|n
+Overhead Triceps Press (Cable)|Triceps|Cable|n
+Overhead Triceps Extension (Single Arm, Cable)|Triceps|Cable|n
+Triceps Kickback (Band)|Triceps|Band|n
+Wrist Curl Lowering (Dumbbell)|Forearms|Dumbbell|n
+Reverse Wrist Curl Lowering (Dumbbell)|Forearms|Dumbbell|n
+Wrist Curl (Cable)|Forearms|Cable|n
+Forearm Rotation (Dumbbell)|Forearms|Dumbbell|n
+Wrist Roller|Forearms|Reps only|n
+Yates Row (Barbell)|Back|Barbell|cn
+Rear Delt Row (Barbell)|Shoulders|Barbell|cn
+Bent Over Row (Kettlebell)|Back|Kettlebell|cn
+Bent Over Row (Backpack)|Back|Reps only|n
+Row (Band)|Back|Band|n
+Gorilla Row (Kettlebell)|Back|Kettlebell|cn
+One-Arm Row (Kettlebell)|Back|Kettlebell|cn
+Landmine Row (Single Arm)|Back|Barbell|cn
+Chest-Supported Row (Elbows In, Dumbbell)|Back|Dumbbell|cn
+Seal Row (Barbell)|Back|Barbell|cn
+Seal Row (Cambered Bar)|Back|Barbell|cn
+Towel Doorframe Row|Back|Bodyweight|n
+Renegade Row (Kettlebell)|Back|Kettlebell|cn
+Seated Row (Straight Bar, Cable)|Back|Cable|cn
+Supinating Row (Cable)|Back|Cable|cn
+Seated Row (Single Arm Underhand, Cable)|Back|Cable|cn
+Seated Row (Single Arm Neutral, Cable)|Back|Cable|cn
+Rear Delt Row (Single Arm, Cable)|Shoulders|Cable|n
+Bench-Supported High Row (Single Arm, Cable)|Back|Cable|cn
+High Row (Single Arm, Plate-loaded)|Back|Plate-loaded|cn
+Iso-Lateral Row (Plate-loaded)|Back|Plate-loaded|cn
+Iso-Lateral Row (Single Arm, Plate-loaded)|Back|Plate-loaded|cn
+Seated Row (Underhand, Machine)|Back|Machine|cn
+Face Pull (Bar, Cable)|Shoulders|Cable|n
+Face Pull (Kneeling, Cable)|Shoulders|Cable|n
+Face Pull (Seated, Cable)|Shoulders|Cable|n
+Face Pull (Band)|Shoulders|Band|n
+Assisted Pull Up (Band)|Back|Band|n
+Assisted Pull Up (Foot)|Back|Bodyweight|n
+L-Sit Pull Up|Back|Bodyweight|cn
+Scapular Pull Up|Back|Bodyweight|n
+Towel Hang|Forearms|Duration|n
+Muscle Up|Back|Bodyweight|cn
+Lat Pulldown (Seated, Band)|Back|Band|n
+Lat Pulldown (Kneeling, Band)|Back|Band|n
+Sit Up (Dumbbell)|Core|Dumbbell|n
+Press Sit Up (Barbell)|Core|Barbell|n
+Dead Bug (Dumbbell)|Core|Dumbbell|n
+Decline Crunch (Dumbbell)|Core|Dumbbell|n
+RKC Plank|Core|Duration|n
+Body Saw|Core|Reps only|n
+Plank (On Hands)|Core|Duration|n
+Bear Crawl|Core|Duration|n
+Side Plank (Dumbbell)|Core|Duration|n
+Side Plank Lateral Raise (Dumbbell)|Core|Dumbbell|n
+Knee Raise (Dip Bars)|Core|Reps only|n
+Straight Leg Raise (Weighted, Dip Bars)|Core|Dumbbell|n
+L-Sit Hold|Core|Duration|n
+Captain's Chair Knee Raise|Core|Reps only|n
+High-to-Low Cable Chop|Core|Cable|n
+Low-to-High Cable Chop|Core|Cable|n
+Woodchop (Band)|Core|Band|n
+Pallof Press (Band)|Core|Band|n
+Side Bend (Cable)|Core|Cable|n
+Hang Power Clean (Barbell)|Other|Barbell|n
+Hang Clean (Barbell)|Other|Barbell|n
+Clean and Press (Barbell)|Other|Barbell|cn
+Clean and Jerk (Barbell)|Other|Barbell|cn
+Push Jerk (Barbell)|Other|Barbell|cn
+Split Jerk (Barbell)|Other|Barbell|cn
+Snatch (Barbell)|Other|Barbell|cn
+Power Snatch (Barbell)|Other|Barbell|cn
+Hang Snatch (Barbell)|Other|Barbell|cn
+Muscle Snatch (Barbell)|Other|Barbell|cn
+Snatch Pull (Barbell)|Other|Barbell|cn
+Snatch-Grip High Pull (Barbell)|Other|Barbell|cn
+Snatch (Single Arm, Dumbbell)|Other|Dumbbell|cn
+Clean and Press (Single Arm, Dumbbell)|Other|Dumbbell|cn
+Double Clean and Press (Kettlebell)|Other|Kettlebell|cn
+Squat Thrust|Other|Reps only|n
+Devil Press (Dumbbell)|Other|Dumbbell|cn
+Man Maker (Dumbbell)|Other|Dumbbell|cn
+Turkish Get-Up (Dumbbell)|Other|Dumbbell|n
+Windmill (Dumbbell)|Other|Dumbbell|n
+Windmill (Kettlebell)|Other|Kettlebell|n
+Wall Ball|Other|Reps only|n
+Medicine Ball Throw|Other|Reps only|n
+Vertical Jump|Other|Reps only|n
+Jump Squat|Other|Reps only|n
+Pogo Hop|Other|Reps only|n
+Tuck Jump|Other|Reps only|n
+Snap Down Landing|Other|Reps only|n
+Jumping Jack|Other|Reps only|n
+Box Jump|Other|Reps only|n
+Broad Jump|Other|Reps only|n
+Single Leg Hop|Other|Reps only|n
+Timed Side Hop|Other|Duration|n
+Skater Bound|Other|Reps only|n
+Two-to-One Leg Landing|Other|Reps only|n
+Row (Suspension)|Back|Suspension|n
+Bicep Curl (Suspension)|Biceps|Suspension|n
+Reverse Curl (Suspension)|Forearms|Suspension|n
+Face Pull (Suspension)|Shoulders|Suspension|n
+Y Raise (Suspension)|Shoulders|Suspension|n
+T Fly (Suspension)|Shoulders|Suspension|n
+I Raise (Suspension)|Back|Suspension|n
+W Fly (Suspension)|Shoulders|Suspension|n
+Shoulder Scarecrow (Suspension)|Shoulders|Suspension|n
+Row (Single Arm, Suspension)|Back|Suspension|n
+Bicep Curl (Single Arm, Suspension)|Biceps|Suspension|n
+Power Pull (Suspension)|Back|Suspension|n
+Inverted Row (Suspension)|Back|Suspension|n
+Inverted Bicep Curl (Suspension)|Biceps|Suspension|n
+Squat (Suspension)|Quads|Suspension|n
+Squat to Row (Suspension)|Other|Suspension|n
+Assisted Hip Hinge (Suspension)|Hamstrings|Suspension|xn
+Assisted Jump Squat (Suspension)|Other|Suspension|n
+Assisted Lateral Lunge (Suspension)|Adductors|Suspension|n
+Assisted Reverse Lunge (Suspension)|Quads|Suspension|n
+Assisted Single-Leg Squat (Suspension)|Quads|Suspension|n
+Assisted Single-Leg Hinge (Suspension)|Hamstrings|Suspension|xn
+Crossing Balance Lunge (Suspension)|Glutes|Suspension|n
+Resisted Rotation (Suspension)|Core|Suspension|n
+Chest Press (Suspension)|Chest|Suspension|n
+Chest Fly (Suspension)|Chest|Suspension|n
+Split Fly (Suspension)|Chest|Suspension|n
+Chest Press (Single Leg, Suspension)|Chest|Suspension|n
+Clock Press (Suspension)|Chest|Suspension|n
+Triceps Extension (Standing, Suspension)|Triceps|Suspension|n
+Triceps Extension (Kneeling, Suspension)|Triceps|Suspension|n
+Kneeling Rollout (Suspension)|Core|Suspension|n
+Chest Press (Single Arm, Suspension)|Chest|Suspension|n
+Chest Stretch (Suspension)|Mobility|Duration|n
+High Plank (Suspension)|Core|Duration|n
+Feet-Elevated Push Up (Suspension)|Chest|Suspension|n
+Knee Tuck (Suspension)|Core|Suspension|n
+Pike (Suspension)|Core|Suspension|n
+Atomic Push Up (Suspension)|Core|Suspension|n
+Mountain Climber (Suspension)|Core|Suspension|n
+Body Saw (Suspension)|Core|Suspension|n
+Inverted Shoulder Press (Suspension)|Shoulders|Suspension|n
+Hamstring Curl (Suspension)|Hamstrings|Suspension|n
+Hip Press (Suspension)|Glutes|Suspension|xn
+Hamstring Stretch (Suspension)|Mobility|Duration|n
+Lunge (Suspension)|Quads|Suspension|n
+Sprinter Start (Suspension)|Quads|Suspension|n
+Half-Kneeling Hip Flexor Stretch (Suspension)|Mobility|Duration|n
+Side Plank (Suspension)|Core|Duration|n
+Burpee (Suspension)|Other|Suspension|n
+90/90 Hip Switch|Mobility|Reps only|n
+Pilates Mermaid|Mobility|Reps only|n
+Knee Bend and Straighten|Mobility|Reps only|n
+Lying Overhead Reach Test|Mobility|Reps only|n
+Abdominal Stretch 4|Mobility|Duration|n
+Thomas Test (Hip Flexors)|Mobility|Duration|n
+Upper-Back Extension on Foam Roller|Mobility|Reps only|xn
+Open Book Rotation|Mobility|Reps only|n
+Cat Camel|Mobility|Reps only|n
+Quadruped Thoracic Rotation|Mobility|Reps only|n
+Frog Rock Back|Mobility|Reps only|n
+Prone Press Up (Cobra)|Mobility|Reps only|n
+Abdominal Stretch 1|Mobility|Duration|n
+Abdominal Stretch 3|Mobility|Duration|n
+Abdominal Stretch 2|Mobility|Duration|n
+Half-Kneeling Hip Flexor Rock|Mobility|Reps only|n
+Ankle Mobilization (Band)|Mobility|Band|n
+Knee-to-Wall Ankle Bend|Mobility|Reps only|n
+Groin Stretch|Mobility|Duration|n
+Leg Swings|Mobility|Reps only|n
+Single Leg Balance|Mobility|Duration|n
+Single Leg Balance Reach|Mobility|Reps only|n
+Walking Knee Hug|Mobility|Reps only|n
+Wall Shoulder Stretch|Mobility|Duration|n
+Spiderman Stretch|Mobility|Reps only|n
+World's Greatest Stretch|Mobility|Reps only|n
+Ankle Circles|Mobility|Reps only|n
+Chin Tuck|Mobility|Reps only|n
+Side Neck Hold|Mobility|Duration|n
+Seated Pelvic Tilt|Mobility|Reps only|n
+Shoulder Rolls|Mobility|Reps only|n
+Seated Chest Opener|Mobility|Reps only|n
+Wrist Extensor Stretch|Mobility|Duration|n
+Wrist Flexor Stretch|Mobility|Duration|n
+Seated Hip Rotation|Mobility|Reps only|n
+Neck Curl|Other|Reps only|n
+Neck Extension|Other|Reps only|n
+Heel and Toe Walk|Mobility|Duration|n
+Tempo Run|Cardio|Cardio|n
+Running Intervals|Cardio|Cardio|n
+Cooldown Jog|Cardio|Cardio|n
+Hill Repeats|Cardio|Cardio|n
+Trail Run|Cardio|Cardio|n
+High Knees|Other|Duration|n
+Bounding|Other|Reps only|n
+Hiking|Cardio|Cardio|n
+Single Leg Bound|Other|Reps only|n
+Lunge Sprint|Other|Reps only|n
+Cycling Warm-up|Cardio|Cardio|n
+Cycling Cooldown|Cardio|Cardio|n
+Cycling Intervals|Cardio|Cardio|n
+Cycling Sprint|Cardio|Cardio|n
+Arc Trainer|Cardio|Cardio|n
+VersaClimber|Cardio|Cardio|n
+Rowing Intervals|Cardio|Cardio|n
+Rowing Sprint|Cardio|Cardio|n
+Battle Ropes|Other|Duration|n
+Sled Push and Pull|Other|Plate-loaded|cn
+Sled Pull|Other|Plate-loaded|cn
+Shadow Boxing|Cardio|Cardio|n
+Swim Intervals|Cardio|Cardio|n
+Swim Pull Drill|Cardio|Cardio|n
+Swim Kick Drill|Cardio|Cardio|n
+Backstroke Swim|Cardio|Cardio|n
+Breaststroke Swim|Cardio|Cardio|n
+Butterfly Swim|Cardio|Cardio|n`;
 
-  const PARTS = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Quads', 'Hamstrings', 'Glutes', 'Adductors', 'Calves', 'Core', 'Cardio', 'Other'];
-  const CATS = ['Barbell', 'Dumbbell', 'Kettlebell', 'Machine', 'Plate-loaded', 'Smith machine', 'Cable', 'Bodyweight', 'Assisted', 'Reps only', 'Duration', 'Cardio'];
+  const PARTS = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Quads', 'Hamstrings', 'Glutes', 'Adductors', 'Calves', 'Core', 'Mobility', 'Cardio', 'Other'];
+  const CATS = ['Barbell', 'Dumbbell', 'Kettlebell', 'Machine', 'Plate-loaded', 'Smith machine', 'Cable', 'Band', 'Suspension', 'Bodyweight', 'Assisted', 'Reps only', 'Duration', 'Cardio'];
   const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const LIB = {};
   LIB_SRC.split('\n').forEach(line => {
     const [name, part, cat, fl = ''] = line.split('|');
-    LIB[slug(name)] = { id: slug(name), name, part, cat, compound: fl.includes('c'), avoided: fl.includes('x') };
+    LIB[slug(name)] = { id: slug(name), name, part, cat, compound: fl.includes('c'), avoided: fl.includes('x'), added: fl.includes('n') };
   });
 
   // ---------- Aziz's program (plan doc section 10, Strong templates, Oct 2026) ----------
@@ -674,7 +1103,7 @@ Power Clean (Barbell)|Other|Barbell|`;
     const ids = new Set(Object.keys(LIB).concat(Object.keys(S.data.exercises).filter(k => S.data.exercises[k].custom)));
     return [...ids].map(getEx).sort((a, b) => a.name.localeCompare(b.name));
   });
-  const fieldsFor = ex => ({ Bodyweight: ['r'], 'Reps only': ['r'], Duration: ['sec'], Cardio: ['km', 'min'] }[ex.cat] || ['w', 'r']);
+  const fieldsFor = ex => ({ Bodyweight: ['r'], 'Reps only': ['r'], Band: ['r'], Suspension: ['r'], Duration: ['sec'], Cardio: ['km', 'min'] }[ex.cat] || ['w', 'r']);
   const isWeighted = ex => fieldsFor(ex)[0] === 'w';
   const restFor = (exId) => { const ex = getEx(exId); return ex.rest || (ex.compound ? S.settings.restCompound : S.settings.restIso); };
   const restOf = e => e.rest || restFor(e.exId);
@@ -1163,8 +1592,9 @@ Power Clean (Barbell)|Other|Barbell|`;
 
   // Exercises tab
   function filteredExercises() {
-    const q = exFilter.q.toLowerCase().trim();
-    return allExercises().filter(e => (!q || e.name.toLowerCase().includes(q) || e.part.toLowerCase().includes(q)) && (!exFilter.part || e.part === exFilter.part) && (!exFilter.cat || e.cat === exFilter.cat));
+    const words = exFilter.q.toLowerCase().split(/[\s-]+/).filter(Boolean); // every word, in any order: "band row" finds Row (Band)
+    const hit = e => { const t = (e.name + ' ' + e.part + ' ' + e.cat).toLowerCase(); return words.every(k => t.includes(k)); };
+    return allExercises().filter(e => hit(e) && (!exFilter.part || e.part === exFilter.part) && (!exFilter.cat || e.cat === exFilter.cat));
   }
   function exFilters(prefix) {
     return '<div class="lb-filter"><input id="' + prefix + 'q" class="lb-input" type="search" placeholder="Search exercises" value="' + esc(exFilter.q) + '" data-in="exSearch" aria-label="Search exercises"><select class="lb-input" data-ch="exCat" aria-label="Equipment"><option value="">All equipment</option>' + CATS.map(c => '<option' + (c === exFilter.cat ? ' selected' : '') + '>' + c + '</option>').join('') + '</select><select class="lb-input" data-ch="exSort" aria-label="Sort"><option value="name"' + (exFilter.sort !== 'count' ? ' selected' : '') + '>A–Z</option><option value="count"' + (exFilter.sort === 'count' ? ' selected' : '') + '>Most done</option></select></div><div class="lb-chips">' + ['', ...PARTS].map(p => '<button data-a="exPart" data-k="' + p + '" class="' + (p === exFilter.part ? 'on' : '') + '">' + (p || 'All') + '</button>').join('') + '</div>';
