@@ -8,7 +8,9 @@ require('../workout-logger/workout-logger.js');
 const LIB = Object.values(globalThis.WorkoutLogger.library);
 
 // The coverage gaps Mizan admits to. Adding an exercise without a real match must show up here.
-const GAPS = ["Farmer's Walk", 'Dead Hang', 'Burpee', 'Thruster (Barbell)', 'Power Clean (Barbell)', 'Turkish Get-Up (Kettlebell)'];
+const GAPS = ['Power Clean (Barbell)', 'Turkish Get-Up (Kettlebell)', 'Turkish Get-Up (Dumbbell)', 'Windmill (Dumbbell)', 'Windmill (Kettlebell)',
+  'Hang Power Clean (Barbell)', 'Hang Clean (Barbell)', 'Clean and Press (Barbell)', 'Clean and Jerk (Barbell)', 'Clean and Press (Single Arm, Dumbbell)', 'Double Clean and Press (Kettlebell)',
+  'Snatch (Barbell)', 'Power Snatch (Barbell)', 'Hang Snatch (Barbell)', 'Muscle Snatch (Barbell)', 'Snatch Pull (Barbell)', 'Snatch-Grip High Pull (Barbell)', 'Snatch (Single Arm, Dumbbell)'];
 
 test('every logger library exercise is curated, with the same equipment', () => {
   assert.strictEqual(S.list.length, LIB.length);
@@ -42,7 +44,7 @@ test('each reason says what changes with the equipment', () => {
     assert(x.why.length > 20, x.why);
     if (/^cardio/.test(S.profile(x.name).pattern)) return;
     if (x.eq === S.profile(e.name).eq) assert(/Same equipment/.test(x.why), x.why);
-    else assert(/Barbell|Dumbbells|Kettlebell|Machine|machine|Cable|Bodyweight|timed hold/.test(x.why), e.name + ' -> ' + x.name + ': ' + x.why);
+    else assert(/Barbell|Dumbbells|Kettlebell|Band:|Suspension|Machine|machine|Cable|Bodyweight|timed hold/.test(x.why), e.name + ' -> ' + x.name + ': ' + x.why);
   }));
 });
 
@@ -120,4 +122,12 @@ test('busy today and "don\'t suggest" hide a pick, keep it in the full list, and
   R.setSubsPref('hide', 'Chest Press (Machine)', false);
   assert.deepStrictEqual(R.subsBusyToday(), []);
   assert.deepStrictEqual(globalThis.WorkoutLogger.settings().subsHidden, []);
+});
+
+test('TalktoFit additions: originals rank first, hinges stay out of suggestions', () => {
+  ['Hip Hinge Drill', 'Jefferson Curl (Barbell)', 'Superman', 'Hip Press (Suspension)', 'Romanian Deadlift (Band)', 'Pull-Through (Band)', 'Assisted Single-Leg Hinge (Suspension)'].forEach(n => {
+    assert(X.isAvoided(n), n); assert(S.profile(n).hinge, n); });
+  LIB.filter(e => /^hinge/.test(S.profile(e.name).pattern)).forEach(e => assert(S.profile(e.name).noSuggest, e.name));
+  assert(S.suggest('Leg Press (Machine)').items.every(x => !S.profile(x.name).added));
+  assert(S.suggest('Row (Band)').items.length === 3);
 });

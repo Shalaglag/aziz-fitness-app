@@ -25,7 +25,7 @@ const WorkoutShare = (() => {
   const toKg = (w, unit) => unit === 'lb' ? w * LB : w;
   const fmtN = (n, d = 0) => (Math.round(n * 10 ** d) / 10 ** d).toLocaleString('en-US', { maximumFractionDigits: d });
   const mmss = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
-  const fieldsFor = cat => ({ Bodyweight: ['r'], 'Reps only': ['r'], Duration: ['sec'], Cardio: ['km', 'min'] }[cat] || ['w', 'r']);
+  const fieldsFor = cat => ({ Bodyweight: ['r'], 'Reps only': ['r'], Band: ['r'], Suspension: ['r'], Duration: ['sec'], Cardio: ['km', 'min'] }[cat] || ['w', 'r']);
   const fmtDate = (ms, o) => { try { return new Date(ms).toLocaleDateString('en-GB', o || { weekday: 'short', day: 'numeric', month: 'short' }); } catch (e) { return new Date(ms).toDateString(); } };
   const fmtDur = min => min >= 60 ? Math.floor(min / 60) + 'h ' + (min % 60) + 'm' : min + ' min';
 

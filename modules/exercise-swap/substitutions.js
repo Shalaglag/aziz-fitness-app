@@ -14,7 +14,8 @@
   'use strict';
 
   // name | equipment | pattern | variant | flags (! = never suggested as a replacement: skill lift or
-  // weak stand-in; h = hip hinge, never suggested and only replaced with non-hinge options)
+  // weak stand-in; h = hip hinge, never suggested and only replaced with non-hinge options;
+  // + = added from the TalktoFit catalogue: offered after the original lifts when replacing an original lift)
   const SRC = `
 Bench Press (Barbell)|Barbell|press-flat|bar
 Bench Press (Dumbbell)|Dumbbell|press-flat|db
@@ -334,7 +335,435 @@ Swimming|Cardio|cardio-full|swim|!
 Burpee|Reps only|conditioning|burpee|!
 Thruster (Barbell)|Barbell|complex|thruster|!
 Power Clean (Barbell)|Barbell|olympic|clean|!
-Turkish Get-Up (Kettlebell)|Kettlebell|getup|getup|!`;
+Turkish Get-Up (Kettlebell)|Kettlebell|getup|getup|!
+Pause Squat (Barbell)|Barbell|squat|bar|+
+Banded Back Squat (Barbell)|Barbell|squat|bar|!+
+Box Squat (Bodyweight)|Bodyweight|squat|bodyweight|+
+Squat to Stand|Reps only|mob-hip|drill|+
+Front Squat (Dumbbell)|Dumbbell|squat|front|+
+Tempo Front Squat (Dumbbell)|Dumbbell|squat|front|+
+Heel-Elevated Front Squat (Dumbbell)|Dumbbell|squat|front|+
+Prying Goblet Squat (Kettlebell)|Kettlebell|squat|goblet|!+
+Overhead Squat (Dumbbell)|Dumbbell|squat|overhead|!+
+Thruster (Kettlebell)|Kettlebell|complex|thruster|!+
+Thruster (Dumbbell)|Dumbbell|complex|thruster|+
+Squat (Band)|Band|squat|bodyweight|+
+Squat to Calf Raise|Bodyweight|squat|bodyweight|+
+Lunge (Bodyweight)|Bodyweight|lunge|forward|+
+Goblet Lunge (Dumbbell)|Dumbbell|lunge|forward|+
+Lunge (Plate)|Plate-loaded|lunge|forward|!+
+Reverse Lunge (Bodyweight)|Bodyweight|lunge|reverse|+
+Alternating Reverse Lunge (Bodyweight)|Bodyweight|lunge|reverse|+
+Goblet Reverse Lunge (Dumbbell)|Dumbbell|lunge|reverse|+
+Deficit Reverse Lunge (Bodyweight)|Bodyweight|lunge|reverse|+
+Goblet Curtsy Lunge (Dumbbell)|Dumbbell|lunge|reverse|+
+Curtsy Lunge (Kettlebell)|Kettlebell|lunge|reverse|+
+Walking Lunge (Bodyweight)|Bodyweight|lunge|forward|+
+Walking Lunge (Barbell)|Barbell|lunge|forward|+
+Walking Lunge (Kettlebell)|Kettlebell|lunge|forward|+
+Walking Lunge with Twist (Medicine Ball)|Reps only|lunge|forward|!+
+Split Squat (Barbell)|Barbell|lunge|split|+
+Goblet Split Squat (Dumbbell)|Dumbbell|lunge|split|+
+Split Squat Hold|Duration|lunge|split|!+
+Front-Foot-Elevated Split Squat (Dumbbell)|Dumbbell|lunge|split|+
+Bulgarian Split Squat (Bodyweight)|Bodyweight|lunge|split|+
+Goblet Bulgarian Split Squat (Dumbbell)|Dumbbell|lunge|split|+
+Assisted Bulgarian Split Squat (Kettlebell)|Kettlebell|lunge|split|+
+Step Up (Bodyweight)|Bodyweight|lunge|step|+
+Low Step Up (Dumbbell)|Dumbbell|lunge|step|+
+Step Up with Knee Drive (Bodyweight)|Bodyweight|lunge|step|+
+Step Up with Knee Drive (Barbell)|Barbell|lunge|step|+
+Front Rack Step Up with Knee Drive (Barbell)|Barbell|lunge|step|!+
+Pistol Squat|Bodyweight|lunge|single|!+
+Assisted Pistol Squat|Bodyweight|lunge|single|+
+Single-Leg Squat to Low Box (Barbell)|Barbell|lunge|single|!+
+Single-Leg Step Down|Bodyweight|lunge|step|+
+Lateral Lunge (Bodyweight)|Bodyweight|lunge|side|+
+Lateral Lunge (Dumbbell)|Dumbbell|lunge|side|+
+Cossack Squat|Bodyweight|lunge|side|+
+Cossack Squat (Dumbbell)|Dumbbell|lunge|side|+
+Reverse Hack Squat (Machine)|Machine|squat|machine|+
+Goblet Sissy Squat (Machine)|Machine|knee-ext|bodyweight|+
+Leg Extension (Plate-loaded)|Plate-loaded|knee-ext|machine|+
+Lying Leg Curl (Dumbbell)|Dumbbell|leg-curl|lying|+
+Lying Leg Curl (Band)|Band|leg-curl|lying|+
+Lying Leg Curl (Single Leg, Cable)|Cable|leg-curl|lying|+
+Assisted Nordic Curl (Lowering Only)|Reps only|hinge-ham|bodyweight|h+
+Towel Slide Leg Curl|Bodyweight|leg-curl|slide|!+
+Snatch-Grip Deadlift (Barbell)|Barbell|hinge-full|bar|h+
+Speed Romanian Deadlift (Barbell)|Barbell|hinge-ham|bar|h+
+Deficit Romanian Deadlift (Barbell)|Barbell|hinge-ham|bar|h+
+Sumo Romanian Deadlift (Smith Machine)|Smith machine|hinge-ham|bar|h+
+Stiff-Leg Deadlift (Dumbbell)|Dumbbell|hinge-ham|db|h+
+Deficit Romanian Deadlift (Dumbbell)|Dumbbell|hinge-ham|db|h+
+Romanian Deadlift (Kettlebell)|Kettlebell|hinge-ham|db|h+
+Deadlift (Bodyweight)|Bodyweight|hinge-ham|bodyweight|h+
+Cross-Body Romanian Deadlift (Dumbbell)|Dumbbell|hinge-ham|db|h+
+Kickstand Romanian Deadlift (Dumbbell)|Dumbbell|hinge-ham|single|h+
+Single-Leg Romanian Deadlift (Bodyweight)|Bodyweight|hinge-ham|single|h+
+Deficit Single-Leg Romanian Deadlift (Dumbbell)|Dumbbell|hinge-ham|single|h+
+Jefferson Curl (Barbell)|Barbell|hinge-back|free|h+
+Jefferson Curl (Bodyweight)|Bodyweight|hinge-back|bodyweight|h+
+Jefferson Curl (Dumbbell)|Dumbbell|hinge-back|free|h+
+Jefferson Curl (Kettlebell)|Kettlebell|hinge-back|free|h+
+Good Morning (Dumbbell)|Dumbbell|hinge-ham|db|h+
+Good Morning (Band)|Band|hinge-ham|bodyweight|h+
+Romanian Deadlift (Band)|Band|hinge-ham|bodyweight|h+
+Hip Hinge Drill|Reps only|hinge-ham|bodyweight|h+
+Romanian Deadlift Hamstring Sweeps|Reps only|hinge-ham|bodyweight|h+
+Sumo Deadlift (Kettlebell)|Kettlebell|hinge-full|db|h+
+Farmer's Walk (Kettlebell)|Kettlebell|carry|carry|+
+Farmer's Walk (Trap Bar)|Barbell|carry|carry|+
+Suitcase Carry (Dumbbell)|Dumbbell|carry|side|+
+Suitcase Carry (Kettlebell)|Kettlebell|carry|side|+
+Pull-Through (Band)|Band|hinge-glute|cable|h+
+Romanian Deadlift (Plate-loaded)|Plate-loaded|hinge-ham|bar|h+
+Glute Bridge (Band)|Band|hinge-glute|bodyweight|h+
+Single Leg Glute Bridge|Bodyweight|hinge-glute|single|h+
+B-Stance Hip Thrust (Barbell)|Barbell|hinge-glute|single|h+
+Single Leg Hip Thrust (Dumbbell)|Dumbbell|hinge-glute|single|h+
+Hip Thrust (Kettlebell)|Kettlebell|hinge-glute|db|h+
+Heels-Elevated Hip Thrust (Dumbbell)|Dumbbell|hinge-glute|db|h+
+Figure-Four Hip Thrust (Dumbbell)|Dumbbell|hinge-glute|single|h+
+Feet-Elevated Glute Bridge (Dumbbell)|Dumbbell|hinge-glute|db|h+
+Slider Leg Curl (Single Leg)|Bodyweight|leg-curl|slide|!+
+Stability Ball Leg Curl|Bodyweight|leg-curl|slide|!+
+B-Stance Back Extension|Bodyweight|hinge-back|bodyweight|h+
+Roman Chair Side Bend|Reps only|side|bend|!+
+Superman|Reps only|hinge-back|bodyweight|h+
+Superman (Dumbbell)|Dumbbell|hinge-back|bodyweight|h+
+Clamshell (Band)|Band|abduction|out|+
+Hip Abduction (Bodyweight)|Bodyweight|abduction|out|+
+Hip Abduction (Band)|Band|abduction|out|+
+Straight-Leg Kickback on Bench (Cable)|Cable|kickback-glute|kick|+
+Fire Hydrant|Bodyweight|abduction|out|+
+Donkey Kick (Bodyweight)|Bodyweight|kickback-glute|kick|+
+Hip Circles|Reps only|mob-hip|drill|+
+Slider Adductor Slide|Bodyweight|adduction|in|+
+Monster Walk (Band)|Band|abduction|out|+
+Calf Raise (Kettlebell)|Kettlebell|calf|straight|+
+Calf Raise (Bodyweight, Single Leg)|Bodyweight|calf|straight|+
+Calf Lowering (Slow)|Bodyweight|calf|straight|!+
+Shrug (Standing Calf Machine)|Machine|shrug|guided|!+
+Bent-Knee Calf Raise (Bodyweight)|Bodyweight|calf|bent|+
+Donkey Calf Raise (Bodyweight)|Bodyweight|calf|straight|+
+Tibialis Raise|Bodyweight|tib|raise|+
+Tibialis Raise (Dumbbell)|Dumbbell|tib|raise|+
+Tibialis Lowering (Band)|Band|tib|raise|+
+Wide-Grip Bench Press (Barbell)|Barbell|press-flat|bar|+
+Reverse-Grip Bench Press (Barbell)|Barbell|press-flat|bar|!+
+High Incline Bench Press (Barbell)|Barbell|press-incline|bar|+
+Neutral-Grip Bench Press (Dumbbell)|Dumbbell|press-flat|db|+
+Neutral-Grip High Incline Bench Press (Dumbbell)|Dumbbell|press-incline|db|+
+Floor Press (Dumbbell)|Dumbbell|press-flat|partial|+
+Single-Arm Bench Press (Dumbbell)|Dumbbell|press-flat|db|+
+Bench Press (Kettlebell)|Kettlebell|press-flat|db|+
+Incline Bench Press (Kettlebell)|Kettlebell|press-incline|db|+
+Floor Press (Kettlebell)|Kettlebell|press-flat|partial|+
+Decline Chest Fly (Dumbbell)|Dumbbell|fly|decline|+
+Incline Fly with Twist (Dumbbell)|Dumbbell|fly|incline|+
+Bench Chest Fly (Cable)|Cable|fly|flat|+
+Bench Press (Cable)|Cable|press-flat|cable|+
+Incline Bench Press (Cable)|Cable|press-incline|machine|+
+Decline Bench Press (Cable)|Cable|press-decline|machine|+
+Pullover (Barbell)|Barbell|pullover|free|+
+Front Raise and Pullover (Barbell)|Barbell|pullover|free|!+
+Pullover (Band)|Band|pullover|guided|+
+Skull Crusher (Barbell)|Barbell|tri-lying|free|+
+Decline Skull Crusher (Dumbbell)|Dumbbell|tri-lying|free|+
+Tate Press (Dumbbell)|Dumbbell|tri-lying|free|+
+Knee Push Up|Bodyweight|press-flat|pushup-easy|+
+Close-Grip Incline Push Up|Bodyweight|tri-press|pushup|+
+Wide Incline Push Up|Bodyweight|press-flat|pushup-easy|+
+Decline Push Up (Stability Ball)|Bodyweight|press-incline|pushup|+
+Close-Grip Push Up on Dumbbells|Bodyweight|tri-press|pushup|+
+Plyometric Push Up (Kettlebell)|Reps only|plyo-push|jump|!+
+Reverse-Grip Incline Push Up|Bodyweight|press-flat|pushup-easy|+
+Archer Push Up|Bodyweight|press-flat|pushup|!+
+Push Up Plus|Bodyweight|press-flat|pushup|+
+Plyometric Push Up|Reps only|plyo-push|jump|+
+Incline Push Up Depth Jump|Reps only|plyo-push|jump|+
+Pike Push Up|Bodyweight|ohp|bodyweight|+
+Parallel Bar Support Hold|Duration|tri-dip|hold|!+
+Incline Chest Press (Single Arm, Machine)|Machine|press-incline|machine|+
+High-to-Low Cable Fly|Cable|fly|decline|+
+Single-Arm Cable Fly|Cable|fly|flat|+
+Chest Press (Single Arm, Cable)|Cable|press-flat|cable|+
+Z Press (Barbell)|Barbell|ohp|floor|+
+Behind-the-Neck Press (Barbell)|Barbell|ohp|standing|!+
+Bradford Press (Barbell)|Barbell|ohp|standing|!+
+Neutral-Grip Overhead Press (Dumbbell)|Dumbbell|ohp|standing|+
+Overhead Press (Single Arm, Dumbbell)|Dumbbell|ohp|standing|+
+Neutral-Grip Overhead Press (Single Arm, Dumbbell)|Dumbbell|ohp|standing|+
+Alternating Overhead Press (Dumbbell)|Dumbbell|ohp|standing|+
+Overhead Press (Kettlebell)|Kettlebell|ohp|standing|+
+Seated Overhead Press (Kettlebell)|Kettlebell|ohp|seated|+
+Overhead Press to the Side (Single Arm, Kettlebell)|Kettlebell|ohp|standing|+
+Push Press (Dumbbell)|Dumbbell|ohp|power|!+
+Push Press (Kettlebell)|Kettlebell|ohp|power|!+
+Overhead Press (Cable)|Cable|ohp|standing|+
+Overhead Press (Band)|Band|ohp|standing|+
+Full-Range Lateral Raise (Seated, Dumbbell)|Dumbbell|lateral|raise|+
+Lateral Raise (Band)|Band|lateral|raise|+
+Lateral Raise (Single Arm, Band)|Band|lateral|raise|+
+Leaning Lateral Raise (Dumbbell)|Dumbbell|lateral|raise|+
+Leaning Lateral Raise (Cable)|Cable|lateral|raise|+
+Lying Lateral Raise (Dumbbell)|Dumbbell|lateral|raise|+
+Lying Rear Lateral Raise (Single Arm, Dumbbell)|Dumbbell|rear|fly|+
+Incline Lateral Raise (Single Arm, Dumbbell)|Dumbbell|lateral|raise|+
+Front Raise (Kettlebell)|Kettlebell|front|raise|+
+Lateral Raise to Front Raise (Dumbbell)|Dumbbell|lateral|raise|!+
+Incline Front Raise (Dumbbell)|Dumbbell|front|raise|+
+Prone Y-T Raise|Reps only|rear|fly|+
+Anti-Gravity Press (Barbell)|Barbell|ohp|floor|!+
+Upright Row (EZ Bar)|Barbell|upright|pull|+
+Upright Row (Single Arm, Dumbbell)|Dumbbell|upright|pull|+
+Upright Row (Rope, Cable)|Cable|upright|pull|+
+Cuban Press (Barbell)|Barbell|cuff|er|!+
+Shrug (Kettlebell)|Kettlebell|shrug|free|+
+Shrug (Trap Bar)|Barbell|shrug|free|+
+Shrug (Seated, Dumbbell)|Dumbbell|shrug|free|+
+Shrug (Band)|Band|shrug|free|+
+Behind-the-Back Shrug (Barbell)|Barbell|shrug|free|+
+30-Degree Shrug (Cable)|Cable|shrug|guided|+
+Rotator Cuff External Rotation (Band)|Band|cuff|er|+
+Rotator Cuff Internal Rotation (Band)|Band|cuff|ir|!+
+Halo (Dumbbell)|Dumbbell|mob-shoulder|loaded|+
+Halo (Kettlebell)|Kettlebell|mob-shoulder|loaded|+
+Landmine Press (Single Arm)|Barbell|ohp|landmine|+
+Overhead Hold (Barbell)|Duration|ohp|hold|!+
+Side-On Shoulder Press (Single Arm, Smith Machine)|Smith machine|ohp|seated|+
+Broomstick Shoulder Circles|Reps only|mob-shoulder|drill|+
+Shoulder Dislocates (Band)|Band|mob-shoulder|drill|+
+Arm Circles|Reps only|mob-shoulder|drill|+
+Plate Pinch|Duration|grip|pinch|+
+Close-Grip Bicep Curl (Barbell)|Barbell|curl|standard|+
+Wide-Grip Bicep Curl (Barbell)|Barbell|curl|standard|+
+Bicep Curl (Single Arm, Dumbbell)|Dumbbell|curl|standard|+
+Hammer Curl (Single Arm, Dumbbell)|Dumbbell|hammer|neutral|+
+Bicep Curl (Kettlebell)|Kettlebell|curl|standard|+
+Goblet Curl (Kettlebell)|Kettlebell|hammer|neutral|+
+Bicep Curl (Backpack)|Reps only|curl|standard|+
+Bicep Curl (Band)|Band|curl|standard|+
+Reverse Preacher Curl (EZ Bar)|Barbell|hammer|reverse|+
+Hammer Preacher Curl (Dumbbell)|Dumbbell|hammer|neutral|+
+Incline Bench Preacher Curl (Single Arm, Dumbbell)|Dumbbell|curl|preacher|+
+Towel Curl Hold|Duration|curl|standard|!+
+Cross-Body Triceps Extension (Cable)|Cable|pushdown|single|+
+Overhead Triceps Extension (Straight Bar, Cable)|Cable|tri-overhead|cable|+
+Overhead Triceps Press (Cable)|Cable|tri-overhead|cable|+
+Overhead Triceps Extension (Single Arm, Cable)|Cable|tri-overhead|cable|+
+Triceps Kickback (Band)|Band|kickback|kickback|+
+Wrist Curl Lowering (Dumbbell)|Dumbbell|wrist-flex|curl|!+
+Reverse Wrist Curl Lowering (Dumbbell)|Dumbbell|wrist-ext|curl|!+
+Wrist Curl (Cable)|Cable|wrist-flex|curl|+
+Forearm Rotation (Dumbbell)|Dumbbell|wrist-ext|rotate|!+
+Wrist Roller|Reps only|wrist-ext|roller|+
+Yates Row (Barbell)|Barbell|row|bent|+
+Rear Delt Row (Barbell)|Barbell|rear|row|+
+Bent Over Row (Kettlebell)|Kettlebell|row|bent|+
+Bent Over Row (Backpack)|Reps only|row|bent|+
+Row (Band)|Band|row|seated|+
+Gorilla Row (Kettlebell)|Kettlebell|row|bent|+
+One-Arm Row (Kettlebell)|Kettlebell|row|single|+
+Landmine Row (Single Arm)|Barbell|row|single|+
+Chest-Supported Row (Elbows In, Dumbbell)|Dumbbell|row|supported|+
+Seal Row (Barbell)|Barbell|row|supported|+
+Seal Row (Cambered Bar)|Barbell|row|supported|+
+Towel Doorframe Row|Bodyweight|row|bodyweight|+
+Renegade Row (Kettlebell)|Kettlebell|row|single|!+
+Seated Row (Straight Bar, Cable)|Cable|row|seated|+
+Supinating Row (Cable)|Cable|row|seated|+
+Seated Row (Single Arm Underhand, Cable)|Cable|row|single|+
+Seated Row (Single Arm Neutral, Cable)|Cable|row|single|+
+Rear Delt Row (Single Arm, Cable)|Cable|rear|row|+
+Bench-Supported High Row (Single Arm, Cable)|Cable|vpull|highrow|+
+High Row (Single Arm, Plate-loaded)|Plate-loaded|vpull|highrow|+
+Iso-Lateral Row (Plate-loaded)|Plate-loaded|row|supported|+
+Iso-Lateral Row (Single Arm, Plate-loaded)|Plate-loaded|row|supported|+
+Seated Row (Underhand, Machine)|Machine|row|supported|+
+Face Pull (Bar, Cable)|Cable|rear|facepull|+
+Face Pull (Kneeling, Cable)|Cable|rear|facepull|+
+Face Pull (Seated, Cable)|Cable|rear|facepull|+
+Face Pull (Band)|Band|rear|facepull|+
+Assisted Pull Up (Band)|Band|vpull|wide|+
+Assisted Pull Up (Foot)|Bodyweight|vpull|wide|+
+L-Sit Pull Up|Bodyweight|vpull|wide|!+
+Scapular Pull Up|Bodyweight|vpull|wide|!+
+Towel Hang|Duration|grip|hang|+
+Muscle Up|Bodyweight|vpull|wide|!+
+Lat Pulldown (Seated, Band)|Band|vpull|wide|+
+Lat Pulldown (Kneeling, Band)|Band|vpull|wide|+
+Sit Up (Dumbbell)|Dumbbell|crunch|loaded|+
+Press Sit Up (Barbell)|Barbell|crunch|loaded|!+
+Dead Bug (Dumbbell)|Dumbbell|anti-ext|moving|+
+Decline Crunch (Dumbbell)|Dumbbell|crunch|loaded|+
+RKC Plank|Duration|anti-ext|hold|+
+Body Saw|Reps only|anti-ext|rollout|+
+Plank (On Hands)|Duration|anti-ext|hold|+
+Bear Crawl|Duration|anti-ext|moving|+
+Side Plank (Dumbbell)|Duration|side|hold|+
+Side Plank Lateral Raise (Dumbbell)|Dumbbell|side|hold|!+
+Knee Raise (Dip Bars)|Reps only|leg-raise|hanging|+
+Straight Leg Raise (Weighted, Dip Bars)|Dumbbell|leg-raise|hanging|!+
+L-Sit Hold|Duration|leg-raise|hanging|!+
+Captain's Chair Knee Raise|Reps only|leg-raise|hanging|+
+High-to-Low Cable Chop|Cable|rotation|loaded|+
+Low-to-High Cable Chop|Cable|rotation|loaded|+
+Woodchop (Band)|Band|rotation|loaded|+
+Pallof Press (Band)|Band|rotation|anti|+
+Side Bend (Cable)|Cable|side|bend|+
+Hang Power Clean (Barbell)|Barbell|olympic|clean|!+
+Hang Clean (Barbell)|Barbell|olympic|clean|!+
+Clean and Press (Barbell)|Barbell|olympic|clean|!+
+Clean and Jerk (Barbell)|Barbell|olympic|clean|!+
+Push Jerk (Barbell)|Barbell|ohp|power|!+
+Split Jerk (Barbell)|Barbell|ohp|power|!+
+Snatch (Barbell)|Barbell|olympic|snatch|!+
+Power Snatch (Barbell)|Barbell|olympic|snatch|!+
+Hang Snatch (Barbell)|Barbell|olympic|snatch|!+
+Muscle Snatch (Barbell)|Barbell|olympic|snatch|!+
+Snatch Pull (Barbell)|Barbell|olympic|snatch|!+
+Snatch-Grip High Pull (Barbell)|Barbell|olympic|snatch|!+
+Snatch (Single Arm, Dumbbell)|Dumbbell|olympic|snatch|!+
+Clean and Press (Single Arm, Dumbbell)|Dumbbell|olympic|clean|!+
+Double Clean and Press (Kettlebell)|Kettlebell|olympic|clean|!+
+Squat Thrust|Reps only|conditioning|burpee|+
+Devil Press (Dumbbell)|Dumbbell|conditioning|loaded|!+
+Man Maker (Dumbbell)|Dumbbell|conditioning|loaded|!+
+Turkish Get-Up (Dumbbell)|Dumbbell|getup|getup|!+
+Windmill (Dumbbell)|Dumbbell|getup|windmill|!+
+Windmill (Kettlebell)|Kettlebell|getup|windmill|!+
+Wall Ball|Reps only|complex|thruster|+
+Medicine Ball Throw|Reps only|plyo-push|jump|+
+Vertical Jump|Reps only|plyo|jump|+
+Jump Squat|Reps only|plyo|jump|+
+Pogo Hop|Reps only|plyo|hop|+
+Tuck Jump|Reps only|plyo|jump|+
+Snap Down Landing|Reps only|plyo|land|+
+Jumping Jack|Reps only|conditioning|easy|+
+Box Jump|Reps only|plyo|jump|+
+Broad Jump|Reps only|plyo|jump|+
+Single Leg Hop|Reps only|plyo|hop|+
+Timed Side Hop|Duration|plyo|hop|!+
+Skater Bound|Reps only|plyo|bound|+
+Two-to-One Leg Landing|Reps only|plyo|land|+
+Row (Suspension)|Suspension|row|bodyweight|+
+Bicep Curl (Suspension)|Suspension|curl|standard|+
+Reverse Curl (Suspension)|Suspension|hammer|reverse|+
+Face Pull (Suspension)|Suspension|rear|facepull|+
+Y Raise (Suspension)|Suspension|rear|fly|+
+T Fly (Suspension)|Suspension|rear|fly|+
+I Raise (Suspension)|Suspension|rear|fly|+
+W Fly (Suspension)|Suspension|rear|fly|+
+Shoulder Scarecrow (Suspension)|Suspension|cuff|er|+
+Row (Single Arm, Suspension)|Suspension|row|single|+
+Bicep Curl (Single Arm, Suspension)|Suspension|curl|standard|!+
+Power Pull (Suspension)|Suspension|row|single|!+
+Inverted Row (Suspension)|Suspension|row|bodyweight|+
+Inverted Bicep Curl (Suspension)|Suspension|curl|standard|!+
+Squat (Suspension)|Suspension|squat|bodyweight|+
+Squat to Row (Suspension)|Suspension|squat|bodyweight|!+
+Assisted Hip Hinge (Suspension)|Suspension|hinge-ham|bodyweight|h+
+Assisted Jump Squat (Suspension)|Suspension|plyo|jump|+
+Assisted Lateral Lunge (Suspension)|Suspension|lunge|side|+
+Assisted Reverse Lunge (Suspension)|Suspension|lunge|reverse|+
+Assisted Single-Leg Squat (Suspension)|Suspension|lunge|single|+
+Assisted Single-Leg Hinge (Suspension)|Suspension|hinge-ham|single|h+
+Crossing Balance Lunge (Suspension)|Suspension|lunge|reverse|+
+Resisted Rotation (Suspension)|Suspension|rotation|loaded|+
+Chest Press (Suspension)|Suspension|press-flat|pushup|+
+Chest Fly (Suspension)|Suspension|fly|flat|!+
+Split Fly (Suspension)|Suspension|fly|flat|!+
+Chest Press (Single Leg, Suspension)|Suspension|press-flat|pushup|+
+Clock Press (Suspension)|Suspension|press-flat|pushup|!+
+Triceps Extension (Standing, Suspension)|Suspension|tri-overhead|free|+
+Triceps Extension (Kneeling, Suspension)|Suspension|tri-overhead|free|+
+Kneeling Rollout (Suspension)|Suspension|anti-ext|rollout|+
+Chest Press (Single Arm, Suspension)|Suspension|press-flat|pushup|!+
+Chest Stretch (Suspension)|Duration|mob-shoulder|stretch|+
+High Plank (Suspension)|Duration|anti-ext|hold|+
+Feet-Elevated Push Up (Suspension)|Suspension|press-incline|pushup|+
+Knee Tuck (Suspension)|Suspension|leg-raise|tuck|+
+Pike (Suspension)|Suspension|leg-raise|tuck|+
+Atomic Push Up (Suspension)|Suspension|leg-raise|tuck|!+
+Mountain Climber (Suspension)|Suspension|anti-ext|moving|+
+Body Saw (Suspension)|Suspension|anti-ext|rollout|+
+Inverted Shoulder Press (Suspension)|Suspension|ohp|bodyweight|!+
+Hamstring Curl (Suspension)|Suspension|leg-curl|slide|!+
+Hip Press (Suspension)|Suspension|hinge-glute|bodyweight|h+
+Hamstring Stretch (Suspension)|Duration|mob-hip|stretch|+
+Lunge (Suspension)|Suspension|lunge|split|+
+Sprinter Start (Suspension)|Suspension|lunge|reverse|!+
+Half-Kneeling Hip Flexor Stretch (Suspension)|Duration|mob-hip|stretch|+
+Side Plank (Suspension)|Duration|side|hold|+
+Burpee (Suspension)|Suspension|conditioning|burpee|!+
+90/90 Hip Switch|Reps only|mob-hip|drill|+
+Pilates Mermaid|Reps only|mob-spine|drill|+
+Knee Bend and Straighten|Reps only|mob-knee|drill|+
+Lying Overhead Reach Test|Reps only|mob-shoulder|drill|!+
+Abdominal Stretch 4|Duration|mob-spine|stretch|+
+Thomas Test (Hip Flexors)|Duration|mob-hip|stretch|!+
+Upper-Back Extension on Foam Roller|Reps only|mob-spine|drill|+
+Open Book Rotation|Reps only|mob-spine|drill|+
+Cat Camel|Reps only|mob-spine|drill|+
+Quadruped Thoracic Rotation|Reps only|mob-spine|drill|+
+Frog Rock Back|Reps only|mob-hip|drill|+
+Prone Press Up (Cobra)|Reps only|mob-spine|drill|+
+Abdominal Stretch 1|Duration|mob-spine|stretch|+
+Abdominal Stretch 3|Duration|mob-spine|stretch|+
+Abdominal Stretch 2|Duration|mob-spine|stretch|+
+Half-Kneeling Hip Flexor Rock|Reps only|mob-hip|drill|+
+Ankle Mobilization (Band)|Band|mob-ankle|drill|+
+Knee-to-Wall Ankle Bend|Reps only|mob-ankle|drill|+
+Groin Stretch|Duration|mob-hip|stretch|+
+Leg Swings|Reps only|mob-hip|drill|+
+Single Leg Balance|Duration|balance|hold|+
+Single Leg Balance Reach|Reps only|balance|reach|+
+Walking Knee Hug|Reps only|mob-hip|drill|+
+Wall Shoulder Stretch|Duration|mob-shoulder|stretch|+
+Spiderman Stretch|Reps only|mob-hip|drill|+
+World's Greatest Stretch|Reps only|mob-hip|drill|+
+Ankle Circles|Reps only|mob-ankle|drill|+
+Chin Tuck|Reps only|neck|drill|+
+Side Neck Hold|Duration|neck|hold|+
+Seated Pelvic Tilt|Reps only|mob-spine|drill|+
+Shoulder Rolls|Reps only|mob-shoulder|drill|+
+Seated Chest Opener|Reps only|mob-shoulder|drill|+
+Wrist Extensor Stretch|Duration|mob-wrist|stretch|+
+Wrist Flexor Stretch|Duration|mob-wrist|stretch|+
+Seated Hip Rotation|Reps only|mob-hip|drill|+
+Neck Curl|Reps only|neck|curl|+
+Neck Extension|Reps only|neck|curl|+
+Heel and Toe Walk|Duration|mob-ankle|drill|+
+Tempo Run|Cardio|cardio-run|outdoor|!+
+Running Intervals|Cardio|cardio-run|outdoor|!+
+Cooldown Jog|Cardio|cardio-run|outdoor|!+
+Hill Repeats|Cardio|cardio-run|outdoor|!+
+Trail Run|Cardio|cardio-run|outdoor|+
+High Knees|Duration|conditioning|easy|+
+Bounding|Reps only|plyo|bound|+
+Hiking|Cardio|cardio-walk|outdoor|+
+Single Leg Bound|Reps only|plyo|bound|+
+Lunge Sprint|Reps only|plyo|bound|+
+Cycling Warm-up|Cardio|cardio-cycle|indoor|!+
+Cycling Cooldown|Cardio|cardio-cycle|indoor|!+
+Cycling Intervals|Cardio|cardio-cycle|indoor|!+
+Cycling Sprint|Cardio|cardio-cycle|indoor|!+
+Arc Trainer|Cardio|cardio-full|elliptical|+
+VersaClimber|Cardio|cardio-full|climb|+
+Rowing Intervals|Cardio|cardio-full|row|!+
+Rowing Sprint|Cardio|cardio-full|row|!+
+Battle Ropes|Duration|conditioning|ropes|+
+Sled Push and Pull|Plate-loaded|conditioning|sled|+
+Sled Pull|Plate-loaded|conditioning|sled|+
+Shadow Boxing|Cardio|cardio-full|box|+
+Swim Intervals|Cardio|cardio-full|swim|!+
+Swim Pull Drill|Cardio|cardio-full|swim|!+
+Swim Kick Drill|Cardio|cardio-full|swim|!+
+Backstroke Swim|Cardio|cardio-full|swim|!+
+Breaststroke Swim|Cardio|cardio-full|swim|!+
+Butterfly Swim|Cardio|cardio-full|swim|!+`;
 
   // Pattern label, variant labels, and related patterns: [score 0-100, what still matches].
   const P = {
@@ -344,7 +773,7 @@ Turkish Get-Up (Kettlebell)|Kettlebell|getup|getup|!`;
       rel: { 'press-flat': [74, 'Still a chest press, flat instead of incline, so a little less upper chest'], ohp: [50, 'An upward press, mostly shoulders'] } },
     'press-decline': { label: 'decline / lower chest press', v: { bar: 'barbell press', db: 'dumbbell press', machine: 'machine press', dip: 'dip' },
       rel: { 'press-flat': [76, 'Still a chest press, flat instead of decline'], 'tri-dip': [62, 'A dip with a more upright body, so more triceps'] } },
-    fly: { label: 'chest fly', v: { flat: 'flat fly', incline: 'low-to-high / incline fly', squeeze: 'squeeze press' },
+    fly: { label: 'chest fly', v: { flat: 'flat fly', incline: 'low-to-high / incline fly', squeeze: 'squeeze press', decline: 'high-to-low / decline fly' },
       rel: { 'press-flat': [52, 'Still trains the chest, but as a press, not a fly'] } },
     pullover: { label: 'straight-arm lat move (pullover)', v: { free: 'free-weight pullover', guided: 'cable or machine pullover' },
       rel: { vpull: [58, 'Lats again, but with a bent-arm pull'] } },
@@ -353,8 +782,8 @@ Turkish Get-Up (Kettlebell)|Kettlebell|getup|getup|!`;
     row: { label: 'row for the mid-back', v: { seated: 'seated cable row', 'seated-wide': 'wide-grip seated row', single: 'one arm at a time', supported: 'chest or seat supported row (no lower-back load)', bent: 'bent-over row (lower back holds you)', bodyweight: 'bodyweight row' },
       rel: { vpull: [60, 'Back again, but a vertical pull (more lats)'], rear: [50, 'Upper back again, rear delt focus'] } },
     shrug: { label: 'shrug for the upper traps', v: { guided: 'machine, cable or Smith shrug', free: 'free-weight shrug' }, rel: { carry: [45, 'Traps and grip under load'] } },
-    carry: { label: 'loaded carry', v: { carry: 'carry' }, rel: { shrug: [55, 'Holds a heavy load in the hands for the traps and grip, standing still instead of walking'] } },
-    grip: { label: 'grip hold', v: { hang: 'hang' }, rel: { carry: [55, 'Grip under load, walking'], 'wrist-flex': [45, 'Forearm flexors'] } },
+    carry: { label: 'loaded carry', v: { carry: 'carry', side: 'one-sided carry (more core)' }, rel: { shrug: [55, 'Holds a heavy load in the hands for the traps and grip, standing still instead of walking'] } },
+    grip: { label: 'grip hold', v: { hang: 'hang', pinch: 'plate pinch' }, rel: { carry: [55, 'Grip under load, walking'], 'wrist-flex': [45, 'Forearm flexors'] } },
     'hinge-full': { label: 'deadlift', hinge: 'No hinge (your plan skips them): this works the hips and legs with your back supported or upright',
       rel: { squat: [72, ''], legpress: [70, ''], 'leg-curl': [66, ''] } },
     'hinge-ham': { label: 'hamstring hinge', hinge: 'No hinge (your plan skips them): a leg curl trains the hamstrings without loading your lower back',
@@ -363,7 +792,7 @@ Turkish Get-Up (Kettlebell)|Kettlebell|getup|getup|!`;
       rel: { 'anti-ext': [64, ''] } },
     'hinge-glute': { label: 'hip thrust / bridge', hinge: 'No hip thrust or bridge (your plan skips them): this still trains the glutes',
       rel: { 'kickback-glute': [78, ''], abduction: [64, ''], lunge: [62, ''] } },
-    ohp: { label: 'overhead press', v: { standing: 'standing press', seated: 'seated press (back supported)', landmine: 'landmine press (angled, kinder on shoulders)', power: 'push press (uses the legs)' },
+    ohp: { label: 'overhead press', v: { standing: 'standing press', seated: 'seated press (back supported)', landmine: 'landmine press (angled, kinder on shoulders)', power: 'push press (uses the legs)', bodyweight: 'pike push-up', floor: 'seated or lying on the floor, no leg drive', hold: 'overhead hold' },
       rel: { 'press-incline': [50, 'A press with more chest'], front: [48, 'Front delts only, no press'] } },
     lateral: { label: 'lateral raise for the side delts', v: { raise: 'lateral raise', y: 'Y raise' },
       rel: { upright: [62, 'Side delts again, as a pull to the chest (keep the elbows below the shoulders)'] } },
@@ -371,16 +800,16 @@ Turkish Get-Up (Kettlebell)|Kettlebell|getup|getup|!`;
     front: { label: 'front raise', v: { raise: 'front raise' }, rel: { ohp: [55, 'Front delts again, as a press'] } },
     rear: { label: 'rear delt move', v: { fly: 'reverse fly', facepull: 'face pull (adds external rotation)', row: 'wide-elbow row' },
       rel: { cuff: [45, 'Shoulder external rotation only'] } },
-    cuff: { label: 'rotator cuff external rotation', v: { er: 'external rotation' }, rel: { rear: [60, 'Rear shoulder again; the face pull also rotates the arm outward'] } },
+    cuff: { label: 'rotator cuff external rotation', v: { er: 'external rotation', ir: 'internal rotation' }, rel: { rear: [60, 'Rear shoulder again; the face pull also rotates the arm outward'] } },
     curl: { label: 'biceps curl', v: { standard: 'standard curl', drag: 'drag curl', stretch: 'arm behind the body (biceps stretched)', preacher: 'arm in front (preacher style)' },
       rel: { hammer: [60, 'Still a curl, neutral or overhand grip, so more brachialis and forearm'] } },
     hammer: { label: 'hammer / reverse curl', v: { neutral: 'neutral grip', reverse: 'overhand grip' },
       rel: { curl: [58, 'Still a curl, palms up, so more biceps'] } },
     'wrist-flex': { label: 'wrist curl', v: { curl: 'wrist curl' }, rel: { 'wrist-ext': [40, 'The opposite forearm muscles'] } },
-    'wrist-ext': { label: 'reverse wrist curl', v: { curl: 'reverse wrist curl' }, rel: { hammer: [50, 'Forearm extensors work in a reverse curl too'] } },
+    'wrist-ext': { label: 'reverse wrist curl', v: { curl: 'reverse wrist curl', roller: 'wrist roller', rotate: 'forearm rotation' }, rel: { hammer: [50, 'Forearm extensors work in a reverse curl too'] } },
     'tri-press': { label: 'close-grip press for the triceps', v: { bar: 'bar press', pushup: 'close push-up' },
       rel: { 'tri-dip': [70, 'Another compound triceps press'], 'press-flat': [52, 'A press with more chest'] } },
-    'tri-dip': { label: 'triceps dip', v: { bodyweight: 'bodyweight dip', machine: 'machine dip' },
+    'tri-dip': { label: 'triceps dip', v: { bodyweight: 'bodyweight dip', machine: 'machine dip', hold: 'top hold' },
       rel: { 'tri-press': [70, 'Another compound triceps press'], pushdown: [62, 'Triceps again, isolated'] } },
     pushdown: { label: 'triceps pushdown', v: { bar: 'bar pushdown', rope: 'rope pushdown', single: 'one arm at a time' },
       rel: { kickback: [66, 'Triceps again, arm by the side'], 'tri-lying': [60, 'Triceps again, arm angled up (more long head)'], 'tri-overhead': [58, 'Triceps again, arm overhead (more long head)'] } },
@@ -393,27 +822,38 @@ Turkish Get-Up (Kettlebell)|Kettlebell|getup|getup|!`;
       rel: { legpress: [76, 'Same knee and hip action, back fully supported'], lunge: [58, 'Legs one at a time'] } },
     legpress: { label: 'leg press', v: { both: 'both legs', single: 'one leg' },
       rel: { squat: [74, 'Same knee and hip action, standing'], lunge: [55, 'Legs one at a time'] } },
-    lunge: { label: 'split squat / lunge', v: { split: 'split squat (feet stay put)', reverse: 'reverse lunge', forward: 'forward or walking lunge', step: 'step-up' },
+    lunge: { label: 'split squat / lunge', v: { split: 'split squat (feet stay put)', reverse: 'reverse lunge', forward: 'forward or walking lunge', step: 'step-up', side: 'side lunge (more inner thigh)', single: 'single-leg squat' },
       rel: { legpress: [58, 'Legs again, both together and supported'], squat: [56, 'Legs again, both together'] } },
     'knee-ext': { label: 'leg extension for the quads', v: { machine: 'both legs', single: 'one leg', bodyweight: 'sissy squat' }, rel: { squat: [45, 'Quads in a compound move'] } },
-    'leg-curl': { label: 'leg curl for the hamstrings', v: { lying: 'lying curl', seated: 'seated curl (hips bent, hamstrings more stretched)', standing: 'standing one-leg curl' }, rel: {} },
+    'leg-curl': { label: 'leg curl for the hamstrings', v: { lying: 'lying curl', seated: 'seated curl (hips bent, hamstrings more stretched)', standing: 'standing one-leg curl', slide: 'floor curl with sliders, ball or straps' }, rel: {} },
     'kickback-glute': { label: 'glute kickback', v: { kick: 'kickback' }, rel: { abduction: [58, 'Glutes again, pushing the knee out'], lunge: [55, 'Glutes in a step-up or lunge'] } },
     abduction: { label: 'hip abduction', v: { out: 'abduction' }, rel: { 'kickback-glute': [58, 'Glutes again, kicking back'] } },
     adduction: { label: 'hip adduction', v: { in: 'adduction', hold: 'side plank hold' }, rel: { squat: [40, 'Wide-stance squats use the inner thigh'] } },
     calf: { label: 'calf raise', v: { straight: 'straight-knee raise', bent: 'bent-knee seated raise (mostly soleus)' }, rel: {} },
     crunch: { label: 'crunch (spine flexion)', v: { loaded: 'weighted', bodyweight: 'bodyweight' }, rel: { 'leg-raise': [64, 'Abs again, curling the hips up instead of the chest'] } },
-    'leg-raise': { label: 'leg / knee raise', v: { hanging: 'hanging', lying: 'lying on the floor' }, rel: { crunch: [62, 'Abs again, curling the chest down'] } },
+    'leg-raise': { label: 'leg / knee raise', v: { hanging: 'hanging', lying: 'lying on the floor', tuck: 'knee tuck or pike in straps' }, rel: { crunch: [62, 'Abs again, curling the chest down'] } },
     'anti-ext': { label: 'core bracing (anti-extension)', v: { hold: 'hold', moving: 'moving limbs', rollout: 'rollout', backstab: 'back-side bracing' }, rel: { side: [50, 'Bracing again, side on'] } },
     rotation: { label: 'rotation / anti-rotation for the obliques', v: { twist: 'twist', loaded: 'loaded rotation', anti: 'resist the twist' }, rel: { side: [62, 'Obliques again, side bending or holding'] } },
     side: { label: 'side bend / side hold for the obliques', v: { hold: 'hold', bend: 'side bend' }, rel: { rotation: [62, 'Obliques again, rotating'] } },
     'cardio-walk': { label: 'low-impact walking cardio', v: { indoor: 'treadmill', outdoor: 'outdoors', stairs: 'stairs' }, rel: { 'cardio-cycle': [70, 'Steady cardio, seated, no impact'], 'cardio-full': [66, 'Steady cardio, arms and legs'] } },
     'cardio-run': { label: 'running cardio', v: { indoor: 'treadmill', outdoor: 'outdoors', rope: 'jump rope' }, rel: { 'cardio-full': [66, 'Hard cardio, low impact'], 'cardio-cycle': [64, 'Hard cardio, no impact'] } },
     'cardio-cycle': { label: 'cycling cardio', v: { indoor: 'indoor bike', outdoor: 'outdoors', arms: 'with arms (air bike)' }, rel: { 'cardio-full': [68, 'Steady cardio, arms and legs'], 'cardio-walk': [64, 'Steady cardio, on your feet'] } },
-    'cardio-full': { label: 'whole-body cardio machine', v: { row: 'rowing', ski: 'ski erg', elliptical: 'elliptical', swim: 'swimming' }, rel: { 'cardio-cycle': [68, 'Steady cardio, legs only'], 'cardio-walk': [62, 'Steady cardio, on your feet'] } },
-    conditioning: { label: 'bodyweight conditioning', v: { burpee: 'burpee' }, rel: { 'anti-ext': [40, ''] } },
+    'cardio-full': { label: 'whole-body cardio machine', v: { row: 'rowing', ski: 'ski erg', elliptical: 'elliptical', swim: 'swimming', climb: 'climbing machine', box: 'shadow boxing' }, rel: { 'cardio-cycle': [68, 'Steady cardio, legs only'], 'cardio-walk': [62, 'Steady cardio, on your feet'] } },
+    conditioning: { label: 'bodyweight conditioning', v: { burpee: 'burpee', easy: 'easy pace, on the spot', loaded: 'with weights', ropes: 'battle ropes', sled: 'sled work' }, rel: { 'anti-ext': [40, ''] } },
     complex: { label: 'squat-to-press complex', v: { thruster: 'thruster' }, rel: { squat: [50, 'Only the squat half'], ohp: [45, 'Only the press half'] } },
-    olympic: { label: 'Olympic lift', v: { clean: 'clean' }, rel: {} },
-    getup: { label: 'Turkish get-up', v: { getup: 'get-up' }, rel: {} }
+    olympic: { label: 'Olympic lift', v: { clean: 'clean', snatch: 'snatch' }, rel: {} },
+    getup: { label: 'get-up or windmill', v: { getup: 'get-up', windmill: 'windmill' }, rel: {} },
+    tib: { label: 'shin raise', v: { raise: 'toes-up raise' }, rel: {} },
+    plyo: { label: 'jump', v: { jump: 'two-leg jump', hop: 'small quick hops', land: 'landing practice', bound: 'side or forward bounds' }, rel: {} },
+    'plyo-push': { label: 'explosive push', v: { jump: 'explosive push' }, rel: { 'press-flat': [58, 'The same push without leaving the floor'] } },
+    balance: { label: 'one-leg balance', v: { hold: 'hold', reach: 'with a reach' }, rel: { 'mob-ankle': [66, 'Ankle control again'] } },
+    neck: { label: 'neck exercise', v: { curl: 'neck curl or extension', drill: 'chin tuck', hold: 'hold' }, rel: {} },
+    'mob-hip': { label: 'hip mobility move', v: { drill: 'moving drill', stretch: 'held stretch' }, rel: {} },
+    'mob-spine': { label: 'back and trunk mobility move', v: { drill: 'moving drill', stretch: 'held stretch' }, rel: {} },
+    'mob-shoulder': { label: 'shoulder mobility move', v: { drill: 'moving drill', stretch: 'held stretch', loaded: 'halo with a weight' }, rel: {} },
+    'mob-ankle': { label: 'ankle mobility move', v: { drill: 'moving drill' }, rel: { balance: [62, 'Ankle control again, standing on one leg'] } },
+    'mob-knee': { label: 'knee mobility move', v: { drill: 'moving drill' }, rel: { 'mob-hip': [62, 'Leg mobility again, more at the hip'] } },
+    'mob-wrist': { label: 'wrist stretch', v: { stretch: 'held stretch' }, rel: {} }
   };
 
   // Hand-pinned first picks for Aziz's plan lifts, from the "Exercise swaps for avoided lifts"
@@ -468,13 +908,15 @@ Turkish Get-Up (Kettlebell)|Kettlebell|getup|getup|!`;
     'Smith machine': 'Smith machine: the bar runs on rails, no balancing; the weight feels different from a free bar',
     'Cable': 'Cable: even tension through the whole rep; stack numbers differ between gyms',
     'Assisted': 'Assisted machine: the counterweight helps, so more weight makes it easier',
+    'Band': 'Band: light to carry and hardest at the end of the pull; use a thicker band or more reps, there is no weight to log',
+    'Suspension': 'Suspension straps: walk your feet to make it harder or easier, there is no weight to log',
     'Bodyweight': 'Bodyweight: no kit needed; add reps or a load to match the effort',
     'Reps only': 'Bodyweight: no kit needed; add reps to match the effort',
     'Duration': 'A timed hold instead of reps'
   };
   const GUIDED = { 'Machine': 1, 'Plate-loaded': 1, 'Smith machine': 1, 'Cable': 1, 'Assisted': 1 };
   const FREE = { 'Barbell': 1, 'Dumbbell': 1, 'Kettlebell': 1 };
-  const BODY = { 'Bodyweight': 1, 'Reps only': 1, 'Duration': 1 };
+  const BODY = { 'Band': 1, 'Suspension': 1, 'Bodyweight': 1, 'Reps only': 1, 'Duration': 1 };
   const eqGroup = e => GUIDED[e] ? 'g' : FREE[e] ? 'f' : BODY[e] ? 'b' : e;
   const MIN_SCORE = 70;
   const EQ_VARIANT = { bar: 1, db: 1, machine: 1, cable: 1, guided: 1, free: 1 };
@@ -483,7 +925,7 @@ Turkish Get-Up (Kettlebell)|Kettlebell|getup|getup|!`;
   const LIST = [], BY = {};
   SRC.trim().split('\n').forEach(line => {
     const [name, eq, pattern, variant, flags] = line.split('|');
-    const e = { name, eq, pattern, variant, noSuggest: /!|h/.test(flags || ''), hinge: /h/.test(flags || ''), single: /single|one-arm|one arm|single leg|single-leg/i.test(name) };
+    const e = { name, eq, pattern, variant, noSuggest: /!|h/.test(flags || ''), hinge: /h/.test(flags || ''), added: /\+/.test(flags || ''), single: /single|one-arm|one arm|single leg|single-leg/i.test(name) };
     LIST.push(e); BY[norm(name)] = e;
   });
   const profile = name => BY[norm(name)] || null;
@@ -497,8 +939,8 @@ Turkish Get-Up (Kettlebell)|Kettlebell|getup|getup|!`;
     else if (pat.hinge) what = pat.hinge;
     else what = ((pat.rel || {})[c.pattern] || [0, ''])[1] || ('Close match: ' + cp.label);
     let eq = '';
-    if (c.pattern.indexOf('cardio') === 0) eq = '';
-    else if (c.eq === src.eq) eq = 'Same equipment, but find your own working weight';
+    if (c.pattern.indexOf('cardio') === 0) eq = rel === 'same' && !say ? 'Go by effort and time' : '';
+    else if (c.eq === src.eq) eq = BODY[c.eq] ? 'Same equipment, match the effort with reps or time' : 'Same equipment, but find your own working weight';
     else eq = EQ_SAY[c.eq] || c.eq;
     return what + (eq ? '. ' + eq + '.' : '.');
   }
@@ -527,9 +969,11 @@ Turkish Get-Up (Kettlebell)|Kettlebell|getup|getup|!`;
       const isKnown = known.has(norm(c.name)); if (isKnown) score += 6;
       const hurt = !!(o.hurt && o.hurt(c.name)); // sorted last below
       if (score < MIN_SCORE) return;
-      out.push({ name: c.name, eq: c.eq, score, relation, known: isKnown, hurt, why: reasonFor(src, c, relation) });
+      // Proven picks first; the added ones only fill what is left.
+      const rank = score - (c.added && !src.added && !isKnown ? 45 : 0);
+      out.push({ name: c.name, eq: c.eq, score, rank, relation, known: isKnown, added: c.added, hurt, why: reasonFor(src, c, relation) });
     });
-    out.sort((a, b) => (a.hurt - b.hurt) || b.score - a.score || a.name.localeCompare(b.name));
+    out.sort((a, b) => (a.hurt - b.hurt) || b.rank - a.rank || a.name.localeCompare(b.name));
     const items = out.slice(0, limit);
     let gap = null;
     if (!items.length) gap = 'No safe like-for-like swap for ' + src.name + ' in the library, so Mizan is not guessing. Pick one yourself from the list below.';
