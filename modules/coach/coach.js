@@ -458,7 +458,9 @@ const Coach = (() => {
     if (eatenItems.length) ctx.eatenToday = eatenItems.slice(0, 30);
     if (eatenItems.length) { const ef = (d0.food || []).filter(x => x && x.eaten === true); ctx.todaySoFar.eatenCarbs = Math.round(ef.reduce((a, x) => a + (num(x.c) || 0), 0)); ctx.todaySoFar.eatenFat = Math.round(ef.reduce((a, x) => a + (num(x.f) || 0), 0)); }
     if (T.carbsLo != null || T.carbsHi != null) ctx.targets.carbs = [T.carbsLo, T.carbsHi]; if (T.fatLo != null || T.fatHi != null) ctx.targets.fat = [T.fatLo, T.fatHi];
-    const meals = Object.values(docs.meals || {}).filter(m => m && m.name && Array.isArray(m.items));
+    const pm = ((docs.prefs || {}).main) || {}, off = Object.keys(pm.autoFoodsRetired || {}).filter(id => !(pm.autoFoods || {})[id]); // foods taken off the fixed list
+    const meals = Object.values(docs.meals || {}).filter(m => m && m.name && Array.isArray(m.items))
+      .map(m => off.length ? Object.assign({}, m, { items: m.items.filter(i => !(i && off.some(id => String(i.name || "").toLowerCase().includes(id)))) }) : m);
     if (meals.length) ctx.savedMeals = meals.sort((a, b) => (b.uses || 0) - (a.uses || 0)).slice(0, 12).map(m => ({ name: m.name, kcal: Math.round(m.items.reduce((s_, i) => s_ + (num(i.kcal) || 0), 0)), protein: Math.round(m.items.reduce((s_, i) => s_ + (num(i.p) || 0), 0)) }));
     const menu = (docs.menus || {})[today];
     if (menu && Array.isArray(menu.items)) ctx.menuToday = menu.items.filter(i => i && i.name && !i.skip).slice(0, 40).map(i => ({ name: i.name, kcal: num(i.kcal), protein: num(i.p != null ? i.p : i.protein) }));

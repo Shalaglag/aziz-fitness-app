@@ -97935,7 +97935,9 @@ window.Coach = (() => {
     if (eatenItems.length) ctx.eatenToday = eatenItems.slice(0, 30);
     if (eatenItems.length) { const ef = (d0.food || []).filter(x => x && x.eaten === true); ctx.todaySoFar.eatenCarbs = Math.round(ef.reduce((a, x) => a + (num(x.c) || 0), 0)); ctx.todaySoFar.eatenFat = Math.round(ef.reduce((a, x) => a + (num(x.f) || 0), 0)); }
     if (T.carbsLo != null || T.carbsHi != null) ctx.targets.carbs = [T.carbsLo, T.carbsHi]; if (T.fatLo != null || T.fatHi != null) ctx.targets.fat = [T.fatLo, T.fatHi];
-    const meals = Object.values(docs.meals || {}).filter(m => m && m.name && Array.isArray(m.items));
+    const pm = ((docs.prefs || {}).main) || {}, off = Object.keys(pm.autoFoodsRetired || {}).filter(id => !(pm.autoFoods || {})[id]); // foods taken off the fixed list
+    const meals = Object.values(docs.meals || {}).filter(m => m && m.name && Array.isArray(m.items))
+      .map(m => off.length ? Object.assign({}, m, { items: m.items.filter(i => !(i && off.some(id => String(i.name || "").toLowerCase().includes(id)))) }) : m);
     if (meals.length) ctx.savedMeals = meals.sort((a, b) => (b.uses || 0) - (a.uses || 0)).slice(0, 12).map(m => ({ name: m.name, kcal: Math.round(m.items.reduce((s_, i) => s_ + (num(i.kcal) || 0), 0)), protein: Math.round(m.items.reduce((s_, i) => s_ + (num(i.p) || 0), 0)) }));
     const menu = (docs.menus || {})[today];
     if (menu && Array.isArray(menu.items)) ctx.menuToday = menu.items.filter(i => i && i.name && !i.skip).slice(0, 40).map(i => ({ name: i.name, kcal: num(i.kcal), protein: num(i.p != null ? i.p : i.protein) }));
@@ -104654,7 +104656,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = CalendarRe
   const ST = { date: '', items: null, warnings: [], source: '', busy: '', error: '', text: '', showText: false, result: null, opts: { adonis: null, onlyConfirmed: false, priority: 'protein', avoid: [], lockSnacks: [] }, canImage: null, ctl: null, loadedFor: '' };
   let H = null;
   // Adonis in the plan: the tick box when it was touched, otherwise whether it is one of this account's fixed foods.
-  const adonisOn = () => ST.opts.adonis == null ? !(H && H.adonis) || !!H.adonis() : !!ST.opts.adonis;
+  // Not on the list: no tick box and never in the plan, whatever was ticked before.
+  const adonisListed = () => !(H && H.adonis) || !!H.adonis();
+  const adonisOn = () => adonisListed() && (ST.opts.adonis == null || !!ST.opts.adonis);
 
   function sync() {
     const d = H.date();
@@ -104790,6 +104794,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = CalendarRe
     // A locked snack pair that no longer fits (menu changed, items skipped): fall back to free snacks.
     if (ST.opts.lockSnacks.length && (!ST.result.options || !ST.result.options.length)) { ST.opts.lockSnacks = []; ST.result = optimize(ST.items, H.engine, { dayType: dt, adonis: adonisOn(), dislikes: H.dislikes(), targets: H.targets ? H.targets(d) : null, onlyConfirmed: ST.opts.onlyConfirmed, top: 3, priority: ST.opts.priority, avoid: ST.opts.avoid }); }
     ST.result.dayType = dt;
+    ST.result.withAdonis = adonisOn();
   }
   // Priority and leave-out words are remembered (host.setPickPrefs, synced) so the next menu uses them too.
   function loadPick() {
@@ -105018,6 +105023,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = CalendarRe
     const accept = 'application/pdf,.pdf' + (ST.canImage === false ? '' : ',image/*');
     const T = H.engine.targetsFrom ? H.engine.targetsFrom(H.targets ? H.targets(date) : null) : H.engine.TARGETS;
     const has = ST.items && ST.items.length;
+    // A plan worked out before the account's fixed foods had loaded (or changed) is worked out again.
+    if (ST.result && ST.result.withAdonis !== adonisOn()) ST.result = null;
     if (has && !ST.result && !ST.busy) { try { runOptimizer(); } catch (e) { ST.result = null; } }
     const flagged = has ? ST.items.filter(it => it.needsCheck && !it.skip).length : 0;
     return `<div class="card mi" id="menuPicker">
@@ -105038,7 +105045,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = CalendarRe
         <details class="mi-alt mi-menu"${flagged ? ' open' : ''}><summary><span class="mi-sum" style="margin-left:0">Menu items (${ST.items.length}) and settings</span></summary>
           ${itemsTable(ST.items, bans, T)}
           <div class="row" style="flex-wrap:wrap;gap:12px">
-            <label class="mi-sub"><input type="checkbox" id="miAdonis"${adonisOn() ? ' checked' : ''}> Adonis cookie dough</label>
+            ${adonisListed() ? `<label class="mi-sub"><input type="checkbox" id="miAdonis"${adonisOn() ? ' checked' : ''}> Adonis cookie dough</label>` : ''}
             <label class="mi-sub"><input type="checkbox" id="miConfirmed"${ST.opts.onlyConfirmed ? ' checked' : ''}> Only use checked numbers</label>
           </div>
         </details>` : ''}
@@ -108347,7 +108354,7 @@ const coachActions = {
       return {ok:+(S.docs.prefs.main?.profile?.cutKcal)===Math.round(+a.kcal), message:"Calorie target is now "+coachFmt(+a.kcal)+" kcal. Change it any time in Settings, Your numbers."};
     }
     if(a.type==="add_saved_meal"){
-      const m=coachMeal(a.name); const r=SavedMeals.applyToDay(getDay(TODAY),m,{uid});
+      const m=coachMeal(a.name); const r=SavedMeals.applyToDay(getDay(TODAY),afMeal(m),{uid});
       if(!r.added.length) return {ok:false, message:"Everything in "+m.name+" is already on today."};
       saveDay(r.day); put("meals",m.id,SavedMeals.markUsed(m),{quiet:true});
       return {ok:true, message:"Added "+r.added.length+" item"+(r.added.length===1?"":"s")+" to Food. Tick them as you eat."};
@@ -108812,7 +108819,7 @@ function foodSheet(d, day, training){
       <tbody>${SNACKS.map((s,i)=>`<tr class="${s[0]==="Banned"?"banned":""}"><td>${s[0]==="Banned"?"":mgBadge({kcal:s[2],p:s[3],c:s[4],f:s[5]},"snack")+" "}${s[1]}<br><small class="muted">${s[0]==="Banned"?"Never pick":s[0]}</small></td><td class="n">${s[2]}</td><td class="n">${s[3]}</td><td class="n">${s[4]}</td><td class="n">${s[5]}</td><td>${s[0]==="Banned"?"":`<button class="btn ghost small" data-act="snack" data-i="${i}">Add</button>`}</td></tr>`).join("")}</tbody></table></div>
       <p class="muted" style="font-size:.85rem">With Meal 1 (pre-workout) prefer fruit or a light sweet. Nuts and Pro Mud Cake fit better with Meal 2.</p></div>`;
   else if(tab==="search") body = waysHtml(null) + `<div id="flHost"></div>` + foodSuggestHtml(d, day);
-  else if(tab==="saved") body = safeMod("Recipes",()=>Recipes.listHtml(S.docs.recipes)) + safeMod("SavedMeals",()=>SavedMeals.cardHTML(S.docs.meals,{day})) + safeMod("CopyMeals",()=>CopyMeals.cardHTML(day,{today:TODAY,days:S.docs.days,open:view.open.cm}));
+  else if(tab==="saved") body = safeMod("Recipes",()=>Recipes.listHtml(S.docs.recipes)) + safeMod("SavedMeals",()=>SavedMeals.cardHTML(afMeals(),{day})) + safeMod("CopyMeals",()=>CopyMeals.cardHTML(day,{today:TODAY,days:S.docs.days,open:view.open.cm}));
   else if(tab==="menu" && !window.MenuImport) body = pickerCard(d, training);
   else { // Scan: one card at a time (Barcode, Photo, Describe, Label); Describe is the photo card with the text box in front.
     const mode=fs.scan||"photo";
@@ -109261,6 +109268,18 @@ function afOn(id){ const p=S.docs.prefs.main||{}; return !window.AutoFoods || !A
 /* A food whose fixed-food rule this account took off (prefs/main.autoFoodsRetired, e.g. Adonis) is no longer
  * suggested from favourites, recents or history either. Search still finds it, and logged days keep it. */
 function afGone(name){ const p=S.docs.prefs.main||{}, n=String(name||"").toLowerCase(); return Object.keys(p.autoFoodsRetired||{}).some(id=>!afOn(id) && n.includes(id)); }
+/* Once per retired fixed food: its unticked rows from today on that came from the menu plan or a copied day (no auto
+ * mark, so AutoFoods.retire left them) are removed. Ticked rows and earlier days are never touched. */
+function afSweep(){
+  const prefs=S.docs.prefs.main||{}, done=prefs.autoFoodsSwept||{};
+  const ids=Object.keys(prefs.autoFoodsRetired||{}).filter(id=>!done[id] && !afOn(id)); if(!ids.length) return;
+  const hit=r=>r && !r.eaten && ids.some(id=>String(r.name||"").toLowerCase().includes(id));
+  Object.keys(S.docs.days).filter(d=>d>=TODAY && ((S.docs.days[d]||{}).food||[]).some(hit)).forEach(d=>{ const day=clone(S.docs.days[d]); day.food=day.food.filter(r=>!hit(r)); put("days",d,day,{quiet:true}); });
+  const p=clone(prefs); p.autoFoodsSwept=Object.assign({},done,Object.fromEntries(ids.map(id=>[id,TODAY]))); put("prefs","main",p,{quiet:true});
+}
+/* A saved combo without the foods this account took off its list: what is shown, totalled and added. The stored combo keeps them. */
+function afMeal(m){ return m && Array.isArray(m.items) && m.items.some(i=>i&&afGone(i.name)) ? {...m, items:m.items.filter(i=>!(i&&afGone(i.name)))} : m; }
+function afMeals(){ return Object.fromEntries(Object.entries(S.docs.meals||{}).map(([k,m])=>[k,afMeal(m)]).filter(([,m])=>m && !(Array.isArray(m.items)&&!m.items.length))); }
 function afNames(){ try{ return AutoFoods.list((S.docs.prefs.main||{}).autoFoods).filter(r=>!r.off).map(r=>String(r.name).split(" (")[0].split(" ").slice(0,2).join(" ")).slice(0,3).join(", "); }catch(e){ return ""; } }
 function afCardHtml(day,training,type){ return AutoFoods.html((S.docs.prefs.main||{}).autoFoods,{day,training,type,hasDrinks:!!window.SuppDrinks,edit:view.afEdit}); }
 /* One account's fixed food taken off its list by the Mizan service (features.retireFixed on /v1/link/status, owner only;
@@ -109284,6 +109303,7 @@ function autoFoodsTick(){
   if(!window.AutoFoods) return;
   if(S.mode==="loading" || (S.mode==="sync" && !(S.synced.has("days") && S.synced.has("prefs")))) return;
   if(afRetireId) afRetire();
+  afSweep();
   let prefs=S.docs.prefs.main||{};
   const seeded=AutoFoods.seed(prefs); if(seeded){ prefs=seeded; put("prefs","main",prefs,{quiet:true}); }
   const d=view.date; if(d<TODAY) return;
@@ -109466,15 +109486,15 @@ main.addEventListener("click",e=>{
     const m=clone(S.docs.prefs.main||{}); m.foodStock=st; put("prefs","main",m); toast(inp.value.trim()===""?"Not tracking "+f.name.split(" (")[0]+" any more.":"Saved: "+Math.round(+inp.value)+" left."); }
   else if(a==="quick"){ const f=fixedItem(el.dataset.k); if(f){ addFood({...f}); toast("Added "+f.name.split(" (")[0]); } }
   else if(a==="snack"){ const s=SNACKS[+el.dataset.i]; addFood({name:s[1],slot:"Snack",kcal:s[2],p:s[3],c:s[4],f:s[5]}); toast("Added "+s[1]); }
-  else if(a==="meal-add"){ const m=S.docs.meals[el.dataset.id]; if(!m) return; const r=SavedMeals.applyToDay(getDay(d),m,{uid}); put("meals",m.id,SavedMeals.markUsed(m),{quiet:true}); if(r.added.length){ saveDay(r.day); toast("Added "+m.name+(r.skipped.length?" ("+r.skipped.length+" already on the day)":"")+". Tick items as you eat them."); } else toast("Everything in "+m.name+" is already on this day"); }
+  else if(a==="meal-add"){ const m=S.docs.meals[el.dataset.id]; if(!m) return; const r=SavedMeals.applyToDay(getDay(d),afMeal(m),{uid}); put("meals",m.id,SavedMeals.markUsed(m),{quiet:true}); if(r.added.length){ saveDay(r.day); toast("Added "+m.name+(r.skipped.length?" ("+r.skipped.length+" already on the day)":"")+". Tick items as you eat them."); } else toast("Everything in "+m.name+" is already on this day"); }
   else if(a==="meal-del"){ if(el.dataset.confirm){ const mid=el.dataset.id, old=S.docs.meals[mid]; remove("meals",mid); if(old) undoToast("Deleted "+(old.name||"meal"), ()=>put("meals",mid,old)); } else { el.dataset.confirm="1"; el.textContent="Delete?"; el.classList.add("confirm"); } }
   else if(a==="delfood"){ if(view.foodSheet && view.foodSheet.edit===el.dataset.id) view.foodSheet=null; let day=getDay(d); const idx=day.food.findIndex(i=>i.id===el.dataset.id), item=day.food[idx]; day.food=day.food.filter(i=>i.id!==el.dataset.id); if(window.AutoFoods) day=AutoFoods.onRemove(day,item); saveDay(day); if(item) undoToast("Removed "+(item.name||"item")+(item.auto?" (skipped today)":""), ()=>{ let cur=getDay(d); if(cur.food.some(i=>i.id===item.id)) return; cur.food=cur.food.slice(); cur.food.splice(Math.min(idx,cur.food.length),0,item); if(window.AutoFoods) cur=AutoFoods.onRestore(cur,item); saveDay(cur); }); }
   else if(a==="cm-copy"){ const f=CopyMeals.readForm(document); if(!f.date){ toast("Pick a date to copy to"); return; } if(f.date===d){ toast("That is the same day. Pick another date."); return; } const r=CopyMeals.copyToDay(getDay(f.date), CopyMeals.select(getDay(d), f.ids), {uid, slot:f.slot, eaten:f.eaten}); const label=CopyMeals.fmt(f.date,TODAY); if(!r.added.length){ toast(CopyMeals.summary(r,label)); return; } const ids=r.added.map(i=>i.id); if(el.dataset.go) view.date=f.date; put("days",f.date,r.day); if(el.dataset.go) window.scrollTo(0,0); undoToast(CopyMeals.summary(r,label), ()=>put("days",f.date,CopyMeals.removeIds(getDay(f.date),ids))); }
-  else if(a==="cm-pull"){ const src=el.dataset.date||CopyMeals.readForm(document).from; if(!src){ toast("Pick a date to copy from"); return; } if(src===d){ toast("That is the same day. Pick another date."); return; } const r=CopyMeals.copyDay(getDay(src), getDay(d), {uid}); if(!r.added.length){ toast(r.skipped.length?"Everything from "+CopyMeals.fmt(src,TODAY)+" is already here":"Nothing logged on "+CopyMeals.fmt(src,TODAY)); return; } const ids=r.added.map(i=>i.id); saveDay(r.day); undoToast(CopyMeals.summary(r,CopyMeals.fmt(d,TODAY))+" from "+CopyMeals.fmt(src,TODAY), ()=>saveDay(CopyMeals.removeIds(getDay(d),ids))); }
+  else if(a==="cm-pull"){ const src=el.dataset.date||CopyMeals.readForm(document).from; if(!src){ toast("Pick a date to copy from"); return; } if(src===d){ toast("That is the same day. Pick another date."); return; } const from=getDay(src); from.food=from.food.filter(i=>!afGone(i.name)); const r=CopyMeals.copyDay(from, getDay(d), {uid}); if(!r.added.length){ toast(r.skipped.length?"Everything from "+CopyMeals.fmt(src,TODAY)+" is already here":"Nothing logged on "+CopyMeals.fmt(src,TODAY)); return; } const ids=r.added.map(i=>i.id); saveDay(r.day); undoToast(CopyMeals.summary(r,CopyMeals.fmt(d,TODAY))+" from "+CopyMeals.fmt(src,TODAY), ()=>saveDay(CopyMeals.removeIds(getDay(d),ids))); }
   else if(a==="cm-date"){ CopyMeals.setDate(document, el.dataset.date); }
   else if(a==="cm-all"){ CopyMeals.selectAll(document, el.dataset.on==="1"); }
   else if(a==="plannext"){ view.date=addDays(TODAY,1); render(); window.scrollTo(0,0); toast("Planning tomorrow. Add food with Eaten now off; tick it tomorrow as you eat."); }
-  else if(a==="copyday"){ const day=getDay(d), nd=addDays(d,1), next=getDay(nd); next.food=next.food.concat(day.food.map(i=>({...i,id:uid(),eaten:false}))); put("days",nd,next); view.date=nd; toast("Copied to "+fmt(nd)); }
+  else if(a==="copyday"){ const day=getDay(d), nd=addDays(d,1), next=getDay(nd); next.food=next.food.concat(day.food.filter(i=>!afGone(i.name)).map(i=>({...i,id:uid(),eaten:false}))); put("days",nd,next); view.date=nd; toast("Copied to "+fmt(nd)); }
   else if(a==="clearday"){ if(el.dataset.confirm){ const day=getDay(d); day.food=[]; saveDay(day); } else { el.dataset.confirm="1"; el.textContent="Tap again to clear"; } }
   else if(a==="swap"){ openSwap(el.dataset.n); }
   else if(a==="unswap"){ doSwap(el.dataset.n, null); }
