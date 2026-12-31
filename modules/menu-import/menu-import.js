@@ -667,7 +667,9 @@
   const ST = { date: '', items: null, warnings: [], source: '', busy: '', error: '', text: '', showText: false, result: null, opts: { adonis: null, onlyConfirmed: false, priority: 'protein', avoid: [], lockSnacks: [] }, canImage: null, ctl: null, loadedFor: '' };
   let H = null;
   // Adonis in the plan: the tick box when it was touched, otherwise whether it is one of this account's fixed foods.
-  const adonisOn = () => ST.opts.adonis == null ? !(H && H.adonis) || !!H.adonis() : !!ST.opts.adonis;
+  // Not on the list: no tick box and never in the plan, whatever was ticked before.
+  const adonisListed = () => !(H && H.adonis) || !!H.adonis();
+  const adonisOn = () => adonisListed() && (ST.opts.adonis == null || !!ST.opts.adonis);
 
   function sync() {
     const d = H.date();
@@ -803,6 +805,7 @@
     // A locked snack pair that no longer fits (menu changed, items skipped): fall back to free snacks.
     if (ST.opts.lockSnacks.length && (!ST.result.options || !ST.result.options.length)) { ST.opts.lockSnacks = []; ST.result = optimize(ST.items, H.engine, { dayType: dt, adonis: adonisOn(), dislikes: H.dislikes(), targets: H.targets ? H.targets(d) : null, onlyConfirmed: ST.opts.onlyConfirmed, top: 3, priority: ST.opts.priority, avoid: ST.opts.avoid }); }
     ST.result.dayType = dt;
+    ST.result.withAdonis = adonisOn();
   }
   // Priority and leave-out words are remembered (host.setPickPrefs, synced) so the next menu uses them too.
   function loadPick() {
@@ -1031,6 +1034,8 @@
     const accept = 'application/pdf,.pdf' + (ST.canImage === false ? '' : ',image/*');
     const T = H.engine.targetsFrom ? H.engine.targetsFrom(H.targets ? H.targets(date) : null) : H.engine.TARGETS;
     const has = ST.items && ST.items.length;
+    // A plan worked out before the account's fixed foods had loaded (or changed) is worked out again.
+    if (ST.result && ST.result.withAdonis !== adonisOn()) ST.result = null;
     if (has && !ST.result && !ST.busy) { try { runOptimizer(); } catch (e) { ST.result = null; } }
     const flagged = has ? ST.items.filter(it => it.needsCheck && !it.skip).length : 0;
     return `<div class="card mi" id="menuPicker">
@@ -1051,7 +1056,7 @@
         <details class="mi-alt mi-menu"${flagged ? ' open' : ''}><summary><span class="mi-sum" style="margin-left:0">Menu items (${ST.items.length}) and settings</span></summary>
           ${itemsTable(ST.items, bans, T)}
           <div class="row" style="flex-wrap:wrap;gap:12px">
-            <label class="mi-sub"><input type="checkbox" id="miAdonis"${adonisOn() ? ' checked' : ''}> Adonis cookie dough</label>
+            ${adonisListed() ? `<label class="mi-sub"><input type="checkbox" id="miAdonis"${adonisOn() ? ' checked' : ''}> Adonis cookie dough</label>` : ''}
             <label class="mi-sub"><input type="checkbox" id="miConfirmed"${ST.opts.onlyConfirmed ? ' checked' : ''}> Only use checked numbers</label>
           </div>
         </details>` : ''}

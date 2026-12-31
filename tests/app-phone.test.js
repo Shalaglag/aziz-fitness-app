@@ -1657,6 +1657,33 @@ test("phone checks", { skip: !chromium && "playwright not installed" }, async t 
       assert.equal(await page.evaluate(() => proteinGapRes(getDay(TODAY)) ? JSON.stringify(proteinGapRes(getDay(TODAY))).includes("Adonis") : false), false);
       // nor from favourites/recents, the calendar reminders or the Ramadan plan
       assert.equal(await page.evaluate(() => [afGone("Adonis Protein Cookie Dough (50 g)"), afGone("Greek yogurt"), crCtx().adonis]).then(JSON.stringify), JSON.stringify([true, false, false]));
+      // Dec 31: a loaded menu showed an "Adonis cookie dough" tick box, a plan worked out before the list loaded kept Adonis,
+      // and rows put on a day by the menu plan (no auto mark) or a copied day stayed
+      const swept = await page.evaluate(async () => {
+        const wait = () => new Promise(r => setTimeout(r, 150)), text = () => document.querySelector("#main").textContent;
+        const tm = addDays(TODAY, 1), ye = addDays(TODAY, -1), row = (id, eaten) => ({ id, name: "Adonis Protein Cookie Dough (50 g)", slot: "Fixed", kcal: 192, p: 22, c: 11.4, f: 6.2, eaten });
+        const items = [["French Tacos Chicken", 650, 55, 60, 18], ["Buffalo Chicken with Sweet Potato", 496, 65, 41, 8], ["Chicken Masala", 607, 67, 60, 11]].map(([name, kcal, p, c, f]) => ({ name, kcal, p, c, f, section: "meal", confirmed: true }));
+        const keep = clone(S.docs.prefs.main);
+        const t = getDay(TODAY); t.food.push(row("sw1", false), row("sw2", true)); put("days", TODAY, t); put("days", tm, { date: tm, food: [row("sw3", false)] });
+        const p = clone(keep); delete p.autoFoodsSwept; put("prefs", "main", p);
+        MenuImport._state.items = items; MenuImport._state.loadedFor = TODAY; view.tab = "food"; view.date = TODAY;
+        const old = clone(S.docs.prefs.main); delete S.docs.prefs.main.autoFoods; MenuImport._state.result = null; MenuImport.html(TODAY); const early = !!MenuImport._state.result.withAdonis;
+        S.docs.prefs.main = old; render(); await wait();
+        const out = { early, late: !!MenuImport._state.result.withAdonis, box: !!document.getElementById("miAdonis"), planned: JSON.stringify(MenuImport._state.result.fixed || []).includes("Adonis"), menu: /Menu items/.test(text()),
+          ids: [TODAY, tm].map(d => (S.docs.days[d].food || []).filter(f => /Adonis/.test(f.name)).map(f => f.id)), yesterday: JSON.stringify(S.docs.days[ye]) };
+        document.querySelector('[data-act="copyday"]').click(); await wait();
+        out.copied = S.docs.days[tm].food.some(f => /Adonis/.test(f.name));
+        // a saved combo with Adonis in it is shown, totalled and added without it; the stored combo keeps every item
+        put("meals", "cmb", { id: "cmb", name: "Pasta combo", items: [row("i1", false), { name: "Alfredo Pasta", slot: "Extra", kcal: 500, p: 30, c: 60, f: 12 }] });
+        view.date = tm; MenuImport._state.items = null; view.foodSheet = { tab: "saved", slot: "Extra" }; render(); await wait();
+        const add = document.querySelector('[data-act="meal-add"][data-id="cmb"]'); out.combo = add.closest(".sm-row").textContent; add.click(); await wait();
+        out.comboDay = S.docs.days[tm].food.map(f => f.name).filter(n => /Adonis|Alfredo/.test(n)); out.stored = S.docs.meals.cmb.items.length;
+        remove("meals", "cmb"); view.foodSheet = null; view.date = TODAY; render();
+        return out;
+      });
+      assert.equal(swept.early, true); assert.equal(swept.late, false, "the plan is worked out again without it"); assert.equal(swept.menu, true); assert.equal(swept.box, false, "no tick box"); assert.equal(swept.planned, false);
+      assert.deepEqual(swept.ids, [["sw2"], []], "unticked rows from today on go, the ticked one stays"); assert.equal(swept.yesterday, before.yesterday); assert.equal(swept.copied, false);
+      assert.match(swept.combo, /1 items? · Alfredo Pasta\s*500 kcal/); assert.deepEqual(swept.comboDay, ["Alfredo Pasta"]); assert.equal(swept.stored, 2);
       // adding it back by hand sticks: the service's note is acted on once
       await page.evaluate(() => { const r = AutoFoods.apply("save", { name: "Adonis Protein Cookie Dough (50 g)", slot: "Fixed", kcal: 192, p: 22, c: 11.4, f: 6.2, when: "daily" }, S.docs.prefs.main, getDay(TODAY)); put("prefs", "main", r.prefs); setFeatureFlags({ retireFixed: "adonis" }); render(); });
       await page.waitForTimeout(200);
