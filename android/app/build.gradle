@@ -56,7 +56,7 @@ dependencies {
     implementation "androidx.health.connect:connect-client:1.1.0"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0"
     // Activity for ChatGPT (modules/health-activity): the optional every-6-hours background sync.
-    implementation "androidx.work:work-runtime-ktx:2.10.0"
+    implementation "androidx.work:work-runtime-ktx:2.12.0"
     // Google Health (Fitbit) water: Google sign-in for one read-only scope, no secret (modules/google-health).
     implementation "com.google.android.gms:play-services-auth:21.5.1"
     // Continue with Google on the sign-in sheet (GoogleSignInPlugin, modules/cloud-store): Android's account
